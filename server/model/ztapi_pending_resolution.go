@@ -27,6 +27,9 @@ type ZTAPINoChargeProof struct {
 	Attempts              []ZTAPINoChargeAttempt `json:"attempts"`
 }
 
+const ZTAPILegacyBusinessWriteoffSource = "owner_authorized_legacy_backlog_writeoff_20261213"
+const ZTAPILegacyOrphanWriteoffSource = "owner_authorized_legacy_orphan_writeoff_20261213"
+
 type ZTAPIPendingResolution struct {
 	ID           uint      `gorm:"primaryKey" json:"id"`
 	SettlementID uint      `gorm:"not null;uniqueIndex" json:"settlement_id"`
@@ -61,6 +64,11 @@ func resolveZTAPIPendingNoChargeAt(id uint, operatorID int, proof ZTAPINoChargeP
 		if strings.TrimSpace(a.VerificationReference) == "" || len(a.VerificationReference) > 512 || len(a.CredentialVersion) > 64 || len(a.UpstreamRequestID) > 200 {
 			return nil, ErrZTAPISettlementInvalid
 		}
+	}
+	orphanWriteoff := proof.Source == ZTAPILegacyOrphanWriteoffSource
+	businessWriteoff := proof.Source == ZTAPILegacyBusinessWriteoffSource
+	if (orphanWriteoff || businessWriteoff) && !requireCurrentAuthority {
+		return nil, ErrZTAPISupplierRefundUnauthorized
 	}
 	raw, err := common.Marshal(proof)
 	if err != nil {
@@ -132,15 +140,24 @@ func resolveZTAPIPendingNoChargeAt(id uint, operatorID int, proof ZTAPINoChargeP
 			if err := xcloudPendingExposure(tx, row, attempts, true, &exposure); err != nil {
 				return err
 			}
-			if exposure.BillCount != 0 || exposure.CashMicroU != 0 {
+			if exposure.BillCount != 0 || exposure.CashMicroU != 0 ||
+				(businessWriteoff && tx.Where("settlement_id = ?", row.ID).Take(&xcloudSampleRequest{}).Error != gorm.ErrRecordNotFound) ||
+				(orphanWriteoff && exposure.Xcloud) {
 				return ErrZTAPISettlementConflict
 			}
+		}
+		if orphanWriteoff {
+			return resolveZTAPILegacyOrphanWriteoffTx(tx, &row, attempts, operatorID, proofKey, string(raw))
 		}
 		user, token, err := ztapiSettlementOwners(tx, &row)
 		if err != nil {
 			return err
 		}
-		entry, err := ztapiSettlementWalletDeltaTx(tx, user, row.ReservedQuota, row.RequestID, "ztapi:"+row.OperationID+":no-charge", "reviewed supplier non-billing releases original reservation", BalanceLedgerSourceBillingRefund, false)
+		memo := "reviewed supplier non-billing releases original reservation"
+		if businessWriteoff {
+			memo = "owner-authorized customer charge waiver; supplier cost not certified"
+		}
+		entry, err := ztapiSettlementWalletDeltaTx(tx, user, row.ReservedQuota, row.RequestID, "ztapi:"+row.OperationID+":no-charge", memo, BalanceLedgerSourceBillingRefund, false)
 		if err != nil {
 			return err
 		}
@@ -176,4 +193,45 @@ func resolveZTAPIPendingNoChargeAt(id uint, operatorID int, proof ZTAPINoChargeP
 	}
 	syncZTAPISettlementCaches(&row)
 	return &row, nil
+}
+
+// An orphan close records a review outcome, not a refund. The deleted
+// customer's original ledger and any remaining token history are immutable.
+func resolveZTAPILegacyOrphanWriteoffTx(tx *gorm.DB, row *ZTAPIRequestSettlement, attempts []ZTAPIRequestAttempt, operator int, proofKey, proofJSON string) error {
+	if !row.Dispatched || row.ChargedQuota != 0 || row.TokenChargedQuota != 0 || row.RefundedQuota != 0 ||
+		row.InitialReservedQuota <= 0 || row.ReservedQuota < row.InitialReservedQuota ||
+		len(attempts) != 1 || attempts[0].HTTPStatus != 503 || attempts[0].SafetyOutcome ||
+		row.MissingDimensionsJSON != `["orphan_deleted_user_review"]` {
+		return ErrZTAPISettlementConflict
+	}
+	if err := tx.Unscoped().Clauses(clause.Locking{Strength: "UPDATE"}).First(&User{}, row.UserID).Error; !errors.Is(err, gorm.ErrRecordNotFound) {
+		if err != nil {
+			return err
+		}
+		return ErrZTAPISettlementConflict
+	}
+	var ledger []BalanceLedger
+	if err := tx.Where("user_id = ? AND request_id = ?", row.UserID, row.RequestID).Order("id").Find(&ledger).Error; err != nil {
+		return err
+	}
+	remaining := row.ReservedQuota
+	for _, l := range ledger {
+		if l.SourceType != BalanceLedgerSourceUsageReservation || l.Delta >= 0 || l.Delta < -remaining {
+			return ErrZTAPISettlementConflict
+		}
+		remaining += l.Delta
+	}
+	if remaining != 0 || len(ledger) == 0 || ledger[0].Delta != -row.InitialReservedQuota ||
+		ledger[len(ledger)-1].ID != row.LastLedgerID {
+		return ErrZTAPISettlementConflict
+	}
+	if err := tx.Create(&ZTAPIPendingResolution{SettlementID: row.ID, ProofKey: proofKey, OperatorID: operator, ProofJSON: proofJSON}).Error; err != nil {
+		return err
+	}
+	row.Status = ZTAPISettlementReleased
+	row.CacheSyncPending = false
+	if err := tx.Save(row).Error; err != nil {
+		return err
+	}
+	return SyncZTAPIAttemptBillingReviewsTx(tx, row)
 }
