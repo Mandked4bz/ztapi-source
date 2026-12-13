@@ -83,6 +83,7 @@ func TestZTAPIReferralBindingAdmissionRequiresSuccessfulWorker(t *testing.T) {
 	ZTAPIReferralWorkerCapabilityCheck = func(time.Time) bool { return false }
 	require.ErrorIs(t, ZTAPIReferralBindingAdmissionGuard(db.WithContext(t.Context()), now), ErrZTAPIReferralNotReady)
 	ZTAPIReferralWorkerCapabilityCheck = func(time.Time) bool { return true }
+	t.Setenv("ZTAPI_REFERRAL_WORKER_ENABLED", "false")
 	require.NoError(t, ZTAPIReferralBindingAdmissionGuard(db.WithContext(t.Context()), now))
 }
 

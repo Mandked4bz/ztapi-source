@@ -7,6 +7,7 @@ import (
 
 	"github.com/QuantumNous/new-api/common"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
 // QuotaData 柱状图数据
@@ -22,6 +23,9 @@ type QuotaData struct {
 }
 
 func UpdateQuotaData() {
+	if !common.IsMasterNode {
+		return
+	}
 	for {
 		if common.DataExportEnabled {
 			common.SysLog("正在更新数据看板数据...")
@@ -59,6 +63,14 @@ func LogQuotaData(userId int, username string, modelName string, quota int, crea
 	// 只精确到小时
 	createdAt = createdAt - (createdAt % 3600)
 
+	if !common.IsMasterNode {
+		// A web process has no periodic flusher. Post only the event it owns.
+		if err := persistQuotaData(&QuotaData{UserID: userId, Username: username, ModelName: modelName,
+			CreatedAt: createdAt, Count: 1, Quota: quota, TokenUsed: tokenUsed}); err != nil {
+			common.SysError("quota analytics event not recorded")
+		}
+		return
+	}
 	CacheQuotaDataLock.Lock()
 	defer CacheQuotaDataLock.Unlock()
 	logQuotaDataCache(userId, username, modelName, quota, createdAt, tokenUsed)
@@ -67,38 +79,44 @@ func LogQuotaData(userId int, username string, modelName string, quota int, crea
 func SaveQuotaDataCache() {
 	CacheQuotaDataLock.Lock()
 	defer CacheQuotaDataLock.Unlock()
-	size := len(CacheQuotaData)
-	// 如果缓存中有数据，就保存到数据库中
-	// 1. 先查询数据库中是否有数据
-	// 2. 如果有数据，就更新数据
-	// 3. 如果没有数据，就插入数据
-	for _, quotaData := range CacheQuotaData {
-		quotaDataDB := &QuotaData{}
-		DB.Table("quota_data").Where("user_id = ? and username = ? and model_name = ? and created_at = ?",
-			quotaData.UserID, quotaData.Username, quotaData.ModelName, quotaData.CreatedAt).First(quotaDataDB)
-		if quotaDataDB.Id > 0 {
-			//quotaDataDB.Count += quotaData.Count
-			//quotaDataDB.Quota += quotaData.Quota
-			//DB.Table("quota_data").Save(quotaDataDB)
-			increaseQuotaData(quotaData.UserID, quotaData.Username, quotaData.ModelName, quotaData.Count, quotaData.Quota, quotaData.CreatedAt, quotaData.TokenUsed)
-		} else {
-			DB.Table("quota_data").Create(quotaData)
+	saved := 0
+	for key, quotaData := range CacheQuotaData {
+		if err := persistQuotaData(quotaData); err != nil {
+			common.SysError("quota analytics batch not recorded")
+			continue
 		}
+		delete(CacheQuotaData, key)
+		saved++
 	}
-	CacheQuotaData = make(map[string]*QuotaData)
-	common.SysLog(fmt.Sprintf("保存数据看板数据成功，共保存%d条数据", size))
+	common.SysLog(fmt.Sprintf("保存数据看板数据成功，共保存%d条数据", saved))
 }
 
-func increaseQuotaData(userId int, username string, modelName string, count int, quota int, createdAt int64, tokenUsed int) {
-	err := DB.Table("quota_data").Where("user_id = ? and username = ? and model_name = ? and created_at = ?",
-		userId, username, modelName, createdAt).Updates(map[string]interface{}{
-		"count":      gorm.Expr("count + ?", count),
-		"quota":      gorm.Expr("quota + ?", quota),
-		"token_used": gorm.Expr("token_used + ?", tokenUsed),
-	}).Error
-	if err != nil {
-		common.SysLog(fmt.Sprintf("increaseQuotaData error: %s", err))
+var quotaDataSQLiteMu sync.Mutex
+
+func persistQuotaData(entry *QuotaData) error {
+	if DB.Dialector.Name() == "sqlite" {
+		quotaDataSQLiteMu.Lock()
+		defer quotaDataSQLiteMu.Unlock()
 	}
+	return DB.Transaction(func(tx *gorm.DB) error {
+		// quota_data has no unique bucket key. Serialize competing creates
+		// even when the bucket does not exist yet.
+		var owner User
+		if err := tx.Unscoped().Select("id").Clauses(clause.Locking{Strength: "UPDATE"}).Take(&owner, entry.UserID).Error; err != nil {
+			return err
+		}
+		result := tx.Model(&QuotaData{}).Where("user_id = ? and username = ? and model_name = ? and created_at = ?",
+			entry.UserID, entry.Username, entry.ModelName, entry.CreatedAt).Updates(map[string]interface{}{
+			"count":      gorm.Expr("count + ?", entry.Count),
+			"quota":      gorm.Expr("quota + ?", entry.Quota),
+			"token_used": gorm.Expr("token_used + ?", entry.TokenUsed),
+		})
+		if result.Error != nil || result.RowsAffected > 0 {
+			return result.Error
+		}
+		bucket := *entry
+		return tx.Create(&bucket).Error
+	})
 }
 
 func GetQuotaDataByUsername(username string, startTime int64, endTime int64) (quotaData []*QuotaData, err error) {

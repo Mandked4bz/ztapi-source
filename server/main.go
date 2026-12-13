@@ -61,10 +61,13 @@ func main() {
 		common.FatalLog("failed to initialize resources: " + err.Error())
 		return
 	}
-	if !adminOnly {
+	if !adminOnly && common.IsMasterNode {
 		service.EnsureZTAPIUpstreamFXRate()
 		model.RunZTAPIFXInitialRepricing()
 		service.StartZTAPIFXRefreshTask(context.Background())
+	}
+	if !adminOnly {
+		// This reference is a per-process read-only display cache.
 		service.StartZTAPIDisplayFXRefreshTask(context.Background())
 	}
 	common.SysLog("New API " + common.Version + " started")
@@ -117,9 +120,11 @@ func main() {
 	go model.SyncOptions(common.SyncFrequency)
 
 	// 数据看板
-	go model.UpdateQuotaData()
+	if common.IsMasterNode {
+		go model.UpdateQuotaData()
+	}
 
-	if os.Getenv("CHANNEL_UPDATE_FREQUENCY") != "" {
+	if common.IsMasterNode && os.Getenv("CHANNEL_UPDATE_FREQUENCY") != "" {
 		frequency, err := strconv.Atoi(os.Getenv("CHANNEL_UPDATE_FREQUENCY"))
 		if err != nil {
 			common.FatalLog("failed to parse CHANNEL_UPDATE_FREQUENCY: " + err.Error())
@@ -141,6 +146,11 @@ func main() {
 	healthContext, stopHealthWorker := context.WithCancel(context.Background())
 	model.ZTAPIReferralFinanceCapabilityCheck = service.ZTAPIReferralFinanceCapabilityReady
 	model.ZTAPIReferralWorkerCapabilityCheck = service.ZTAPIReferralWorkerReady
+	if err := service.PrepareZTAPIReferralHeartbeats(healthContext); err != nil {
+		stopHealthWorker()
+		common.FatalLog("failed to prepare ZTAPI referral heartbeat storage")
+		return
+	}
 	referralWorker := service.StartProductionZTAPIReferralWorker(healthContext)
 	cnyReferralWorker := service.StartProductionZTAPICNYReferralWorker(healthContext)
 	defer func() {

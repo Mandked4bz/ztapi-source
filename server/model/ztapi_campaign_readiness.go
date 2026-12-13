@@ -268,7 +268,7 @@ func ZTAPIReferralCatalogIdentity(ctx context.Context, db *gorm.DB) (string, []s
 }
 
 func ProductionZTAPIReferralReadiness(ctx context.Context, db *gorm.DB, at time.Time) (ZTAPIReferralReadinessInput, []string, error) {
-	input := ZTAPIReferralReadinessInput{WorkerReady: os.Getenv("ZTAPI_REFERRAL_WORKER_ENABLED") == "true" && ZTAPIReferralWorkerCapabilityCheck != nil && ZTAPIReferralWorkerCapabilityCheck(at)}
+	input := ZTAPIReferralReadinessInput{WorkerReady: ZTAPIReferralWorkerCapabilityCheck != nil && ZTAPIReferralWorkerCapabilityCheck(at)}
 	fingerprint, required, err := ZTAPIReferralCatalogIdentity(ctx, db)
 	if err != nil {
 		return input, []string{"catalog_evidence_unavailable"}, err

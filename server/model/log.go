@@ -15,7 +15,6 @@ import (
 
 	"github.com/gin-gonic/gin"
 
-	"github.com/bytedance/gopkg/util/gopool"
 	"gorm.io/gorm"
 )
 
@@ -357,11 +356,10 @@ func RecordConsumeLog(c *gin.Context, userId int, params RecordConsumeLogParams)
 	err := LOG_DB.Create(log).Error
 	if err != nil {
 		logger.LogError(c, "failed to record log: "+err.Error())
+		return
 	}
 	if common.DataExportEnabled {
-		gopool.Go(func() {
-			LogQuotaData(userId, username, params.ModelName, params.Quota, common.GetTimestamp(), params.PromptTokens+params.CompletionTokens)
-		})
+		LogQuotaData(userId, username, params.ModelName, params.Quota, log.CreatedAt, params.PromptTokens+params.CompletionTokens)
 	}
 }
 
@@ -563,8 +561,8 @@ func GetZTAPIUserLogOverview(userID int, startTimestamp int64, endTimestamp int6
 			SettledQuota  int64 `gorm:"column:settled_quota"`
 		}
 		if err := base.Select(
-			"COUNT(*) AS request_count, " +
-				"COALESCE(SUM(CASE WHEN logs.type = ? THEN logs.prompt_tokens + logs.completion_tokens ELSE 0 END), 0) AS settled_tokens, " +
+			"COUNT(*) AS request_count, "+
+				"COALESCE(SUM(CASE WHEN logs.type = ? THEN logs.prompt_tokens + logs.completion_tokens ELSE 0 END), 0) AS settled_tokens, "+
 				"COALESCE(SUM(CASE WHEN logs.type = ? THEN logs.quota ELSE 0 END), 0) AS settled_quota",
 			LogTypeConsume, LogTypeConsume,
 		).Scan(&agg).Error; err != nil {

@@ -133,6 +133,10 @@ func quotedYunxinImageCost(s model.ZTAPIRequestSettlement, p *model.ZTAPIModelPr
 	}
 	rules := make(map[string]types.ZTAPIMediaPriceRule, len(contract.Rules))
 	for _, rule := range contract.Rules {
+		if rule.BillingUnit != types.ZTAPIMediaBillingUnitUSDPerMillionTokens || rule.Conditions["token_bucket"] != rule.ID ||
+			len(rule.CostUSD) != 1 || !parsePositive(rule.CostUSD[rule.ID]).IsPositive() {
+			return quote{}
+		}
 		rules[rule.ID] = rule
 	}
 	if media.MediaPriceContractJSON != "" && media.MediaPriceContractJSON != p.MediaPriceContractJSON {
@@ -164,8 +168,9 @@ func quotedYunxinImageCost(s model.ZTAPIRequestSettlement, p *model.ZTAPIModelPr
 		seen[d.Dimension] = true
 		sum = sum.Add(price.Mul(decimal.NewFromInt(units)))
 	}
-	// Media CostUSD is already a supplier cost ceiling in platform U per million.
-	return quote{value: sum.Shift(-6), upper: true, present: true}
+	// This is a bound quote in platform U, not an independently observed debit.
+	// A legacy row without its frozen matrix still carries only a ceiling.
+	return quote{value: sum.Shift(-6), upper: media.MediaPriceContractJSON == "", present: true}
 }
 
 func (f frozenPricing) routeCostSource(provider string, channel int) (int64, bool) {

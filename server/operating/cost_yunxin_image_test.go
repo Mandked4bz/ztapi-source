@@ -2,6 +2,7 @@ package operating
 
 import (
 	"testing"
+	"time"
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/model"
@@ -74,7 +75,7 @@ func TestYunxinNativeImageQuotedCost(t *testing.T) {
 			s.PriceSnapshotJSON = snapshot(tc.matrix, policy)
 			q := quotedCost(s, &source, "Yunxin", &factor, 2)
 			require.True(t, q.present)
-			require.True(t, q.upper)
+			require.Equal(t, tc.matrix == "", q.upper)
 			require.Equal(t, "0.0324343891407", q.value.String())
 		})
 	}
@@ -117,4 +118,40 @@ func TestYunxinNativeImageQuotedCost(t *testing.T) {
 	}
 	require.False(t, quotedCost(request, &source, "Xcloud", nil, 2).present)
 	require.False(t, quotedCost(request, &source, "Yunxin", nil, 4).present)
+
+	now := time.Date(2026, 12, 13, 4, 0, 0, 0, time.UTC)
+	window, err := NewWindow("all", "", "", now)
+	require.NoError(t, err)
+	b := newBook(window)
+	fx := decimal.NewFromInt(7)
+	b.report.Totals.CNYPerU = &fx
+	for _, physical := range []string{"gpt-image-2", "gpt-image-2.5-flare", "gpt-image-2.5-sunburst"} {
+		s, p := request, source
+		p.SourceModel = physical
+		var f map[string]any
+		require.NoError(t, common.UnmarshalJsonStr(s.PriceSnapshotJSON, &f))
+		f["SourceModel"] = physical
+		raw, err := common.Marshal(f)
+		require.NoError(t, err)
+		s.PriceSnapshotJSON = string(raw)
+		q := quotedCost(s, &p, "Yunxin", nil, 2)
+		require.True(t, q.present)
+		require.False(t, q.upper)
+		e := costEvent{model: physical, provider: "Yunxin", channel: 2, amount: 31200, posted: now.Add(-24 * time.Hour), quote: q}
+		b.usage(e, allocated{quota: 31200, paid: decimal.RequireFromString("0.0624")}, false)
+		b.usage(e, allocated{quota: 31200}, true)
+	}
+	snap, err := NewManualSupplierSnapshot("700", "0", now)
+	require.NoError(t, err)
+	b.manualSupplierEvidence(&snap)
+	r := b.finish()
+	require.Equal(t, 3, r.Totals.QuoteCount)
+	require.Zero(t, r.Totals.QuoteCeilingCount)
+	require.Equal(t, "0.1872", r.Totals.QuotedMatchedRev.String())
+	require.Equal(t, "0.097303167423", r.Totals.QuotedCostU.String())
+	require.Equal(t, "0.089896832577", r.Totals.QuoteContribution.String())
+	require.Equal(t, *r.Totals.QuotedCostU, *r.Totals.InternalCostU)
+	require.Equal(t, 6, r.SupplierBalances[0].QuoteCount)
+	require.NotNil(t, r.SupplierBalances[0].RunwayDays)
+	require.Nil(t, r.Totals.ActualCostU)
 }

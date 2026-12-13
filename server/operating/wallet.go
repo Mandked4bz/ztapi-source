@@ -57,6 +57,7 @@ type allocated struct {
 	paid    decimal.Decimal
 	gift    decimal.Decimal
 	offline decimal.Decimal
+	cny     decimal.Decimal
 }
 
 func (a allocated) part(q int64) allocated {
@@ -67,15 +68,15 @@ func (a allocated) part(q int64) allocated {
 		return a
 	}
 	ratio := decimal.NewFromInt(q).DivRound(decimal.NewFromInt(a.quota), 24)
-	return allocated{q, a.paid.Mul(ratio).Round(18), a.gift.Mul(ratio).Round(18), a.offline.Mul(ratio).Round(18)}
+	return allocated{q, a.paid.Mul(ratio).Round(18), a.gift.Mul(ratio).Round(18), a.offline.Mul(ratio).Round(18), a.cny.Mul(ratio).Round(18)}
 }
 
 func (a allocated) add(b allocated) allocated {
-	return allocated{a.quota + b.quota, a.paid.Add(b.paid), a.gift.Add(b.gift), a.offline.Add(b.offline)}
+	return allocated{a.quota + b.quota, a.paid.Add(b.paid), a.gift.Add(b.gift), a.offline.Add(b.offline), a.cny.Add(b.cny)}
 }
 
 func (a allocated) subtract(b allocated) allocated {
-	return allocated{a.quota - b.quota, a.paid.Sub(b.paid), a.gift.Sub(b.gift), a.offline.Sub(b.offline)}
+	return allocated{a.quota - b.quota, a.paid.Sub(b.paid), a.gift.Sub(b.gift), a.offline.Sub(b.offline), a.cny.Sub(b.cny)}
 }
 
 type wallet struct {
@@ -83,6 +84,7 @@ type wallet struct {
 	paid    decimal.Decimal
 	gift    decimal.Decimal
 	offline decimal.Decimal
+	cny     decimal.Decimal
 }
 
 func (p *wallet) restore(a allocated) decimal.Decimal {
@@ -97,6 +99,7 @@ func (p *wallet) restore(a allocated) decimal.Decimal {
 	p.paid = p.paid.Add(a.paid.Sub(recovered.paid))
 	p.gift = p.gift.Add(a.gift.Sub(recovered.gift))
 	p.offline = p.offline.Add(a.offline.Sub(recovered.offline))
+	p.cny = p.cny.Add(a.cny.Sub(recovered.cny))
 	return recovered.paid
 }
 
@@ -112,11 +115,28 @@ func (p *wallet) take(q int64) allocated {
 	if q <= 0 {
 		return allocated{}
 	}
-	a := allocated{quota: p.balance, paid: p.paid, gift: p.gift, offline: p.offline}.part(q)
+	a := allocated{quota: p.balance, paid: p.paid, gift: p.gift, offline: p.offline, cny: p.cny}.part(q)
 	p.paid = p.paid.Sub(a.paid)
 	p.gift = p.gift.Sub(a.gift)
 	p.offline = p.offline.Sub(a.offline)
+	p.cny = p.cny.Sub(a.cny)
 	p.balance -= q
 	a.quota = q
 	return a
+}
+
+// Reversing a CNY receipt must not attribute the refund itself to consumption,
+// or erase unrelated paid funds merely because a paid order was refunded.
+func (p *wallet) reverseCNY(quota int64, cash decimal.Decimal) decimal.Decimal {
+	reversed := decimal.Min(p.cny, cash)
+	p.cny = p.cny.Sub(reversed)
+	p.paid = p.paid.Sub(reversed)
+	p.balance -= quota
+	p.gift = decimal.Min(p.gift, decimal.NewFromInt(max(p.balance, 0)))
+	uncertain := cash.Sub(reversed)
+	if p.balance <= 0 {
+		uncertain = uncertain.Add(p.paid)
+		p.paid, p.cny, p.offline = decimal.Zero, decimal.Zero, decimal.Zero
+	}
+	return uncertain
 }

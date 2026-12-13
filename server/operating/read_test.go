@@ -2,6 +2,7 @@ package operating
 
 import (
 	"context"
+	"strconv"
 	"testing"
 	"time"
 
@@ -12,27 +13,43 @@ import (
 )
 
 func TestOperatingReportSeparatesCashQuotesAndInternalUse(t *testing.T) {
-	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
-	require.NoError(t, err)
-	require.NoError(t, db.AutoMigrate(
-		&model.User{}, &model.BalanceLedger{}, &model.AdminAdjustmentFunding{}, &model.AdminFundingTag{},
-		&model.ZTAPIRequestSettlement{}, &model.ZTAPIRequestAttempt{}, &model.ZTAPIModelPriceSource{}, &model.Channel{},
-		&model.USDTTopUpOrder{}, &model.TopUp{}, &model.Option{}, &model.ZTAPISettlementLogOutbox{}, &model.ZTAPIReferralCommission{},
-	))
-	require.NoError(t, db.Exec("CREATE TABLE ztapi_xcloud_sample_requests(settlement_id INTEGER, channel_id INTEGER, bill_count INTEGER, cash_micro_u INTEGER, status TEXT)").Error)
+	db := operatingTestDB(t)
 	now := time.Date(2026, 12, 10, 9, 30, 0, 0, time.UTC)
 	t0 := now.Add(-time.Hour)
 	require.NoError(t, db.Create(&[]model.User{
 		{Id: 701, Username: "business", AffCode: "b701", Role: 1, Quota: 3_000_000},
 		{Id: 702, Username: "qa_operating", AffCode: "b702", Role: 1, Quota: 2_000_000},
 	}).Error)
+	testOperatingCashQuotes(t, db, now, t0)
+}
+
+func operatingTestDB(t *testing.T) *gorm.DB {
+	t.Helper()
+	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
+	require.NoError(t, err)
+	require.NoError(t, db.AutoMigrate(
+		&model.User{}, &model.BalanceLedger{}, &model.AdminAdjustmentFunding{}, &model.AdminFundingTag{},
+		&model.ZTAPIRequestSettlement{}, &model.ZTAPIRequestAttempt{}, &model.ZTAPIModelPriceSource{}, &model.Channel{},
+		&model.USDTTopUpOrder{}, &model.CNYTopUpOrder{}, &model.TopUp{}, &model.Option{}, &model.ZTAPISettlementLogOutbox{}, &model.ZTAPIReferralCommission{},
+	))
+	require.NoError(t, db.Exec("CREATE TABLE ztapi_xcloud_sample_requests(settlement_id INTEGER PRIMARY KEY, channel_id INTEGER, bill_count INTEGER, cash_micro_u INTEGER, status TEXT)").Error)
+	return db
+}
+
+func testOperatingCashQuotes(t *testing.T, db *gorm.DB, now, t0 time.Time) {
+	t.Helper()
 	require.NoError(t, db.Create(&[]model.BalanceLedger{
 		{ID: 1, UserID: 701, Delta: 5_000_000, BalanceAfter: 5_000_000, SourceType: model.BalanceLedgerSourceAdmin, IdempotencyKey: "offline-receipt", CreatedAt: t0},
 		{ID: 2, UserID: 702, Delta: 2_500_000, BalanceAfter: 2_500_000, SourceType: model.BalanceLedgerSourceAdmin, IdempotencyKey: "test-grant", CreatedAt: t0},
 		{ID: 3, UserID: 701, Delta: -2_500_000, BalanceBefore: 5_000_000, BalanceAfter: 2_500_000, SourceType: model.BalanceLedgerSourceUsageReservation, IdempotencyKey: "live-hold", RequestID: "b701-a", CreatedAt: t0},
-		{ID: 4, UserID: 701, Delta: 500_000, BalanceBefore: 2_500_000, BalanceAfter: 3_000_000, SourceType: model.BalanceLedgerSourceUsageSettlement, IdempotencyKey: "live-complete", RequestID: "b701-a", CreatedAt: t0},
-		{ID: 5, UserID: 702, Delta: -500_000, BalanceBefore: 2_500_000, BalanceAfter: 2_000_000, SourceType: model.BalanceLedgerSourceUsageSettlement, IdempotencyKey: "test-complete", RequestID: "b702-a", CreatedAt: t0},
+		{ID: reportPageSize + 3, UserID: 701, Delta: 500_000, BalanceBefore: 2_500_000, BalanceAfter: 3_000_000, SourceType: model.BalanceLedgerSourceUsageSettlement, IdempotencyKey: "live-complete", RequestID: "b701-a", CreatedAt: t0},
+		{ID: reportPageSize + 4, UserID: 702, Delta: -500_000, BalanceBefore: 2_500_000, BalanceAfter: 2_000_000, SourceType: model.BalanceLedgerSourceUsageSettlement, IdempotencyKey: "test-complete", RequestID: "b702-a", CreatedAt: t0},
 	}).Error)
+	var zero []model.BalanceLedger
+	for id := 4; id <= reportPageSize+2; id++ {
+		zero = append(zero, model.BalanceLedger{ID: id, UserID: 703, IdempotencyKey: "deleted-user-ledger-" + strconv.Itoa(id), CreatedAt: t0})
+	}
+	require.NoError(t, db.CreateInBatches(zero, 50).Error)
 	require.NoError(t, db.Create(&[]model.AdminAdjustmentFunding{{LedgerID: 1, FundingClass: model.FundingOfflinePaid}, {LedgerID: 2, FundingClass: model.FundingInternalTest}}).Error)
 	base := "https://ai.yunxinapi.com/hub/"
 	require.NoError(t, db.Create(&model.Channel{Id: 2, Name: "pool", BaseURL: &base, ZTAPIFamily: model.ZTAPIModelFamilyOpenAI}).Error)
@@ -45,6 +62,7 @@ func TestOperatingReportSeparatesCashQuotesAndInternalUse(t *testing.T) {
 	}).Error)
 	require.NoError(t, db.Create(&[]model.ZTAPIRequestAttempt{
 		{SettlementID: 1, Attempt: 1, ChannelID: 2, CreatedAt: t0}, {SettlementID: 2, Attempt: 1, ChannelID: 2, CreatedAt: t0},
+		{SettlementID: 1, Attempt: 0, ChannelID: 91, CreatedAt: t0},
 	}).Error)
 	window, err := NewWindow("all", "", "", now)
 	require.NoError(t, err)
@@ -63,6 +81,66 @@ func TestOperatingReportSeparatesCashQuotesAndInternalUse(t *testing.T) {
 	require.Nil(t, result.Totals.ActualCostU)
 	require.False(t, result.Coverage.FullSupplierActual)
 	require.Zero(t, result.Coverage.LedgerDiscontinuities)
+}
+
+func TestOperatingCNYCreditAndRefundAtFrozenRate(t *testing.T) {
+	db := operatingTestDB(t)
+	credit := time.Date(2026, 12, 9, 8, 0, 0, 0, time.UTC)
+	refund := credit.Add(24 * time.Hour)
+	now := refund.Add(time.Hour)
+	require.NoError(t, db.Create(&[]model.User{
+		{Id: 901, Username: "buyer", AffCode: "c901", Role: 1, Quota: 3_300_000},
+		{Id: 902, Username: "qa_cny", AffCode: "c902", Role: 1, Quota: 5_000_000},
+	}).Error)
+	require.NoError(t, db.Create(&[]model.CNYTopUpOrder{
+		{OrderNo: "full-refund", RequestKey: "r1", UserID: 901, PayFen: 7000, Quota: 5_000_000, CNYPerUnit: "7", State: model.CNYTopUpRefunded, CreatedAt: credit.Add(-time.Minute).Unix(), PaidAt: credit.Unix(), RefundHeldAt: refund.Unix()},
+		{OrderNo: "keep-paid", RequestKey: "r2", UserID: 901, PayFen: 3500, Quota: 2_800_000, CNYPerUnit: "6.25", State: model.CNYTopUpPaid, CreatedAt: credit.Unix(), PaidAt: credit.Unix()},
+		{OrderNo: "quota-conflict", RequestKey: "r3", UserID: 901, PayFen: 100, Quota: 500_001, CNYPerUnit: "7", State: model.CNYTopUpPaid, CreatedAt: credit.Unix(), PaidAt: credit.Unix()},
+		{OrderNo: "test-paid", RequestKey: "r4", UserID: 902, PayFen: 7000, Quota: 5_000_000, CNYPerUnit: "7", State: model.CNYTopUpPaid, CreatedAt: credit.Unix(), PaidAt: credit.Unix()},
+	}).Error)
+	require.NoError(t, db.Create(&[]model.BalanceLedger{
+		{ID: 1, UserID: 901, RequestID: "full-refund", IdempotencyKey: "l1", Delta: 5_000_000, BalanceAfter: 5_000_000, CreatedAt: credit, SourceType: model.CNYCreditSource},
+		{ID: 2, UserID: 901, RequestID: "keep-paid", IdempotencyKey: "l2", Delta: 2_800_000, BalanceBefore: 5_000_000, BalanceAfter: 7_800_000, CreatedAt: credit, SourceType: model.CNYCreditSource},
+		{ID: 3, UserID: 901, RequestID: "quota-conflict", IdempotencyKey: "l3", Delta: 500_000, BalanceBefore: 7_800_000, BalanceAfter: 8_300_000, CreatedAt: credit, SourceType: model.CNYCreditSource},
+		{ID: 4, UserID: 902, RequestID: "test-paid", IdempotencyKey: "l4", Delta: 5_000_000, BalanceAfter: 5_000_000, CreatedAt: credit, SourceType: model.CNYCreditSource},
+		{ID: 5, UserID: 901, RequestID: "full-refund", IdempotencyKey: "l5", Delta: -5_000_000, BalanceBefore: 8_300_000, BalanceAfter: 3_300_000, CreatedAt: refund, SourceType: model.CNYRefundSource},
+	}).Error)
+	w, err := NewWindow("all", "", "", now)
+	require.NoError(t, err)
+	result, err := ReadReport(context.Background(), db, w)
+	require.NoError(t, err)
+	require.Equal(t, "5.6", result.Totals.OnlineCashInU.String())
+	require.Equal(t, "5.6", result.Totals.PaidLiabilityU.String())
+	require.Len(t, result.Daily, 2)
+	require.Equal(t, "15.6", result.Daily[0].OnlineCashInU.String())
+	require.Equal(t, "-10", result.Daily[1].OnlineCashInU.String())
+	require.Zero(t, result.Coverage.LedgerDiscontinuities)
+	before, err := NewWindow("all", "", "", refund.Add(-time.Second))
+	require.NoError(t, err)
+	result, err = ReadReport(context.Background(), db, before)
+	require.NoError(t, err)
+	require.Equal(t, "15.6", result.Totals.OnlineCashInU.String(), "refund must not move cash before its ledger timestamp")
+}
+
+func TestOperatingReplayPagesCrossesOldCap(t *testing.T) {
+	var seen int
+	next := func(after, num int) ([]int, error) {
+		var rows []int
+		for i := after + 2; i <= 510_006 && len(rows) < num; i += 2 {
+			rows = append(rows, i)
+		}
+		return rows, nil
+	}
+	use := func(id int) error {
+		seen++
+		require.Equal(t, seen*2, id)
+		return nil
+	}
+	require.NoError(t, replayPages(reportPageSize, reportRowLimit, next, func(x int) int { return x }, use))
+	require.Equal(t, 255_003, seen)
+	seen = 0
+	require.ErrorIs(t, replayPages(reportPageSize, 250_000, next, func(x int) int { return x }, use), ErrCoverageLimit)
+	require.Equal(t, 250_000, seen)
 }
 
 func TestOperatingSupplierUsesExactTrustedOriginNotModelFamily(t *testing.T) {
