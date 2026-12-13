@@ -12,7 +12,6 @@ import (
 	"sync"
 
 	"github.com/QuantumNous/new-api/common"
-	"github.com/QuantumNous/new-api/constant"
 	relaycommon "github.com/QuantumNous/new-api/relay/common"
 	"github.com/QuantumNous/new-api/types"
 	"github.com/gin-gonic/gin"
@@ -92,9 +91,10 @@ func admitZTAPIImageEditUpload(c *gin.Context) (*ztapiImageEditUpload, error) {
 		return nil, err
 	}
 	limit := int64(ztapiMultiRefImageEditBodyLimit)
-	if maxMB := constant.MaxRequestBodyMB; maxMB > 0 && maxMB < ztapiMultiRefImageEditBodyLimit>>20 {
-		limit = int64(maxMB) << 20
+	if c.ContentType() != gin.MIMEMultipartPOSTForm {
+		limit = ztapiLegacyImageEditBodyLimit
 	}
+	limit = min(limit, requestBodyLimitBytes())
 	declared := c.Request.ContentLength
 	if storage := cachedZTAPIImageEditBody(c); storage != nil {
 		declared = storage.Size()
@@ -120,7 +120,40 @@ func abortZTAPIImageEditUpload(c *gin.Context, err error) {
 
 func isZTAPICanonicalImageEdit(c *gin.Context) bool {
 	return c.Request.Method == http.MethodPost && c.Request.URL.Path == "/v1/images/edits" &&
-		(c.FullPath() == "/v1/images/edits" || c.FullPath() == "/pg/images/edits")
+		(isZTAPIRelayImageEditRoute(c) || c.FullPath() == "/pg/images/edits")
+}
+
+func isZTAPIRelayImageEditRoute(c *gin.Context) bool {
+	switch c.FullPath() {
+	case "/v1/images/edits", "/v1/v1/images/edits",
+		"/v1/openai/images/edits", "/v1/openai/v1/images/edits",
+		"/v1/anthropic/images/edits", "/v1/anthropic/v1/images/edits":
+		return true
+	}
+	return false
+}
+
+// Multipart edits are admitted by Distribute, which needs the parsed form and
+// decoded size to enforce the selected model's image contract.
+func ZTAPIImageEditNonMultipartBodyGuard() gin.HandlerFunc {
+	return func(c *gin.Context) {
+		if c.ContentType() == gin.MIMEMultipartPOSTForm {
+			c.Next()
+			return
+		}
+		upload, err := admitZTAPIImageEditUpload(c)
+		if err != nil {
+			abortZTAPIImageEditUpload(c, err)
+			return
+		}
+		defer upload.release()
+		defer common.CleanupBodyStorage(c)
+		if _, err := spoolZTAPIImageEditBody(c, upload); err != nil {
+			abortZTAPIImageEditUpload(c, err)
+			return
+		}
+		c.Next()
+	}
 }
 
 func hasZTAPIYunxinMultiRefPublication(snapshot *relaycommon.ZTAPIPublicationSnapshot) bool {
@@ -168,35 +201,49 @@ func cachedZTAPIImageEditBody(c *gin.Context) common.BodyStorage {
 	return storage
 }
 
-func prepareZTAPIImageEditForm(c *gin.Context, upload *ztapiImageEditUpload) (int64, error) {
-	_, params, err := mime.ParseMediaType(c.Request.Header.Get("Content-Type"))
-	if err != nil || params["boundary"] == "" {
-		return 0, errors.New("image edit requires a valid multipart boundary")
-	}
+func spoolZTAPIImageEditBody(c *gin.Context, upload *ztapiImageEditUpload) (common.BodyStorage, error) {
 	ctx := c.Request.Context()
 	storage := cachedZTAPIImageEditBody(c)
 	if storage == nil {
+		if err := decompressRequestBody(c, upload.limit); err != nil {
+			return nil, err
+		}
+		defer c.Request.Body.Close()
 		_, file, err := common.CreateDiskCacheFile(common.DiskCacheTypeBody)
 		if err != nil {
-			return 0, err
+			return nil, err
 		}
 		body := &ztapiImageEditDiskBody{File: file}
-		defer c.Request.Body.Close()
 		spool := ztapiImageEditSpoolWriter{ctx: ctx, body: body, upload: upload}
-		if _, err := io.Copy(spool, io.LimitReader(c.Request.Body, upload.limit+1)); err != nil {
+		if _, err := io.Copy(spool, c.Request.Body); err != nil {
 			_ = body.Close()
-			return 0, err
+			return nil, err
 		}
 		storage = body
 		c.Set(common.KeyBodyStorage, storage)
 	}
 	if err := upload.cover(storage.Size()); err != nil {
-		return 0, err
+		return nil, err
 	}
 	if err := ctx.Err(); err != nil {
-		return 0, err
+		return nil, err
 	}
 	if _, err := storage.Seek(0, io.SeekStart); err != nil {
+		return nil, err
+	}
+	c.Request.Body = io.NopCloser(storage)
+	c.Request.ContentLength = storage.Size()
+	c.Request.Header.Del("Content-Length")
+	return storage, nil
+}
+
+func prepareZTAPIImageEditForm(c *gin.Context, upload *ztapiImageEditUpload) (int64, error) {
+	_, params, err := mime.ParseMediaType(c.Request.Header.Get("Content-Type"))
+	if err != nil || params["boundary"] == "" {
+		return 0, errors.New("image edit requires a valid multipart boundary")
+	}
+	storage, err := spoolZTAPIImageEditBody(c, upload)
+	if err != nil {
 		return 0, err
 	}
 	// Parse from storage once and spill references beyond a small memory budget.
@@ -204,7 +251,7 @@ func prepareZTAPIImageEditForm(c *gin.Context, upload *ztapiImageEditUpload) (in
 	if err != nil {
 		return 0, err
 	}
-	if err := ctx.Err(); err != nil {
+	if err := c.Request.Context().Err(); err != nil {
 		_ = form.RemoveAll()
 		return 0, err
 	}
@@ -212,7 +259,6 @@ func prepareZTAPIImageEditForm(c *gin.Context, upload *ztapiImageEditUpload) (in
 		_ = form.RemoveAll()
 		return 0, err
 	}
-	c.Request.Body = io.NopCloser(storage)
 	c.Request.MultipartForm = form
 	c.Request.PostForm = url.Values(form.Value)
 	return storage.Size(), nil

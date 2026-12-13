@@ -1,6 +1,7 @@
 package model
 
 import (
+	"context"
 	"errors"
 	"strings"
 	"time"
@@ -77,7 +78,12 @@ func resolveZTAPIPendingNoChargeAt(id uint, operatorID int, proof ZTAPINoChargeP
 	identity, _ := common.Marshal([]string{proof.Source, proof.ProofID})
 	proofKey := ztapiSupplierRefundHash(string(identity))
 	var row ZTAPIRequestSettlement
-	err = ztapiSettlementTransaction(func(tx *gorm.DB) error {
+	if DB == nil {
+		return nil, ErrZTAPISettlementInvalid
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	err = ztapiSettlementTransactionOn(DB.WithContext(ctx), func(tx *gorm.DB) error {
 		// Lock before any snapshot reads so concurrent dispatch evidence is current.
 		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&row, id).Error; err != nil {
 			return err
@@ -121,7 +127,18 @@ func resolveZTAPIPendingNoChargeAt(id uint, operatorID int, proof ZTAPINoChargeP
 				return ErrZTAPISettlementConflict
 			}
 		}
+		var user *User
+		var token *Token
+		if !orphanWriteoff {
+			var err error
+			// Wallet locks must precede all collector locks in refund paths.
+			user, token, err = ztapiSettlementOwners(tx, &row)
+			if err != nil {
+				return err
+			}
+		}
 		var sample *xcloudSampleRequest
+		var manualSampleDigest string
 		if proof.Source == ZTAPIAutoUpstreamErrorSource {
 			triage, err := inspectZTAPIPendingTriage(tx, row, now, true)
 			if err != nil {
@@ -140,18 +157,26 @@ func resolveZTAPIPendingNoChargeAt(id uint, operatorID int, proof ZTAPINoChargeP
 			if err := xcloudPendingExposure(tx, row, attempts, true, &exposure); err != nil {
 				return err
 			}
-			if exposure.BillCount != 0 || exposure.CashMicroU != 0 ||
-				(businessWriteoff && tx.Where("settlement_id = ?", row.ID).Take(&xcloudSampleRequest{}).Error != gorm.ErrRecordNotFound) ||
+			if exposure.CashMicroU != 0 ||
+				(businessWriteoff && exposure.xcloudSample != nil) ||
 				(orphanWriteoff && exposure.Xcloud) {
+				return ErrZTAPISettlementConflict
+			}
+			if requireCurrentAuthority && exposure.xcloudSample != nil && exposure.WireID != "" {
+				prefix := "xcloud:" + exposure.WireID + ":sha256:"
+				digest, ok := strings.CutPrefix(proof.VerificationReference, prefix)
+				if !ok || !ztapiSupplierSHA256Pattern.MatchString(digest) || !exposure.xcloudOnlyZeroBills ||
+					exposure.xcloudRoute == nil || exposure.xcloudRoute.CredentialSHA256 != exposure.xcloudSample.CredentialSHA256 ||
+					len(attempts) != 1 || !xcloudNoChargeProofBinds(proof, row.ID, exposure.XcloudSource, attempts[0], exposure.WireID, digest) {
+					return ErrZTAPISettlementConflict
+				}
+				sample, manualSampleDigest = exposure.xcloudSample, digest
+			} else if exposure.BillCount != 0 {
 				return ErrZTAPISettlementConflict
 			}
 		}
 		if orphanWriteoff {
 			return resolveZTAPILegacyOrphanWriteoffTx(tx, &row, attempts, operatorID, proofKey, string(raw))
-		}
-		user, token, err := ztapiSettlementOwners(tx, &row)
-		if err != nil {
-			return err
 		}
 		memo := "reviewed supplier non-billing releases original reservation"
 		if businessWriteoff {
@@ -179,11 +204,17 @@ func resolveZTAPIPendingNoChargeAt(id uint, operatorID int, proof ZTAPINoChargeP
 			return err
 		}
 		if sample != nil {
-			if err = validateXcloudNoChargeLedger(tx, row); err != nil {
-				return err
-			}
-			if err = tx.Model(sample).Update("status", "no_charge").Error; err != nil {
-				return err
+			if manualSampleDigest != "" {
+				if err = recordZTAPIManualZeroSampleTx(tx, row, *sample, resolution, manualSampleDigest); err != nil {
+					return err
+				}
+			} else {
+				if err = validateXcloudNoChargeLedger(tx, row); err != nil {
+					return err
+				}
+				if err = tx.Model(sample).Update("status", "no_charge").Error; err != nil {
+					return err
+				}
 			}
 		}
 		return SyncZTAPIAttemptBillingReviewsTx(tx, &row)

@@ -160,7 +160,7 @@ func TestSessionCreationStoresOnlyRefreshHashForThirtyDays(t *testing.T) {
 	configureSessionTestKey(t)
 	now := time.Date(2026, 7, 30, 10, 0, 0, 0, time.UTC)
 
-	tokens, err := CreateZTAPISession(user.Id, "192.0.2.10", "ZTAPI Test Agent", now)
+	tokens, err := CreateZTAPISession(user.Id, user.SessionVersion, "192.0.2.10", "ZTAPI Test Agent", now)
 	if err != nil {
 		t.Fatalf("create session: %v", err)
 	}
@@ -209,7 +209,7 @@ func TestSessionRotationInvalidatesOldTokenAndReplayRevokesFamily(t *testing.T) 
 	configureSessionTestKey(t)
 	now := time.Date(2026, 7, 30, 10, 0, 0, 0, time.UTC)
 
-	initial, err := CreateZTAPISession(user.Id, "192.0.2.10", "initial-agent", now)
+	initial, err := CreateZTAPISession(user.Id, user.SessionVersion, "192.0.2.10", "initial-agent", now)
 	if err != nil {
 		t.Fatalf("create initial session: %v", err)
 	}
@@ -249,7 +249,7 @@ func TestSessionExpiredUsedRefreshReplayRevokesStillValidReplacement(t *testing.
 	configureSessionTestKey(t)
 	now := time.Date(2026, 7, 30, 10, 0, 0, 0, time.UTC)
 
-	initial, err := CreateZTAPISession(user.Id, "192.0.2.10", "initial-agent", now)
+	initial, err := CreateZTAPISession(user.Id, user.SessionVersion, "192.0.2.10", "initial-agent", now)
 	if err != nil {
 		t.Fatalf("create initial session: %v", err)
 	}
@@ -283,7 +283,7 @@ func TestSessionConcurrentRefreshAllowsOneRotationAndRevokesFamilyOnReplay(t *te
 	db, user := setupSessionTestDB(t)
 	configureSessionTestKey(t)
 	now := time.Date(2026, 7, 30, 10, 0, 0, 0, time.UTC)
-	initial, err := CreateZTAPISession(user.Id, "192.0.2.10", "initial-agent", now)
+	initial, err := CreateZTAPISession(user.Id, user.SessionVersion, "192.0.2.10", "initial-agent", now)
 	if err != nil {
 		t.Fatalf("create initial session: %v", err)
 	}
@@ -346,7 +346,7 @@ func TestSessionLogoutRevokesFamilyAndIsIdempotent(t *testing.T) {
 	db, user := setupSessionTestDB(t)
 	configureSessionTestKey(t)
 	now := time.Date(2026, 7, 30, 10, 0, 0, 0, time.UTC)
-	initial, err := CreateZTAPISession(user.Id, "192.0.2.10", "initial-agent", now)
+	initial, err := CreateZTAPISession(user.Id, user.SessionVersion, "192.0.2.10", "initial-agent", now)
 	if err != nil {
 		t.Fatalf("create initial session: %v", err)
 	}
@@ -372,11 +372,93 @@ func TestSessionLogoutRevokesFamilyAndIsIdempotent(t *testing.T) {
 	assertSessionFamilyRevoked(t, db, row.FamilyID)
 }
 
+func TestSessionRevocationBetweenRefreshLookupAndRotation(t *testing.T) {
+	db, user := setupSessionTestDB(t)
+	configureSessionTestKey(t)
+	now := time.Now().UTC()
+	initial, err := CreateZTAPISession(user.Id, user.SessionVersion, "192.0.2.10", "initial", now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var ran bool
+	var resetErr error
+	if err := db.Callback().Query().After("gorm:query").Register("test:reset_after_owner_lookup", func(tx *gorm.DB) {
+		if !ran && tx.Statement.Table == "auth_sessions" && len(tx.Statement.Selects) == 1 && tx.Statement.Selects[0] == "user_id" {
+			ran = true
+			_, resetErr = model.ResetZTAPIUserPasswordByAdmin(user.Id, user.Id+1, common.RoleRootUser, "new-encoded-password", now)
+		}
+	}); err != nil {
+		t.Fatal(err)
+	}
+	replacement, err := RotateZTAPISession(initial.RefreshToken, "192.0.2.10", "refresh", now)
+	if !ran || resetErr != nil || !errors.Is(err, ErrZTAPIRefreshRevoked) || replacement != (ZTAPISessionTokens{}) {
+		t.Fatalf("reset ran = %v, reset error = %v, rotate error = %v, issued replacement = %v", ran, resetErr, err, replacement.AccessToken != "")
+	}
+	if _, err := CreateZTAPISession(user.Id, user.SessionVersion, "192.0.2.10", "prior-login", now); !errors.Is(err, model.ErrUserCredentialsChanged) {
+		t.Fatalf("session issued for old login snapshot: %v", err)
+	}
+	var rows []model.AuthSession
+	if err := db.Where("user_id = ?", user.Id).Find(&rows).Error; err != nil || len(rows) != 2 {
+		t.Fatalf("session rows = %d, err = %v, want the original and revocation marker", len(rows), err)
+	}
+	for _, row := range rows {
+		if row.IsRevocationMarker() {
+			if _, err := rotateZTAPISessionOnce(user.Id, row.TokenHash, "192.0.2.10", "marker-guard", now); !errors.Is(err, ErrZTAPIRefreshInvalid) {
+				t.Fatalf("internal marker accepted by refresh guard: %v", err)
+			}
+		}
+	}
+	current, err := CreateZTAPISession(user.Id, user.SessionVersion+1, "192.0.2.10", "fresh-login", now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rotated, err := RotateZTAPISession(current.RefreshToken, "192.0.2.10", "fresh-refresh", now)
+	if err != nil || rotated.SessionVersion != user.SessionVersion+1 {
+		t.Fatalf("post-reset refresh version = %d, err = %v", rotated.SessionVersion, err)
+	}
+	claims, err := ParseZTAPIAccessToken(rotated.AccessToken, now)
+	if err != nil || claims.SessionVersion == nil || !claims.MatchesSessionVersion(rotated.SessionVersion) {
+		t.Fatalf("refreshed access token is not version-bound: %v", err)
+	}
+}
+
+func TestSessionLegacyFamilyRefreshOnSchemaWithoutVersionColumns(t *testing.T) {
+	db, user := setupSessionTestDB(t)
+	configureSessionTestKey(t)
+	for _, table := range []string{"users", "auth_sessions"} {
+		if db.Migrator().HasColumn(table, "session_version") {
+			t.Fatalf("%s unexpectedly has a session_version column", table)
+		}
+	}
+	now := time.Now().UTC()
+	legacy, err := CreateZTAPISession(user.Id, 0, "192.0.2.10", "legacy", now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	familyID, err := randomBase64URL(16)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Model(&model.AuthSession{}).Where("user_id = ?", user.Id).Update("family_id", familyID).Error; err != nil {
+		t.Fatal(err)
+	}
+	rotated, err := RotateZTAPISession(legacy.RefreshToken, "192.0.2.10", "legacy-refresh", now)
+	if err != nil || rotated.SessionVersion != 0 {
+		t.Fatalf("legacy refresh on unmarked user: %v", err)
+	}
+	if _, err := model.ResetZTAPIUserPasswordByAdmin(user.Id, user.Id+1, common.RoleRootUser, "new-encoded", now); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := RotateZTAPISession(rotated.RefreshToken, "192.0.2.10", "old-legacy-refresh", now); !errors.Is(err, ErrZTAPIRefreshRevoked) {
+		t.Fatalf("legacy refresh after revocation = %v, want revoked", err)
+	}
+}
+
 func TestSessionRejectsExpiredAndRevokedRefreshTokens(t *testing.T) {
 	db, user := setupSessionTestDB(t)
 	configureSessionTestKey(t)
 	now := time.Date(2026, 7, 30, 10, 0, 0, 0, time.UTC)
-	expired, err := CreateZTAPISession(user.Id, "192.0.2.10", "expired-agent", now.Add(-31*24*time.Hour))
+	expired, err := CreateZTAPISession(user.Id, user.SessionVersion, "192.0.2.10", "expired-agent", now.Add(-31*24*time.Hour))
 	if err != nil {
 		t.Fatalf("create expired session: %v", err)
 	}
@@ -384,7 +466,7 @@ func TestSessionRejectsExpiredAndRevokedRefreshTokens(t *testing.T) {
 		t.Fatalf("expired refresh error = %v, want ErrZTAPIRefreshExpired", err)
 	}
 
-	revoked, err := CreateZTAPISession(user.Id, "192.0.2.12", "revoked-agent", now)
+	revoked, err := CreateZTAPISession(user.Id, user.SessionVersion, "192.0.2.12", "revoked-agent", now)
 	if err != nil {
 		t.Fatalf("create revoked session: %v", err)
 	}
@@ -415,7 +497,7 @@ func TestSessionOperationsDoNotLogRefreshTokensOrHashes(t *testing.T) {
 	output.Reset()
 
 	now := time.Date(2026, 7, 30, 10, 0, 0, 0, time.UTC)
-	initial, err := CreateZTAPISession(user.Id, "192.0.2.10", "log-test", now)
+	initial, err := CreateZTAPISession(user.Id, user.SessionVersion, "192.0.2.10", "log-test", now)
 	if err != nil {
 		t.Fatalf("create session: %v", err)
 	}

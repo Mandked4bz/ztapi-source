@@ -26,6 +26,7 @@ func newAudit20261208bSQLiteDB(t *testing.T) *gorm.DB {
 		&Log{},
 		&TopUp{},
 		&USDTTopUpOrder{},
+		&USDTTopUpAmountLock{},
 		&CNYTopUpOrder{},
 		&BalanceLedger{},
 		&ZTAPIRequestSettlement{},

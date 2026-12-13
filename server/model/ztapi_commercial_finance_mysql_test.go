@@ -1127,6 +1127,7 @@ func TestZTAPICommercialMySQLIntegration(t *testing.T) {
 	}
 	t.Run("attempt_concurrent_approve_apply_and_independent_refund_caps", commercialMySQLAttemptCharges)
 	t.Run("approved_nocharge_concurrent_release_and_recovery", commercialMySQLApprovedNoChargeConcurrentRelease)
+	t.Run("sampled_manual_release_and_observation_lock_order", commercialMySQLSampledZeroRelease)
 	t.Run("approved_nocharge_pre_release_crash_reconnect", func(t *testing.T) { commercialMySQLApprovedNoChargePreReleaseReconnect(t, open) })
 	t.Run("concurrent_supplier_batches_claim_charge_once", commercialMySQLConcurrentSupplierChargeClaim)
 	t.Run("approved_pending_final_crash_reconnect_intent", func(t *testing.T) { commercialMySQLApprovedFinalReconnect(t, open) })
@@ -1429,6 +1430,68 @@ func TestZTAPICommercialMySQLIntegration(t *testing.T) {
 		f.assertIntentFinancialState(t, 1000, 160, true)
 		f.assertRecoveredIntent(t, original)
 	})
+}
+
+func commercialMySQLSampledZeroRelease(t *testing.T) {
+	f := newCommercialMySQLFixture(t, DB, 1000)
+	const source = "claude-sonnet-5-5"
+	const channel = 4
+	credential := ztapiSupplierRefundHash(t.Name() + f.input.OperationID)
+	wire := "review-" + f.input.RequestID
+	digest := ztapiSupplierRefundHash(wire)
+	route := xcloudSampleRoute{SourceModel: source, ChannelID: channel, CredentialSHA256: credential, ObservedAt: time.Now().Unix()}
+	if err := DB.Create(&route).Error; err != nil {
+		t.Fatal(err)
+	}
+	f.input.PublicModel = "zt-claude-sonnet-5.5"
+	f.input.PriceSnapshotJSON = `{"SourceModel":"claude-sonnet-5-5","AllowedChannelIDs":[4]}`
+	row, err := BeginZTAPIRequestSettlement(f.input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		_ = DB.Delete(&xcloudSampleNoChargeReview{}, row.ID).Error
+		_ = DB.Delete(&xcloudSampleWireClaim{}, row.ID).Error
+		_ = DB.Delete(&xcloudSampleRequest{}, row.ID).Error
+		_ = DB.Where("source_model = ? AND channel_id = ?", source, channel).Delete(&xcloudSampleRoute{}).Error
+	})
+	if !DB.Migrator().HasIndex(&xcloudSampleBill{}, "idx_xc_sample_bill_wire") {
+		t.Fatal("indexed supplier lookup is missing")
+	}
+	if _, err = BeginZTAPIRequestAttempt(f.input.OperationID, channel, credential, "/v1/messages"); err != nil {
+		t.Fatal(err)
+	}
+	if err = RecordXcloudSampleWireID(DB, row.ID, channel, credential, wire); err != nil {
+		t.Fatal(err)
+	}
+	if err = RecordZTAPIRequestAttemptResponse(row.OperationID, 1, channel, 429, wire); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = PendZTAPIRequestSettlement(row.OperationID, "{}", ZTAPIMissingUpstreamBillingUnconfirmed); err != nil {
+		t.Fatal(err)
+	}
+	proof := xcloudNoChargeTestProof("mysql-"+row.RequestID, wire, digest)
+	proof.Attempts[0].UpstreamRequestID = wire
+	proof.Attempts[0].CredentialVersion = credential
+	pollAt := time.Now()
+	// Two successful, independently serialized operations must preserve both
+	// the sample audit and exactly one wallet release.
+	commercialConcurrent(t, 10, func() error {
+		return ObserveXcloudSamplePoll(DB, source, channel, credential, pollAt)
+	})
+	done := make(chan error, 1)
+	go func() { done <- ObserveXcloudSamplePoll(DB, source, channel, credential, pollAt) }()
+	commercialConcurrent(t, 8, func() error {
+		_, err := ResolveZTAPIPendingNoCharge(row.ID, f.admin.Id, proof)
+		return err
+	})
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	if sample := readXcloudNoChargeWatch(t, DB, row.ID); sample.Status != "no_charge" || sample.CashMicroU != 0 {
+		t.Fatalf("manual release left sample unresolved: status=%s", sample.Status)
+	}
+	assertZTAPISettlementBalances(t, DB, *row, 1000, 1000)
 }
 
 type commercialMySQLMediaFixture struct {

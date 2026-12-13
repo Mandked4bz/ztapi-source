@@ -67,9 +67,9 @@ func (xcloudSampleRequest) TableName() string { return "ztapi_xcloud_sample_requ
 // Only the trusted supplier statement collector supplies these fields. The
 // append-only bill id is independent of the upstream attempt's request id.
 type XcloudSampleDebit struct {
-	CredentialSHA256  string `gorm:"type:char(64);not null"`
+	CredentialSHA256  string `gorm:"type:char(64);not null;index:idx_xc_sample_bill_wire,priority:1"`
 	BillID            string `gorm:"type:varchar(128);primaryKey"`
-	UpstreamRequestID string `gorm:"type:varchar(200);not null"`
+	UpstreamRequestID string `gorm:"type:varchar(200);not null;index:idx_xc_sample_bill_wire,priority:2"`
 	SourceModel       string `gorm:"type:varchar(64);not null"`
 	Group             string `gorm:"column:supplier_group;type:varchar(32);not null"`
 	EvidenceSHA256    string `gorm:"type:char(64);not null"`

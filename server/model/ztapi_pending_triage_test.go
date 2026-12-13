@@ -15,8 +15,12 @@ func TestZTAPIPendingTriageNeverReleasesUnobservedOrPartialStreams(t *testing.T)
 		status               int
 		want                 string
 	}{
-		{"zero bytes and error", `{"downstream_bytes_written":0,"upstream_terminal":"response.failed","downstream_write_state":"not_completed"}`, "wire", 502, "A"},
-		{"zero bytes before any upstream response", `{"downstream_bytes_written":0}`, "", 0, "A"},
+		{"fast explicit rejection", `{"downstream_bytes_written":0,"upstream_attempt_ms":2999}`, "wire", 429, "A"},
+		{"slow gateway", `{"downstream_bytes_written":0,"upstream_attempt_ms":3000}`, "wire", 502, "C"},
+		{"slow rejection", `{"downstream_bytes_written":0,"upstream_attempt_ms":3000}`, "wire", 429, "C"},
+		{"short gateway without known dispatch outcome", `{"downstream_bytes_written":0,"upstream_attempt_ms":100}`, "wire", 503, "C"},
+		{"status unknown even on a fast failure", `{"downstream_bytes_written":0,"upstream_attempt_ms":100}`, "", 0, "C"},
+		{"legacy rejection without duration", `{"downstream_bytes_written":0}`, "wire", 429, "C"},
 		{"old timeout", `{}`, "", 0, "C"},
 		{"partial text then upstream failure", `{"downstream_bytes_written":11,"upstream_terminal":"error","downstream_write_state":"not_completed"}`, "wire", 200, "C"},
 		{"client disconnect", `{"downstream_bytes_written":0,"downstream_write_state":"disconnected"}`, "", 0, "C"},
@@ -36,6 +40,7 @@ func TestZTAPIPendingTriageNeverReleasesUnobservedOrPartialStreams(t *testing.T)
 			var metadata map[string]any
 			require.NoError(t, common.UnmarshalJsonStr(tc.metadata, &metadata))
 			metadata["version"] = 1
+			metadata["needs_supplier_statement"] = false
 			encoded, err := common.Marshal(map[string]any{"ztapi_metering_evidence": metadata})
 			require.NoError(t, err)
 			row, err = PendZTAPIRequestSettlement(row.OperationID, string(encoded), ZTAPIMissingUpstreamBillingUnconfirmed)
@@ -79,8 +84,8 @@ func TestZTAPIPendingXcloudZeroReceiptRequiresMatureAndFreshCollector(t *testing
 	_, err = BeginZTAPIRequestAttempt(row.OperationID, 4, cred, "/v1/messages")
 	require.NoError(t, err)
 	require.NoError(t, RecordXcloudSampleWireID(db, row.ID, 4, cred, "exact-zero-row"))
-	require.NoError(t, RecordZTAPIRequestAttemptResponse(row.OperationID, 1, 4, 500, "exact-zero-row"))
-	row, err = PendZTAPIRequestSettlement(row.OperationID, `{"ztapi_metering_evidence":{"version":1,"downstream_bytes_written":0}}`, ZTAPIMissingUpstreamBillingUnconfirmed)
+	require.NoError(t, RecordZTAPIRequestAttemptResponse(row.OperationID, 1, 4, 502, "exact-zero-row"))
+	row, err = PendZTAPIRequestSettlement(row.OperationID, `{"ztapi_metering_evidence":{"version":1,"downstream_bytes_written":0,"upstream_attempt_ms":40,"needs_supplier_statement":true}}`, ZTAPIMissingUpstreamBillingUnconfirmed)
 	require.NoError(t, err)
 	proof := ZTAPIXcloudZeroReceipt{LogID: 71, WireID: "exact-zero-row", Source: source, Group: "claude-max", CreatedAt: row.CreatedAt.Unix()}
 	now := time.Now().Add(26 * time.Minute)
@@ -124,4 +129,30 @@ func TestZTAPIPendingTriageBlocksPositiveXcloudDebitEvenThroughOriginalAPI(t *te
 	_, err = ResolveZTAPIPendingNoCharge(row.ID, admin.Id, proof)
 	require.ErrorIs(t, err, ErrZTAPISettlementConflict)
 	assertZTAPISettlementBalances(t, db, *row, 800, 800)
+}
+
+func TestZTAPIPendingTriageUsesCurrentChannelMetadata(t *testing.T) {
+	db, input := setupZTAPISettlement(t)
+	require.NoError(t, db.AutoMigrate(&Channel{}, &ZTAPIRequestAttempt{}))
+	require.NoError(t, MigrateZTAPIXcloudSampleMargin(db))
+	base := "https://www.xcloudtoken.com/v1"
+	require.NoError(t, db.Create(&Channel{Id: 61, Name: "regional pool", BaseURL: &base}).Error)
+	row, err := BeginZTAPIRequestSettlement(input)
+	require.NoError(t, err)
+	_, err = BeginZTAPIRequestAttempt(row.OperationID, 61, "test-credential", "/v1/responses")
+	require.NoError(t, err)
+	require.NoError(t, RecordZTAPIRequestAttemptResponse(row.OperationID, 1, 61, 429, "supplier-wire"))
+	row, err = PendZTAPIRequestSettlement(row.OperationID, `{"ztapi_metering_evidence":{"version":1,"downstream_bytes_written":0,"upstream_attempt_ms":25,"needs_supplier_statement":true}}`, ZTAPIMissingUpstreamBillingUnconfirmed)
+	require.NoError(t, err)
+	triage, err := InspectZTAPIPendingTriage(db, *row, time.Now().Add(16*time.Minute))
+	require.NoError(t, err)
+	require.True(t, triage.Xcloud)
+	require.False(t, triage.CanRelease)
+	replacement := "https://api.example.net"
+	require.NoError(t, db.Model(&Channel{}).Where("id = ?", 61).Update("base_url", replacement).Error)
+	triage, err = InspectZTAPIPendingTriage(db, *row, time.Now().Add(time.Hour))
+	require.NoError(t, err)
+	require.True(t, triage.Xcloud, "current channel cannot overwrite the dispatch snapshot")
+	require.False(t, triage.CanRelease)
+	require.False(t, IsZTAPIXcloudChannel(Channel{Id: 62, Name: "generic openai"}))
 }

@@ -113,6 +113,13 @@ func TestGetUSDTTopUpOrderProjectsConfirmingSettledAndManualReviewStates(t *test
 	require.Contains(t, settledResponse.Body.String(), `"status":"settled"`)
 	require.Contains(t, settledResponse.Body.String(), `"tx_id":"projection-settled-tx"`)
 	require.Contains(t, settledResponse.Body.String(), fmt.Sprintf(`"settled_at":%d`, settledAt))
+	rawHash := strings.Repeat("a", 64)
+	reference := fmt.Sprintf("%s:%d", rawHash, settled.PayAmountMicros)
+	require.NoError(t, db.Model(settled).Update("tx_id", reference).Error)
+	scopedResponse := performUSDTTopUpControllerRequest(t, http.MethodGet, "/orders/"+settled.TradeNo, 7, "", GetUSDTTopUpOrder)
+	require.Equal(t, http.StatusOK, scopedResponse.Code)
+	require.Contains(t, scopedResponse.Body.String(), `"tx_id":"`+rawHash+`"`)
+	require.NotContains(t, scopedResponse.Body.String(), reference)
 
 	review, err := model.CreateUSDTTopUpOrder(7, 11, now, config)
 	require.NoError(t, err)

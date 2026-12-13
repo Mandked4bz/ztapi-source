@@ -126,7 +126,7 @@ func TestZTAPIUserStatusUsesNamedPermissionAndLimitsNonRootTargets(t *testing.T)
 	support, supportToken := createBalanceLedgerOperator(t, db, "status-support", common.RoleSupportUser)
 	finance, financeToken := createBalanceLedgerOperator(t, db, "status-finance", common.RoleFinanceUser)
 	staff, _ := createBalanceLedgerOperator(t, db, "status-staff", common.RoleAdminUser)
-	target := createBalanceLedgerTarget(t, db, "status-target", 100)
+	target := seedPasswordResetTarget(t, db, "status-target", common.RoleCommonUser)
 
 	updated := performBalanceLedgerRequest(t, engine, http.MethodPatch, fmt.Sprintf("/api/admin/users/%d/status", target.Id), support, supportToken,
 		`{"status":2,"expected_status":1,"reason":"customer requested suspension"}`)
@@ -139,6 +139,10 @@ func TestZTAPIUserStatusUsesNamedPermissionAndLimitsNonRootTargets(t *testing.T)
 	if persisted.Status != common.UserStatusDisabled {
 		t.Fatalf("persisted status = %d, want disabled", persisted.Status)
 	}
+	if persisted.Password != target.Password {
+		t.Fatal("disabling the account changed its password")
+	}
+	assertAdminTargetCredentialsRevoked(t, db, target)
 
 	staffDenied := performBalanceLedgerRequest(t, engine, http.MethodPatch, fmt.Sprintf("/api/admin/users/%d/status", staff.Id), support, supportToken,
 		`{"status":2,"expected_status":1,"reason":"not allowed"}`)
@@ -147,6 +151,11 @@ func TestZTAPIUserStatusUsesNamedPermissionAndLimitsNonRootTargets(t *testing.T)
 	financeDenied := performBalanceLedgerRequest(t, engine, http.MethodPatch, fmt.Sprintf("/api/admin/users/%d/status", target.Id), finance, financeToken,
 		`{"status":1,"expected_status":2,"reason":"finance cannot edit users"}`)
 	assertAdminRequestDenied(t, financeDenied)
+
+	enabled := performBalanceLedgerRequest(t, engine, http.MethodPatch, fmt.Sprintf("/api/admin/users/%d/status", target.Id), support, supportToken,
+		`{"status":1,"expected_status":2,"reason":"customer requested restoration"}`)
+	assertUserMutation(t, enabled, target.Id, common.UserStatusEnabled, common.RoleCommonUser)
+	assertAdminTargetCredentialsRevoked(t, db, target)
 }
 
 func TestZTAPIUserEnableCacheFailureReturnsCommittedWarningAndWritesAudit(t *testing.T) {

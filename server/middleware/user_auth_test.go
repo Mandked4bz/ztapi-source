@@ -15,8 +15,114 @@ import (
 	"github.com/gin-contrib/sessions/cookie"
 	"github.com/gin-gonic/gin"
 	"github.com/glebarez/sqlite"
+	"github.com/golang-jwt/jwt/v5"
 	"gorm.io/gorm"
 )
+
+func TestUserAuthSessionVersionsAcrossRevocation(t *testing.T) {
+	originalDB, originalLogDB := model.DB, model.LOG_DB
+	fixture := setupRelaySecurityFixture(t, "gpt-test")
+	t.Cleanup(func() { model.DB, model.LOG_DB = originalDB, originalLogDB })
+	if err := fixture.db.AutoMigrate(&model.AuthSession{}); err != nil {
+		t.Fatal(err)
+	}
+	const signingKey = "local-session-version-test-signing-key"
+	if err := service.ConfigureZTAPISessionSigningKey(signingKey); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now().UTC()
+	user := fixture.user
+	userID := fmt.Sprint(user.Id)
+	legacyJWT, err := jwt.NewWithClaims(jwt.SigningMethodHS256, jwt.RegisteredClaims{
+		Issuer: "ztapi", Subject: userID, ID: "legacy-test-session",
+		IssuedAt: jwt.NewNumericDate(now), ExpiresAt: jwt.NewNumericDate(now.Add(time.Minute)),
+	}).SignedString([]byte(signingKey))
+	if err != nil {
+		t.Fatal(err)
+	}
+	initial, err := service.CreateZTAPISession(user.Id, 0, "192.0.2.10", "initial", now)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	engine := gin.New()
+	engine.Use(sessions.Sessions("session", cookie.NewStore([]byte("local-cookie-version-test-key"))))
+	makeCookie := func(version *int64) *http.Cookie {
+		t.Helper()
+		cookieEngine := gin.New()
+		cookieEngine.Use(sessions.Sessions("session", cookie.NewStore([]byte("local-cookie-version-test-key"))))
+		cookieEngine.GET("/", func(c *gin.Context) {
+			s := sessions.Default(c)
+			s.Set("id", user.Id)
+			s.Set("username", user.Username)
+			s.Set("role", user.Role)
+			s.Set("status", common.UserStatusEnabled)
+			s.Set(SecureVerificationSessionKey, now.Unix())
+			if version != nil {
+				s.Set(model.SessionVersionKey, *version)
+			}
+			if err := s.Save(); err != nil {
+				t.Fatal(err)
+			}
+		})
+		rec := httptest.NewRecorder()
+		cookieEngine.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/", nil))
+		return rec.Result().Cookies()[0]
+	}
+	endpoint := func(c *gin.Context) { c.Status(http.StatusNoContent) }
+	engine.GET("/cookie-or-bearer", UserAuth(), func(c *gin.Context) {
+		if c.GetBool("use_access_token") && sessions.Default(c).Get(SecureVerificationSessionKey) != nil {
+			t.Fatal("bearer authentication inherited stale cookie verification")
+		}
+		endpoint(c)
+	})
+	engine.GET("/bearer", ZTAPIUserAuth(), endpoint)
+	engine.GET("/api-key-or-cookie", TokenOrUserAuth(), endpoint)
+	expect := func(path, bearer string, cookie *http.Cookie, status int) {
+		t.Helper()
+		req := httptest.NewRequest(http.MethodGet, path, nil)
+		req.Header.Set("New-Api-User", userID)
+		if bearer != "" {
+			req.Header.Set("Authorization", "Bearer "+bearer)
+		}
+		if cookie != nil {
+			req.AddCookie(cookie)
+		}
+		rec := httptest.NewRecorder()
+		engine.ServeHTTP(rec, req)
+		if rec.Code != status {
+			t.Fatalf("%s status = %d, want %d; body=%s", path, rec.Code, status, rec.Body.String())
+		}
+	}
+	legacyCookie, initialCookie := makeCookie(nil), makeCookie(&initial.SessionVersion)
+	expect("/cookie-or-bearer", "", legacyCookie, http.StatusNoContent)
+	expect("/cookie-or-bearer", "", initialCookie, http.StatusNoContent)
+	for _, path := range []string{"/cookie-or-bearer", "/bearer"} {
+		expect(path, legacyJWT, nil, http.StatusNoContent)
+		expect(path, initial.AccessToken, nil, http.StatusNoContent)
+	}
+
+	currentUser, err := model.ResetZTAPIUserPasswordByAdmin(user.Id, user.Id+1, common.RoleRootUser, "reset-encoded", now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fresh, err := service.CreateZTAPISession(user.Id, currentUser.SessionVersion, "192.0.2.10", "fresh", now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	expect("/cookie-or-bearer", "", legacyCookie, http.StatusUnauthorized)
+	expect("/cookie-or-bearer", "", initialCookie, http.StatusUnauthorized)
+	expect("/cookie-or-bearer", "", makeCookie(&fresh.SessionVersion), http.StatusNoContent)
+	expect("/api-key-or-cookie", "", legacyCookie, http.StatusUnauthorized)
+	expect("/api-key-or-cookie", fixture.plaintext, legacyCookie, http.StatusNoContent)
+	for _, path := range []string{"/cookie-or-bearer", "/bearer"} {
+		expect(path, legacyJWT, nil, http.StatusUnauthorized)
+		expect(path, initial.AccessToken, nil, http.StatusUnauthorized)
+		expect(path, fresh.AccessToken, nil, http.StatusNoContent)
+	}
+	expect("/cookie-or-bearer", initial.AccessToken, legacyCookie, http.StatusUnauthorized)
+	expect("/cookie-or-bearer", fresh.AccessToken, legacyCookie, http.StatusNoContent)
+}
 
 func TestUserAuthAcceptsLoginJWTWithoutLegacyHeadersAndLoadsCurrentUser(t *testing.T) {
 	db, user := setupZTAPIUserAuthTest(t)
@@ -210,7 +316,7 @@ func setupZTAPIUserAuthTest(t *testing.T) (*gorm.DB, *model.User) {
 	}
 	model.DB = db
 	model.LOG_DB = db
-	if err := db.AutoMigrate(&model.User{}); err != nil {
+	if err := db.AutoMigrate(&model.User{}, &model.AuthSession{}); err != nil {
 		t.Fatalf("migrate users: %v", err)
 	}
 	t.Cleanup(func() {

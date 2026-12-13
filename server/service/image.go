@@ -2,16 +2,17 @@ package service
 
 import (
 	"bytes"
+	"context"
 	"encoding/base64"
 	"errors"
 	"fmt"
 	"image"
 	"io"
+	"mime"
 	"net/http"
 	"strings"
 
 	"github.com/QuantumNous/new-api/common"
-	"github.com/QuantumNous/new-api/constant"
 
 	"golang.org/x/image/webp"
 )
@@ -82,7 +83,7 @@ func GetImageFromUrl(url string) (mimeType string, data string, err error) {
 	if contentType != "application/octet-stream" && !strings.HasPrefix(contentType, "image/") {
 		return "", "", fmt.Errorf("invalid content type: %s, required image/*", contentType)
 	}
-	maxImageSize := int64(constant.MaxFileDownloadMB * 1024 * 1024)
+	maxImageSize := remoteMediaDownloadSize()
 
 	// Check Content-Length if available
 	if resp.ContentLength > maxImageSize {
@@ -90,14 +91,14 @@ func GetImageFromUrl(url string) (mimeType string, data string, err error) {
 	}
 
 	// Use LimitReader to prevent reading oversized images
-	limitReader := io.LimitReader(resp.Body, maxImageSize)
+	limitReader := io.LimitReader(resp.Body, maxImageSize+1)
 	buffer := &bytes.Buffer{}
 
 	written, err := io.Copy(buffer, limitReader)
 	if err != nil {
 		return "", "", fmt.Errorf("failed to read image data: %w", err)
 	}
-	if written >= maxImageSize {
+	if written > maxImageSize {
 		return "", "", fmt.Errorf("image size exceeds maximum allowed size of %d bytes", maxImageSize)
 	}
 
@@ -114,6 +115,49 @@ func GetImageFromUrl(url string) (mimeType string, data string, err error) {
 	}
 
 	return mimeType, data, nil
+}
+
+func GetClaudeRemoteImage(ctx context.Context, imageURL string) (data, mimeType string, err error) {
+	resp, err := downloadRemoteMedia(ctx, imageURL, remoteMediaMaxTimeout, "formatting image for Claude")
+	if err != nil {
+		return "", "", fmt.Errorf("failed to download Claude image: %w", err)
+	}
+	defer resp.Body.Close()
+	imageData, mimeType, err := readClaudeRemoteImage(resp, remoteMediaDownloadSize())
+	if err != nil {
+		return "", "", err
+	}
+	return base64.StdEncoding.EncodeToString(imageData), mimeType, nil
+}
+
+func readClaudeRemoteImage(resp *http.Response, maxSize int64) ([]byte, string, error) {
+	if resp.StatusCode != http.StatusOK {
+		return nil, "", fmt.Errorf("failed to download Claude image: HTTP %d", resp.StatusCode)
+	}
+	mediaType, _, err := mime.ParseMediaType(resp.Header.Get("Content-Type"))
+	if err != nil {
+		return nil, "", fmt.Errorf("invalid Claude remote image Content-Type")
+	}
+	switch mediaType {
+	case "image/jpeg", "image/png", "image/gif", "image/webp":
+	default:
+		return nil, "", fmt.Errorf("unsupported Claude remote image Content-Type")
+	}
+	if resp.ContentLength > maxSize {
+		return nil, "", fmt.Errorf("Claude remote image exceeds %d bytes", maxSize)
+	}
+	data, err := io.ReadAll(io.LimitReader(resp.Body, maxSize+1))
+	if err != nil {
+		return nil, "", fmt.Errorf("failed to read Claude image: %w", err)
+	}
+	if int64(len(data)) > maxSize {
+		return nil, "", fmt.Errorf("Claude remote image exceeds %d bytes", maxSize)
+	}
+	config, format, err := image.DecodeConfig(bytes.NewReader(data))
+	if err != nil || "image/"+format != mediaType || config.Width <= 0 || config.Height <= 0 {
+		return nil, "", fmt.Errorf("Claude remote image does not match its Content-Type")
+	}
+	return data, mediaType, nil
 }
 
 func DecodeUrlImageData(imageUrl string) (image.Config, string, error) {

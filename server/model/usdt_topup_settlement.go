@@ -1,8 +1,11 @@
 package model
 
 import (
+	"crypto/sha256"
+	"encoding/binary"
 	"errors"
 	"fmt"
+	"math"
 	"strings"
 	"time"
 
@@ -44,8 +47,35 @@ type USDTSettlementResult struct {
 }
 
 func SettleUSDTTopUp(transfer TRC20Transfer, settledAt time.Time) (*USDTSettlementResult, error) {
+	return settleUSDTTopUp(transfer, settledAt, 0)
+}
+
+// SettleScannedUSDTTopUp must not credit an order that appeared after the
+// watcher's scan started, even if it now matches the same amount.
+func SettleScannedUSDTTopUp(transfer TRC20Transfer, settledAt time.Time, orderID int64) (*USDTSettlementResult, error) {
+	if orderID <= 0 {
+		return nil, ErrUSDTTopUpTransferMismatch
+	}
+	return settleUSDTTopUp(transfer, settledAt, orderID)
+}
+
+func settleUSDTTopUp(transfer TRC20Transfer, settledAt time.Time, expectedOrderID int64) (*USDTSettlementResult, error) {
 	if err := validateUSDTSettlementTransfer(transfer); err != nil {
 		return nil, err
+	}
+	raw, realHash := CanonicalTRONTransactionID(transfer.TxID)
+	scopedReference := ""
+	driftMS := int64(0)
+	if realHash {
+		transfer.TxID = raw
+		scopedReference = usdtSettlementReference(raw, transfer.AmountMicros)
+		driftMS = USDTTopUpClockDrift.Milliseconds()
+		if transfer.ContractAddress != USDTTopUpContractAddress || transfer.AmountMicros < 1_000_000 {
+			return nil, ErrUSDTTopUpTransferMismatch
+		}
+	}
+	if !USDTTopUpBlockFitsSettlementClock(transfer.TxID, transfer.BlockTimestampMS, settledAt) {
+		return nil, ErrUSDTTopUpTransferMismatch
 	}
 	if DB == nil {
 		return nil, errors.New("database is not initialized")
@@ -60,18 +90,48 @@ func SettleUSDTTopUp(transfer TRC20Transfer, settledAt time.Time) (*USDTSettleme
 	settledAt = settledAt.UTC()
 	var result *USDTSettlementResult
 	err := DB.Transaction(func(tx *gorm.DB) error {
-		existing, err := loadUSDTSettlementByTx(tx, transfer.TxID)
-		if err == nil {
-			if !settlementEvidenceMatches(existing.Order, transfer) {
-				return ErrUSDTTopUpTransferMismatch
+		if realHash {
+			// Every event of this hash chooses its reference under the same
+			// lock, before locking the amount, order, and wallet.
+			if tx.Dialector.Name() != "sqlite" {
+				if err := lockUSDTTopUpAmount(tx, usdtRawHashLockKey(raw), settledAt.Unix()); err != nil {
+					return err
+				}
 			}
+			if err := lockUSDTTopUpAmount(tx, transfer.AmountMicros/1_000_000, settledAt.Unix()); err != nil {
+				return err
+			}
+		}
+		anchor, existing, err := findUSDTSettlementReplay(tx, transfer, scopedReference, true)
+		if err != nil {
+			return err
+		}
+		if existing != nil {
 			result = existing
 			return nil
 		}
-		if !errors.Is(err, gorm.ErrRecordNotFound) {
-			return err
+		reference := transfer.TxID
+		if realHash && anchor != nil {
+			if anchor.BlockTimestampMS == nil || *anchor.BlockTimestampMS != transfer.BlockTimestampMS ||
+				anchor.ContractAddress != transfer.ContractAddress || anchor.PayAmountMicros == transfer.AmountMicros {
+				return ErrUSDTTopUpTransferMismatch
+			}
+			if _, err := loadUSDTSettlementByOrder(tx, *anchor); err != nil {
+				return fmt.Errorf("%w: invalid raw settlement anchor: %v", ErrUSDTTopUpStateConflict, err)
+			}
+			reference = scopedReference
+		} else if realHash {
+			// A scoped-only history has no rollback-safe interpretation.
+			// Do not create or repair an anchor by crediting another order.
+			var orphan USDTTopUpOrder
+			err := usdtSettlementOrderRead(tx, true).Select("id").Where("tx_id LIKE ?", raw+":%").Take(&orphan).Error
+			if !errors.Is(err, gorm.ErrRecordNotFound) {
+				if err != nil {
+					return err
+				}
+				return ErrUSDTTopUpStateConflict
+			}
 		}
-
 		var candidates []USDTTopUpOrder
 		query := tx.Where(
 			"status IN ? AND pay_amount_micros = ? AND receiving_address = ? AND contract_address = ? AND created_at * 1000 <= ? AND expires_at * 1000 >= ?",
@@ -79,7 +139,7 @@ func SettleUSDTTopUp(transfer TRC20Transfer, settledAt time.Time) (*USDTSettleme
 			transfer.AmountMicros,
 			transfer.To,
 			transfer.ContractAddress,
-			transfer.BlockTimestampMS,
+			transfer.BlockTimestampMS+driftMS,
 			transfer.BlockTimestampMS,
 		).Limit(2)
 		if tx.Dialector.Name() != "sqlite" {
@@ -95,6 +155,22 @@ func SettleUSDTTopUp(transfer TRC20Transfer, settledAt time.Time) (*USDTSettleme
 			return ErrUSDTTopUpTransferAmbiguous
 		}
 		order := candidates[0]
+		if expectedOrderID != 0 && order.ID != expectedOrderID {
+			return ErrUSDTTopUpTransferAmbiguous
+		}
+		if realHash {
+			if order.Network != USDTTopUpNetworkTronMainnet || order.Asset != USDTTopUpAssetUSDT ||
+				order.PayAmountMicros != order.ExactPayAmountMicros() {
+				return ErrUSDTTopUpStateConflict
+			}
+			valid, err := usdtTopUpPaymentWindowMatches(tx, order, transfer.BlockTimestampMS, driftMS)
+			if err != nil {
+				return err
+			}
+			if !valid {
+				return ErrUSDTTopUpTransferAmbiguous
+			}
+		}
 
 		var topUp TopUp
 		topUpQuery := tx.Where("id = ?", order.TopUpID)
@@ -138,7 +214,7 @@ func SettleUSDTTopUp(transfer TRC20Transfer, settledAt time.Time) (*USDTSettleme
 			BalanceBefore:  int64(user.Quota),
 			BalanceAfter:   paidBalance,
 			Reason:         "confirmed USDT TRC-20 service-credit topup",
-			IdempotencyKey: "usdt-trc20:" + transfer.TxID,
+			IdempotencyKey: "usdt-trc20:" + reference,
 			RequestID:      order.TradeNo,
 			SourceType:     BalanceLedgerSourceUSDTTopUp,
 			CreatedAt:      settledAt,
@@ -178,7 +254,7 @@ func SettleUSDTTopUp(transfer TRC20Transfer, settledAt time.Time) (*USDTSettleme
 			return ErrUSDTTopUpStateConflict
 		}
 
-		txID := transfer.TxID
+		txID := reference
 		txFrom := transfer.From
 		blockTimestamp := transfer.BlockTimestampMS
 		orderUpdate := tx.Model(&USDTTopUpOrder{}).Where(
@@ -215,10 +291,7 @@ func SettleUSDTTopUp(transfer TRC20Transfer, settledAt time.Time) (*USDTSettleme
 		return nil
 	})
 	if err != nil {
-		if recovered, recoverErr := loadUSDTSettlementByTx(DB, transfer.TxID); recoverErr == nil {
-			if !settlementEvidenceMatches(recovered.Order, transfer) {
-				return nil, ErrUSDTTopUpTransferMismatch
-			}
+		if _, recovered, recoverErr := findUSDTSettlementReplay(DB, transfer, scopedReference, false); recoverErr == nil && recovered != nil {
 			result = recovered
 		} else {
 			return nil, err
@@ -233,23 +306,92 @@ func SettleUSDTTopUp(transfer TRC20Transfer, settledAt time.Time) (*USDTSettleme
 	return result, nil
 }
 
-func loadUSDTSettlementByTx(db *gorm.DB, txID string) (*USDTSettlementResult, error) {
-	var order USDTTopUpOrder
-	if err := db.Where("tx_id = ?", txID).First(&order).Error; err != nil {
-		return nil, err
+// USDTTopUpBlockFitsSettlementClock compares chain time to the local clock, not
+// to the order's payment deadline. Only confirmed-chain hash inputs use drift.
+func USDTTopUpBlockFitsSettlementClock(txID string, blockMS int64, settledAt time.Time) bool {
+	if _, realHash := CanonicalTRONTransactionID(txID); realHash {
+		settledAt = settledAt.Add(USDTTopUpClockDrift)
 	}
+	return blockMS > 0 && blockMS <= settledAt.UnixMilli()
+}
+
+func usdtRawHashLockKey(canonical string) int64 {
+	digest := sha256.Sum256([]byte(canonical))
+	return ^int64(binary.BigEndian.Uint64(digest[:8]) & math.MaxInt64)
+}
+
+func usdtSettlementOrderRead(db *gorm.DB, current bool) *gorm.DB {
+	if current && db.Dialector.Name() != "sqlite" {
+		return db.Clauses(clause.Locking{Strength: "UPDATE"})
+	}
+	return db
+}
+
+func findUSDTSettlementReplay(db *gorm.DB, transfer TRC20Transfer, scopedReference string, current bool) (*USDTTopUpOrder, *USDTSettlementResult, error) {
+	var anchor *USDTTopUpOrder
+	var rawOrder USDTTopUpOrder
+	err := usdtSettlementOrderRead(db, current).Where("tx_id = ?", transfer.TxID).Take(&rawOrder).Error
+	if err == nil {
+		anchor = &rawOrder
+	} else if !errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, nil, err
+	}
+	var orders []USDTTopUpOrder
+	if scopedReference != "" {
+		if err := usdtSettlementOrderRead(db, current).Where("tx_id = ?", scopedReference).Limit(2).Find(&orders).Error; err != nil {
+			return nil, nil, err
+		}
+		if len(orders) > 0 {
+			if anchor == nil || anchor.Status != USDTTopUpStatusSettled ||
+				anchor.BlockTimestampMS == nil || *anchor.BlockTimestampMS != transfer.BlockTimestampMS ||
+				anchor.ContractAddress != transfer.ContractAddress {
+				return nil, nil, ErrUSDTTopUpStateConflict
+			}
+		}
+		var legacy []USDTTopUpOrder
+		// Amount restricts the historic lookup to its indexed cohort. LOWER
+		// recognizes any case previously persisted for the naked chain hash.
+		if err := usdtSettlementOrderRead(db, current).Where("pay_amount_micros = ? AND LOWER(tx_id) = ?", transfer.AmountMicros, transfer.TxID).
+			Limit(2).Find(&legacy).Error; err != nil {
+			return nil, nil, err
+		}
+		orders = append(orders, legacy...)
+	} else if anchor != nil {
+		orders = append(orders, rawOrder)
+	}
+	if len(orders) == 0 {
+		return anchor, nil, nil
+	}
+	if len(orders) != 1 || !settlementEvidenceMatches(&orders[0], transfer) {
+		return nil, nil, ErrUSDTTopUpTransferMismatch
+	}
+	result, err := loadUSDTSettlementByOrder(db, orders[0])
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, nil, ErrUSDTTopUpStateConflict
+	}
+	return anchor, result, err
+}
+
+func loadUSDTSettlementByOrder(db *gorm.DB, order USDTTopUpOrder) (*USDTSettlementResult, error) {
 	var topUp TopUp
 	if err := db.First(&topUp, order.TopUpID).Error; err != nil {
 		return nil, err
 	}
 	var ledger BalanceLedger
-	if err := db.Where("idempotency_key = ?", "usdt-trc20:"+txID).First(&ledger).Error; err != nil {
+	if err := db.Where("idempotency_key = ?", "usdt-trc20:"+*order.TxID).First(&ledger).Error; err != nil {
 		return nil, err
+	}
+	if order.Status != USDTTopUpStatusSettled || topUp.Status != common.TopUpStatusSuccess ||
+		ledger.SourceType != BalanceLedgerSourceUSDTTopUp || ledger.UserID != order.UserID || ledger.RequestID != order.TradeNo {
+		return nil, ErrUSDTTopUpStateConflict
 	}
 	var bonusLedger BalanceLedger
 	if err := db.Where("idempotency_key = ?", fmt.Sprintf("usdt-trc20-bonus:%d", order.ID)).First(&bonusLedger).Error; err != nil {
 		if !errors.Is(err, gorm.ErrRecordNotFound) {
 			return nil, err
+		}
+		if strings.Contains(*order.TxID, ":") {
+			return nil, ErrUSDTTopUpStateConflict
 		}
 		// Settlements created before the bonus campaign have only the paid ledger.
 		// Replays must remain read-only and must never grant a retroactive bonus.
@@ -266,18 +408,53 @@ func loadUSDTSettlementByTx(db *gorm.DB, txID string) (*USDTSettlementResult, er
 }
 
 func validateUSDTSettlementTransfer(transfer TRC20Transfer) error {
-	if strings.TrimSpace(transfer.TxID) == "" || strings.TrimSpace(transfer.From) == "" || strings.TrimSpace(transfer.To) == "" || strings.TrimSpace(transfer.ContractAddress) == "" || transfer.AmountMicros <= 0 || transfer.BlockTimestampMS <= 0 {
+	if strings.TrimSpace(transfer.TxID) == "" || strings.Contains(transfer.TxID, ":") || strings.TrimSpace(transfer.From) == "" || strings.TrimSpace(transfer.To) == "" || strings.TrimSpace(transfer.ContractAddress) == "" || transfer.AmountMicros <= 0 || transfer.BlockTimestampMS <= 0 {
 		return ErrUSDTTopUpTransferMismatch
 	}
 	return nil
 }
 
 func settlementEvidenceMatches(order *USDTTopUpOrder, transfer TRC20Transfer) bool {
-	if order == nil || order.TxID == nil || *order.TxID != transfer.TxID {
+	if order == nil {
+		return false
+	}
+	txID := order.publicTxID()
+	if txID == nil {
+		return false
+	}
+	if raw, scoped := CanonicalTRONTransactionID(transfer.TxID); scoped {
+		historical, valid := CanonicalTRONTransactionID(*txID)
+		if !valid || raw != historical || order.TxFrom == nil || *order.TxFrom != transfer.From {
+			return false
+		}
+	} else if *txID != transfer.TxID {
 		return false
 	}
 	return order.PayAmountMicros == transfer.AmountMicros &&
 		order.ReceivingAddress == transfer.To &&
 		order.ContractAddress == transfer.ContractAddress &&
 		order.BlockTimestampMS != nil && *order.BlockTimestampMS == transfer.BlockTimestampMS
+}
+
+// An early block can only use drift tolerance if no earlier order used the
+// same address, contract and amount. Overlapping historical reservations
+// also disqualify a strict-window match.
+func usdtTopUpPaymentWindowMatches(tx *gorm.DB, order USDTTopUpOrder, blockMS, driftMS int64) (bool, error) {
+	createdMS := order.CreatedAt * 1000
+	if blockMS < createdMS-driftMS || blockMS > order.ExpiresAt*1000 {
+		return false, nil
+	}
+	q := tx.Model(&USDTTopUpOrder{}).Where(
+		"pay_amount_micros = ? AND receiving_address = ? AND contract_address = ? AND (created_at < ? OR (created_at = ? AND id < ?))",
+		order.PayAmountMicros, order.ReceivingAddress, order.ContractAddress, order.CreatedAt, order.CreatedAt, order.ID,
+	)
+	if blockMS >= createdMS {
+		q = q.Where("(expires_at * 1000 >= ? OR cooldown_until * 1000 > ?)", blockMS, blockMS)
+	}
+	var prior USDTTopUpOrder
+	err := q.Select("id").Take(&prior).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return true, nil
+	}
+	return false, err
 }

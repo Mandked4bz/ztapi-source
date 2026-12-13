@@ -2,6 +2,7 @@ package helper
 
 import (
 	"fmt"
+	"math"
 	"strings"
 
 	"github.com/QuantumNous/new-api/common"
@@ -11,6 +12,7 @@ import (
 	"github.com/QuantumNous/new-api/model"
 	"github.com/QuantumNous/new-api/pkg/billingexpr"
 	relaycommon "github.com/QuantumNous/new-api/relay/common"
+	relayconstant "github.com/QuantumNous/new-api/relay/constant"
 	"github.com/QuantumNous/new-api/setting/billing_setting"
 	"github.com/QuantumNous/new-api/setting/operation_setting"
 	"github.com/QuantumNous/new-api/setting/ratio_setting"
@@ -90,39 +92,39 @@ func ModelPriceHelper(c *gin.Context, info *relaycommon.RelayInfo, promptTokens 
 	var ztapiOutputPrice float64
 	publicationSnapshot := info.ZTAPIPublicationSnapshot
 	useZTAPIPricing := publicationSnapshot != nil
-	nativeGuard := useZTAPIPricing && publicationSnapshot.PricePolicy == types.ZTAPITokenQuotaGuardPolicyV1 &&
+	guardPricing := useZTAPIPricing && publicationSnapshot.PricePolicy == types.ZTAPITokenQuotaGuardPolicyV1
+	nativeGuard := guardPricing &&
 		IsXcloudNativeClaudeRoute(info, common.GetContextKeyInt(c, constant.ContextKeyChannelType),
 			common.GetContextKeyInt(c, constant.ContextKeyChannelId), common.GetContextKeyString(c, constant.ContextKeyChannelBaseUrl), publicationSnapshot.SourceModel)
-	reasoningFloor := ZTAPIReasoningOutputFloorFor(
-		"",
-		false,
-	)
-	if useZTAPIPricing {
-		reasoningFloor = ZTAPIReasoningOutputFloorFor(
-			publicationSnapshot.SourceModel,
-			common.GetContextKeyInt(c, constant.ContextKeyChannelType) == constant.ChannelTypeOpenAI,
-		)
+	tieredPricing := !useZTAPIPricing && billing_setting.GetBillingMode(info.OriginModelName) == billing_setting.BillingModeTieredExpr
+	textOutput := reservesTextOutput(info)
+	outputTokens := 0
+	if meta != nil {
+		outputTokens = meta.MaxTokens
 	}
-	reasoningBudgetRaised := useZTAPIPricing && !nativeGuard && meta != nil && meta.MaxTokens > 0 &&
-		reasoningFloor > 0 && meta.MaxTokens < reasoningFloor
-	if reasoningBudgetRaised {
-		// Pricing sees the bridge's effective budget without changing the
-		// original request, which a native fallback must still receive intact.
-		copy := *meta
-		copy.MaxTokens = reasoningFloor
-		meta = &copy
+	if useZTAPIPricing || !usePrice || tieredPricing {
+		if promptTokens < 0 || outputTokens < 0 {
+			return types.PriceData{}, fmt.Errorf("negative token estimate")
+		}
+		if textOutput {
+			var err error
+			promptTokens, outputTokens, err = estimateTextReservationTokens(info.Request, promptTokens, outputTokens)
+			if err != nil {
+				return types.PriceData{}, err
+			}
+			if useZTAPIPricing && !nativeGuard {
+				outputTokens = max(outputTokens, ZTAPIReasoningOutputFloorFor(publicationSnapshot.SourceModel,
+					common.GetContextKeyInt(c, constant.ContextKeyChannelType) == constant.ChannelTypeOpenAI))
+			}
+		}
 	}
 	if useZTAPIPricing {
 		if publicationSnapshot.PublicName != info.OriginModelName {
 			return types.PriceData{}, fmt.Errorf("ZTAPI pricing snapshot model mismatch: got %s, want %s", publicationSnapshot.PublicName, info.OriginModelName)
 		}
-		if publicationSnapshot.TokenPriceRulesJSON != "" {
-			maxOutput := 0
-			if meta != nil {
-				maxOutput = max(0, meta.MaxTokens)
-			}
+		if publicationSnapshot.TokenPriceRulesJSON != "" && (guardPricing || !textOutput) {
 			if _, _, err := relaycommon.SelectZTAPIFrozenTokenTier(publicationSnapshot, &dto.Usage{
-				PromptTokens: max(0, promptTokens), CompletionTokens: maxOutput,
+				PromptTokens: promptTokens, CompletionTokens: outputTokens,
 			}); err != nil {
 				return types.PriceData{}, fmt.Errorf("request is outside the frozen quoted token envelope: %w", err)
 			}
@@ -130,7 +132,8 @@ func ModelPriceHelper(c *gin.Context, info *relaycommon.RelayInfo, promptTokens 
 		ztapiInputPrice = publicationSnapshot.InputPricePerMillion
 		ztapiOutputPrice = publicationSnapshot.OutputPricePerMillion
 		inputOnly := publicationSnapshot.Modality == model.ZTAPIModalityEmbedding
-		if ztapiInputPrice <= 0 || (!inputOnly && ztapiOutputPrice <= 0) {
+		if !validReservationAmount(ztapiInputPrice) || ztapiInputPrice == 0 ||
+			!validReservationAmount(ztapiOutputPrice) || (!inputOnly && ztapiOutputPrice == 0) {
 			return types.PriceData{}, fmt.Errorf("ZTAPI pricing snapshot contains invalid sale pricing")
 		}
 		if inputOnly {
@@ -163,8 +166,8 @@ func ModelPriceHelper(c *gin.Context, info *relaycommon.RelayInfo, promptTokens 
 	}
 
 	// Check if this model uses tiered_expr billing
-	if !useZTAPIPricing && billing_setting.GetBillingMode(info.OriginModelName) == billing_setting.BillingModeTieredExpr {
-		return modelPriceHelperTiered(c, info, promptTokens, meta, groupRatioInfo)
+	if tieredPricing {
+		return modelPriceHelperTiered(c, info, promptTokens, outputTokens, groupRatioInfo)
 	}
 
 	var preConsumedQuota int
@@ -179,10 +182,6 @@ func ModelPriceHelper(c *gin.Context, info *relaycommon.RelayInfo, promptTokens 
 	var audioCompletionRatio float64
 	var freeModel bool
 	if !usePrice {
-		preConsumedTokens := common.Max(promptTokens, common.PreConsumedQuota)
-		if meta.MaxTokens != 0 {
-			preConsumedTokens += meta.MaxTokens
-		}
 		if useZTAPIPricing {
 			modelRatio = ztapiInputPrice / 2
 			completionRatio = ztapiOutputPrice / ztapiInputPrice
@@ -212,26 +211,42 @@ func ModelPriceHelper(c *gin.Context, info *relaycommon.RelayInfo, promptTokens 
 			audioRatio = ratio_setting.GetAudioRatio(info.OriginModelName)
 			audioCompletionRatio = ratio_setting.GetAudioCompletionRatio(info.OriginModelName)
 		}
-		ratio := modelRatio * groupRatioInfo.GroupRatio
-		preConsumedQuota = int(float64(preConsumedTokens) * ratio)
-		if reasoningBudgetRaised {
-			// Reserve the raised budget at the frozen output rate, not the
-			// ordinary-input approximation. Final charges still use actual usage.
+		switch {
+		case guardPricing:
+			// The guard below is the reservation authority for this policy.
+		case useZTAPIPricing && textOutput:
 			var err error
-			preConsumedQuota, err = relaycommon.ZTAPIReasoningOutputReservationQuota(publicationSnapshot, promptTokens, meta.MaxTokens)
+			preConsumedQuota, err = relaycommon.ZTAPIReasoningOutputReservationQuota(publicationSnapshot, promptTokens, outputTokens)
 			if err != nil {
+				return types.PriceData{}, fmt.Errorf("cannot reserve from the frozen quoted token prices: %w", err)
+			}
+		default:
+			if !validReservationAmount(modelRatio) || !validReservationAmount(groupRatioInfo.GroupRatio) ||
+				(textOutput && !validReservationAmount(completionRatio)) {
+				return types.PriceData{}, fmt.Errorf("invalid token reservation price ratio")
+			}
+			input := float64(max(promptTokens, common.PreConsumedQuota))
+			output := float64(outputTokens)
+			if textOutput {
+				output *= completionRatio
+			}
+			quota := (input + output) * (modelRatio * groupRatioInfo.GroupRatio)
+			if textOutput {
+				quota = math.Ceil(quota)
+			}
+			if err := checkReservationQuota(quota); err != nil {
 				return types.PriceData{}, err
 			}
+			preConsumedQuota = int(quota)
 		}
 	} else {
-		if meta.ImagePriceRatio != 0 {
+		if meta != nil && meta.ImagePriceRatio != 0 {
 			modelPrice = modelPrice * meta.ImagePriceRatio
 		}
 		preConsumedQuota = int(modelPrice * common.QuotaPerUnit * groupRatioInfo.GroupRatio)
 	}
 
-	// check if free model pre-consume is disabled
-	if useZTAPIPricing && publicationSnapshot.PricePolicy == types.ZTAPITokenQuotaGuardPolicyV1 {
+	if guardPricing {
 		if common.QuotaPerUnit != 500000 || info.UsingGroup != "default" || len(publicationSnapshot.AllowedChannelIDs) != 1 || info.IsChannelTest {
 			return types.PriceData{}, fmt.Errorf("invalid token guard reservation scope")
 		}
@@ -240,7 +255,12 @@ func ModelPriceHelper(c *gin.Context, info *relaycommon.RelayInfo, promptTokens 
 			if !ok || req == nil {
 				return types.PriceData{}, fmt.Errorf("native guard requires a Messages request")
 			}
-			body, err := common.Marshal(req)
+			// Apply the reservation budget only to the guard's estimate, not
+			// to the native request forwarded by the adaptor.
+			estimated := *req
+			maxTokens := uint(outputTokens)
+			estimated.MaxTokens = &maxTokens
+			body, err := common.Marshal(&estimated)
 			if err != nil {
 				return types.PriceData{}, err
 			}
@@ -248,16 +268,22 @@ func ModelPriceHelper(c *gin.Context, info *relaycommon.RelayInfo, promptTokens 
 			if err != nil {
 				return types.PriceData{}, err
 			}
+			if preConsumedQuota < 0 {
+				return types.PriceData{}, fmt.Errorf("native guard reservation exceeds supported quota")
+			}
 		} else {
 			units := make(map[string]int64, len(publicationSnapshot.BillingDimensions))
 			for _, dim := range publicationSnapshot.BillingDimensions {
 				units[dim] = 0
 			}
-			units["input_tokens"] = int64(max(0, promptTokens, common.PreConsumedQuota))
-			units["output_tokens"] = int64(max(0, meta.MaxTokens))
+			units["input_tokens"] = int64(max(promptTokens, common.PreConsumedQuota))
+			units["output_tokens"] = int64(outputTokens)
 			_, hold, err := model.ZTAPIFrozenGuardQuote(publicationSnapshot, publicationSnapshot.AllowedChannelIDs[0], units)
 			if err != nil {
 				return types.PriceData{}, err
+			}
+			if hold < 0 || hold > int64(math.MaxInt) {
+				return types.PriceData{}, fmt.Errorf("guard reservation exceeds supported quota")
 			}
 			preConsumedQuota = int(hold)
 		}
@@ -302,6 +328,75 @@ func ModelPriceHelper(c *gin.Context, info *relaycommon.RelayInfo, promptTokens 
 	}
 	info.PriceData = priceData
 	return priceData, nil
+}
+
+const defaultPreConsumeOutputTokens = 4096
+
+func reservesTextOutput(info *relaycommon.RelayInfo) bool {
+	if snapshot := info.ZTAPIPublicationSnapshot; snapshot != nil {
+		switch snapshot.Modality {
+		case model.ZTAPIModalityEmbedding, model.ZTAPIModalityImage, model.ZTAPIModalityVideo:
+			return false
+		}
+	}
+	switch info.RelayMode {
+	case relayconstant.RelayModeEmbeddings, relayconstant.RelayModeModerations, relayconstant.RelayModeRerank,
+		relayconstant.RelayModeImagesGenerations, relayconstant.RelayModeImagesEdits,
+		relayconstant.RelayModeAudioSpeech, relayconstant.RelayModeAudioTranscription, relayconstant.RelayModeAudioTranslation:
+		return false
+	}
+	switch info.Request.(type) {
+	case *dto.EmbeddingRequest, *dto.GeminiEmbeddingRequest, *dto.GeminiBatchEmbeddingRequest,
+		*dto.ImageRequest, *dto.AudioRequest, *dto.RerankRequest:
+		return false
+	}
+	return true
+}
+
+func estimateTextReservationTokens(request dto.Request, prompt, output int) (int, int, error) {
+	// The controller can supply fast metadata when tokenization is disabled.
+	// Read the protocol budget directly, without changing the settlement
+	// fallback input estimate or forwarding a different output limit.
+	switch r := request.(type) {
+	case interface {
+		EstimatePreConsumeTokens(defaultOutput int) (extraInput, output int, err error)
+	}:
+		extra, limit, err := r.EstimatePreConsumeTokens(defaultPreConsumeOutputTokens)
+		if err != nil {
+			return 0, 0, err
+		}
+		if extra == math.MaxInt || prompt > math.MaxInt-extra {
+			return 0, 0, fmt.Errorf("input token estimate exceeds supported range")
+		}
+		prompt += extra
+		output = limit
+	case *dto.ClaudeRequest:
+		var limit uint
+		for _, value := range []*uint{r.MaxTokens, r.MaxTokensToSample} {
+			if value != nil {
+				limit = max(limit, *value)
+			}
+		}
+		if limit > uint(math.MaxInt) {
+			return 0, 0, fmt.Errorf("output token limit exceeds supported range")
+		}
+		output = max(output, int(limit))
+	}
+	if output == 0 {
+		output = defaultPreConsumeOutputTokens
+	}
+	return prompt, output, nil
+}
+
+func validReservationAmount(value float64) bool {
+	return value >= 0 && !math.IsInf(value, 0)
+}
+
+func checkReservationQuota(quota float64) error {
+	if !validReservationAmount(quota) || quota >= float64(uint(math.MaxInt)+1) {
+		return fmt.Errorf("reservation exceeds supported quota")
+	}
+	return nil
 }
 
 // ModelPriceHelperPerCall 按次/按量计费的 PriceHelper (MJ、Task)
@@ -388,15 +483,10 @@ func HasModelBillingConfig(modelName string) bool {
 	return ok && strings.TrimSpace(expr) != ""
 }
 
-func modelPriceHelperTiered(c *gin.Context, info *relaycommon.RelayInfo, promptTokens int, meta *types.TokenCountMeta, groupRatioInfo types.GroupRatioInfo) (types.PriceData, error) {
+func modelPriceHelperTiered(c *gin.Context, info *relaycommon.RelayInfo, promptTokens, estimatedCompletionTokens int, groupRatioInfo types.GroupRatioInfo) (types.PriceData, error) {
 	exprStr, ok := billing_setting.GetBillingExpr(info.OriginModelName)
 	if !ok {
 		return types.PriceData{}, fmt.Errorf("model %s is configured as tiered_expr but has no billing expression", info.OriginModelName)
-	}
-
-	estimatedCompletionTokens := 0
-	if meta.MaxTokens != 0 {
-		estimatedCompletionTokens = meta.MaxTokens
 	}
 
 	requestInput, err := ResolveIncomingBillingExprRequestInput(c, info)
@@ -415,7 +505,14 @@ func modelPriceHelperTiered(c *gin.Context, info *relaycommon.RelayInfo, promptT
 
 	// Expression coefficients are $/1M tokens prices; convert to quota the same way per-call billing does.
 	quotaBeforeGroup := rawCost / 1_000_000 * common.QuotaPerUnit
-	preConsumedQuota := billingexpr.QuotaRound(quotaBeforeGroup * groupRatioInfo.GroupRatio)
+	groupedQuota := quotaBeforeGroup * groupRatioInfo.GroupRatio
+	if !validReservationAmount(quotaBeforeGroup) || !validReservationAmount(groupRatioInfo.GroupRatio) {
+		return types.PriceData{}, fmt.Errorf("invalid tiered token reservation quota")
+	}
+	if err := checkReservationQuota(math.Round(groupedQuota)); err != nil {
+		return types.PriceData{}, err
+	}
+	preConsumedQuota := billingexpr.QuotaRound(groupedQuota)
 
 	freeModel := false
 	if !operation_setting.GetQuotaSetting().EnableFreeModelPreConsume {

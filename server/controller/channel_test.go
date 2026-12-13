@@ -360,7 +360,7 @@ func setupChannelControllerTest(t *testing.T) (*gorm.DB, *gin.Engine) {
 	}
 	model.DB = db
 	model.LOG_DB = db
-	if err := db.AutoMigrate(&model.User{}, &model.Channel{}, &model.Ability{}, &model.ZTAPIModelConfig{}, &model.Log{}); err != nil {
+	if err := db.AutoMigrate(&model.User{}, &model.AuthSession{}, &model.Channel{}, &model.Ability{}, &model.ZTAPIModelConfig{}, &model.Log{}); err != nil {
 		t.Fatalf("migrate channel tables: %v", err)
 	}
 

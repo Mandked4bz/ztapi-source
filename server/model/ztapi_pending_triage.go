@@ -4,7 +4,9 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"net/url"
 	"os"
+	"sort"
 	"strings"
 	"time"
 
@@ -34,6 +36,9 @@ type ZTAPIPendingTriage struct {
 	XcloudSampleVerified bool
 	XcloudSource         string
 	XcloudVerifiedBillID string
+	xcloudSample         *xcloudSampleRequest
+	xcloudRoute          *xcloudSampleRoute
+	xcloudOnlyZeroBills  bool
 }
 
 // Internal only: populated by the authenticated Xcloud statement reader.
@@ -45,12 +50,67 @@ type ZTAPIXcloudZeroReceipt struct {
 	CreatedAt int64
 }
 
-func ztapiPendingXcloudChannel(channel int) bool {
+func legacyZTAPIPendingXcloudChannel(channel int) bool {
 	switch channel {
 	case 4, 5, 6, 7, 8:
 		return true
 	}
 	return false
+}
+
+func IsZTAPIXcloudChannel(ch Channel) bool {
+	if legacyZTAPIPendingXcloudChannel(ch.Id) {
+		return true
+	}
+	if u, err := url.Parse(strings.TrimSpace(ch.GetBaseURL())); err == nil {
+		switch strings.TrimSuffix(strings.ToLower(u.Hostname()), ".") {
+		case "www.xcloudtoken.com", "xcloudtoken.com":
+			return true
+		}
+	}
+	if strings.EqualFold(strings.TrimSpace(ch.ZTAPIFamily), "xcloud") ||
+		(ch.Tag != nil && strings.EqualFold(strings.TrimSpace(*ch.Tag), "xcloud")) {
+		return true
+	}
+	var metadata struct {
+		Provider string `json:"provider"`
+		Supplier string `json:"supplier"`
+	}
+	return common.UnmarshalJsonStr(ch.OtherInfo, &metadata) == nil &&
+		(strings.EqualFold(strings.TrimSpace(metadata.Provider), "xcloud") ||
+			strings.EqualFold(strings.TrimSpace(metadata.Supplier), "xcloud"))
+}
+
+func ztapiPendingXcloudChannels(tx *gorm.DB, attempts []ZTAPIRequestAttempt) (bool, error) {
+	ids := make([]int, 0, len(attempts))
+	seen := make(map[int]bool, len(attempts))
+	for _, a := range attempts {
+		if legacyZTAPIPendingXcloudChannel(a.ChannelID) {
+			return true, nil
+		}
+		if !seen[a.ChannelID] {
+			seen[a.ChannelID] = true
+			ids = append(ids, a.ChannelID)
+		}
+	}
+	if len(ids) == 0 {
+		return false, nil
+	}
+	production := os.Getenv("ZTAPI_ENV") == "production"
+	if !production && !tx.Migrator().HasTable(&Channel{}) {
+		return false, nil
+	}
+	var channels []Channel
+	if err := tx.Select("id", "type", "base_url", "ztapi_family", "tag", "other_info").Where("id IN ?", ids).Find(&channels).Error; err != nil {
+		return false, err
+	}
+	for _, ch := range channels {
+		if IsZTAPIXcloudChannel(ch) {
+			return true, nil
+		}
+	}
+	// In production a deleted/unknown channel isn't evidence of a safe release.
+	return production && len(channels) < len(ids), nil
 }
 
 func ztapiPendingMetering(usage string) *types.ZTAPIMeteringEvidence {
@@ -69,28 +129,39 @@ func ztapiPendingCompleted(e *types.ZTAPIMeteringEvidence) bool {
 		e.UpstreamTerminal == "completed" || e.UpstreamTerminal == "response.completed")
 }
 
-func ztapiPendingObservedNoDelivery(e *types.ZTAPIMeteringEvidence, a ZTAPIRequestAttempt) bool {
+func ztapiPendingFastNoDelivery(e *types.ZTAPIMeteringEvidence, a ZTAPIRequestAttempt) bool {
 	if e == nil || e.DownstreamBytesWritten == nil || *e.DownstreamBytesWritten != 0 || e.DownstreamWriteState == "disconnected" ||
+		e.UpstreamAttemptMS == nil || *e.UpstreamAttemptMS < 0 || *e.UpstreamAttemptMS >= 3000 || e.NeedsSupplierStatement == nil ||
 		ztapiPendingCompleted(e) || e.UnverifiedUsage != nil || e.RawUsageOmitted || len(e.RawUsage) > 0 ||
 		e.UsageObservations != 0 || len(e.UsageIntegrityReasons) != 0 || e.UsageSource == "upstream_reported" || a.SafetyOutcome {
 		return false
 	}
+	return true
+}
+
+func ztapiPendingFastRejection(a ZTAPIRequestAttempt) bool {
 	switch a.HTTPStatus {
-	case http.StatusRequestTimeout, 500, 502, 503, 504, 524:
+	case http.StatusBadRequest, http.StatusUnauthorized, http.StatusForbidden, http.StatusNotFound,
+		http.StatusUnprocessableEntity, http.StatusTooManyRequests:
 		return true
-	case 0:
-		return a.UpstreamRequestID == ""
 	}
-	return (e.UpstreamTerminal == "response.failed" || e.UpstreamTerminal == "error") &&
-		(e.DownstreamWriteState == "not_completed" || e.DownstreamWriteState == "failed")
+	// A 502/503 alone cannot distinguish a rejected connection from an
+	// upstream retry after billable prefill. Provably unsent attempts use
+	// the immediate local release path instead, not this deferred heuristic.
+	return false
 }
 
 // xcloudPendingExposure reads current collector evidence. In a mutation it
-// locks in the collector's route -> sample order, after the parent row lock.
+// locks in the collector's route -> sample order, after settlement owners.
 func xcloudPendingExposure(tx *gorm.DB, row ZTAPIRequestSettlement, attempts []ZTAPIRequestAttempt, lock bool, t *ZTAPIPendingTriage) error {
-	for _, a := range attempts {
-		t.Xcloud = t.Xcloud || ztapiPendingXcloudChannel(a.ChannelID)
+	current, err := ztapiPendingXcloudChannels(tx, attempts)
+	if err != nil {
+		return err
 	}
+	if t.Evidence == nil {
+		t.Evidence = ztapiPendingMetering(row.UsageJSON)
+	}
+	t.Xcloud = current || (t.Evidence != nil && t.Evidence.NeedsSupplierStatement != nil && *t.Evidence.NeedsSupplierStatement)
 	if !tx.Migrator().HasTable(&xcloudSampleRequest{}) {
 		if t.Xcloud || os.Getenv("ZTAPI_ENV") == "production" {
 			return ErrZTAPISettlementConflict
@@ -98,21 +169,24 @@ func xcloudPendingExposure(tx *gorm.DB, row ZTAPIRequestSettlement, attempts []Z
 		return nil
 	}
 	var sample xcloudSampleRequest
-	err := tx.Take(&sample, row.ID).Error
+	err = tx.Take(&sample, row.ID).Error
 	if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
 		return err
 	}
 	if err == nil {
 		t.Xcloud = true
 		if lock {
-			if _, err = lockSampleRoute(tx, sample.SourceModel, sample.ChannelID); err != nil {
-				return err
+			route, lockErr := lockSampleRoute(tx, sample.SourceModel, sample.ChannelID)
+			if lockErr != nil {
+				return lockErr
 			}
+			t.xcloudRoute = &route
 			if err = tx.Clauses(clause.Locking{Strength: "UPDATE"}).Take(&sample, row.ID).Error; err != nil {
 				return err
 			}
 		}
 		t.WireID, t.CashMicroU, t.BillCount = sample.WireID, sample.CashMicroU, sample.BillCount
+		t.xcloudSample = &sample
 		t.XcloudSource = sample.SourceModel
 		if len(attempts) == 1 {
 			a := attempts[0]
@@ -124,20 +198,8 @@ func xcloudPendingExposure(tx *gorm.DB, row ZTAPIRequestSettlement, attempts []Z
 	if !t.Xcloud {
 		return nil
 	}
-	q := tx.Where("settlement_id = ?", row.ID)
-	for _, a := range attempts {
-		if a.UpstreamRequestID != "" {
-			q = q.Or("credential_sha256 = ? AND upstream_request_id = ?", a.CredentialVersion, a.UpstreamRequestID)
-		}
-	}
-	if t.WireID != "" {
-		q = q.Or("credential_sha256 = ? AND upstream_request_id = ?", sample.CredentialSHA256, t.WireID)
-	}
-	var bills []xcloudSampleBill
-	if lock {
-		q = q.Clauses(clause.Locking{Strength: "UPDATE"})
-	}
-	if err = q.Limit(2).Find(&bills).Error; err != nil {
+	bills, err := xcloudPendingBills(tx, row.ID, attempts, t.xcloudSample, lock)
+	if err != nil {
 		return err
 	}
 	if len(bills) > 0 {
@@ -146,15 +208,71 @@ func xcloudPendingExposure(tx *gorm.DB, row ZTAPIRequestSettlement, attempts []Z
 	for _, b := range bills {
 		t.CashMicroU = max(t.CashMicroU, b.CashMicroU)
 	}
+	group, known := ZTAPIXcloudChannelGroup20261128(sample.ChannelID)
+	t.xcloudOnlyZeroBills = t.xcloudSample != nil && known && t.WireID != "" &&
+		sample.BillCount == int64(len(bills)) && len(bills) < 2 && sample.CashMicroU == 0
+	for _, b := range bills {
+		t.xcloudOnlyZeroBills = t.xcloudOnlyZeroBills && b.SettlementID == row.ID && b.UpstreamRequestID == sample.WireID &&
+			b.CredentialSHA256 == sample.CredentialSHA256 && b.SourceModel == sample.SourceModel && b.Group == group && b.CashMicroU == 0
+	}
 	if t.XcloudSampleVerified && len(bills) == 1 && sample.BillCount == 1 && sample.CashMicroU > 0 {
 		b := bills[0]
-		group, known := ZTAPIXcloudChannelGroup20261128(sample.ChannelID)
 		if known && b.SettlementID == row.ID && b.UpstreamRequestID == sample.WireID && b.CredentialSHA256 == sample.CredentialSHA256 &&
 			b.SourceModel == sample.SourceModel && b.Group == group && b.CashMicroU == sample.CashMicroU && b.BillID != "" {
 			t.XcloudVerifiedBillID = b.BillID
 		}
 	}
 	return nil
+}
+
+func xcloudPendingBills(tx *gorm.DB, id uint, attempts []ZTAPIRequestAttempt, sample *xcloudSampleRequest, lock bool) ([]xcloudSampleBill, error) {
+	type lookup struct{ credential, wire string }
+	keys := map[lookup]struct{}{}
+	for _, a := range attempts {
+		if a.UpstreamRequestID != "" {
+			keys[lookup{a.CredentialVersion, a.UpstreamRequestID}] = struct{}{}
+		}
+	}
+	if sample != nil && sample.WireID != "" {
+		keys[lookup{sample.CredentialSHA256, sample.WireID}] = struct{}{}
+	}
+	ordered := make([]lookup, 0, len(keys))
+	for key := range keys {
+		ordered = append(ordered, key)
+	}
+	sort.Slice(ordered, func(i, j int) bool {
+		if ordered[i].credential != ordered[j].credential {
+			return ordered[i].credential < ordered[j].credential
+		}
+		return ordered[i].wire < ordered[j].wire
+	})
+	bills := make([]xcloudSampleBill, 0, 2)
+	seen := make(map[string]bool, 2)
+	load := func(q *gorm.DB) error {
+		var batch []xcloudSampleBill
+		if lock {
+			q = q.Clauses(clause.Locking{Strength: "UPDATE"})
+		}
+		if err := q.Limit(2).Find(&batch).Error; err != nil {
+			return err
+		}
+		for _, bill := range batch {
+			if !seen[bill.BillID] {
+				seen[bill.BillID] = true
+				bills = append(bills, bill)
+			}
+		}
+		return nil
+	}
+	if err := load(tx.Where("settlement_id = ?", id)); err != nil {
+		return nil, err
+	}
+	for _, key := range ordered {
+		if err := load(tx.Where("credential_sha256 = ? AND upstream_request_id = ?", key.credential, key.wire)); err != nil {
+			return nil, err
+		}
+	}
+	return bills, nil
 }
 
 func InspectZTAPIPendingTriage(tx *gorm.DB, row ZTAPIRequestSettlement, now time.Time) (ZTAPIPendingTriage, error) {
@@ -206,7 +324,15 @@ func inspectZTAPIPendingTriage(tx *gorm.DB, row ZTAPIRequestSettlement, now time
 		t.Tier, t.Reason = "B", "observed_usage"
 		return t, nil
 	}
-	if t.BillCount != 0 || t.CashMicroU != 0 || !ztapiPendingObservedNoDelivery(t.Evidence, a) {
+	if t.BillCount != 0 || t.CashMicroU != 0 || !ztapiPendingFastNoDelivery(t.Evidence, a) {
+		return t, nil
+	}
+	fastRejection := ztapiPendingFastRejection(a)
+	// A short upstream gateway failure is not itself proof of non-billing.
+	// A monitored route may finish review with its separate authenticated
+	// zero-charge statement, never via generic A-tier release.
+	sampledGateway := t.XcloudSampleVerified && (a.HTTPStatus == 502 || a.HTTPStatus == 503)
+	if !fastRejection && !sampledGateway {
 		return t, nil
 	}
 	if row.CreatedAt.IsZero() {
@@ -223,6 +349,10 @@ func inspectZTAPIPendingTriage(tx *gorm.DB, row ZTAPIRequestSettlement, now time
 	t.NotBefore = latest.Add(quiet)
 	if t.Xcloud && !now.Before(t.NotBefore) {
 		t.Reason = "xcloud_zero_charge_unverified"
+		return t, nil
+	}
+	if sampledGateway {
+		t.Reason = "xcloud_gateway_waiting_for_statement"
 		return t, nil
 	}
 	t.Tier, t.Reason = "A", "zero_delivery"
@@ -281,20 +411,13 @@ func validateZTAPIXcloudZeroReceipt(tx *gorm.DB, row ZTAPIRequestSettlement, t Z
 	if !known || r.Group != group {
 		return nil, ErrZTAPISettlementConflict
 	}
-	route, err := lockSampleRoute(tx, t.XcloudSource, a.ChannelID)
-	if err != nil {
-		return nil, err
-	}
-	if route.CredentialSHA256 != a.CredentialVersion || route.PausedSettlementID != 0 || route.ObservedAt < t.NotBefore.Unix() ||
+	route, sample := t.xcloudRoute, t.xcloudSample
+	if route == nil || sample == nil || route.CredentialSHA256 != a.CredentialVersion || route.PausedSettlementID != 0 || route.ObservedAt < t.NotBefore.Unix() ||
 		route.ObservedAt < now.Add(-sampleWatchFreshness).Unix() || route.ObservedAt > now.Add(time.Minute).Unix() {
 		return nil, ErrZTAPISettlementConflict
 	}
-	var sample xcloudSampleRequest
-	if err = tx.Clauses(clause.Locking{Strength: "UPDATE"}).Take(&sample, row.ID).Error; err != nil {
+	if err := claimXcloudSampleWire(tx, *sample, r.WireID); err != nil {
 		return nil, err
 	}
-	if err = claimXcloudSampleWire(tx, sample, r.WireID); err != nil {
-		return nil, err
-	}
-	return &sample, nil
+	return sample, nil
 }

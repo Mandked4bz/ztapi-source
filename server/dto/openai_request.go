@@ -1,8 +1,10 @@
 package dto
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
+	"math"
 	"mime"
 	"path/filepath"
 	"strings"
@@ -163,13 +165,7 @@ func (r *GeneralOpenAIRequest) GetTokenCountMeta() *types.TokenCountMeta {
 		texts = append(texts, inputs...)
 	}
 
-	maxTokens := lo.FromPtrOr(r.MaxTokens, uint(0))
-	maxCompletionTokens := lo.FromPtrOr(r.MaxCompletionTokens, uint(0))
-	if maxCompletionTokens > maxTokens {
-		tokenCountMeta.MaxTokens = int(maxCompletionTokens)
-	} else {
-		tokenCountMeta.MaxTokens = int(maxTokens)
-	}
+	tokenCountMeta.MaxTokens = int(min(r.requestedOutputLimit(), uint(math.MaxInt)))
 
 	for _, message := range r.Messages {
 		tokenCountMeta.MessagesCount++
@@ -224,6 +220,39 @@ func (r *GeneralOpenAIRequest) GetTokenCountMeta() *types.TokenCountMeta {
 	tokenCountMeta.CombineText = strings.Join(texts, "\n")
 	tokenCountMeta.Files = fileMeta
 	return &tokenCountMeta
+}
+
+func (r *GeneralOpenAIRequest) requestedOutputLimit() uint {
+	return max(lo.FromPtr(r.MaxTokens), lo.FromPtr(r.MaxCompletionTokens))
+}
+
+// EstimatePreConsumeTokens leaves the legacy usage fallback estimate untouched.
+func (r *GeneralOpenAIRequest) EstimatePreConsumeTokens(defaultOutput int) (extraInput, output int, err error) {
+	output, err = preConsumeOutputLimit(r.requestedOutputLimit(), defaultOutput)
+	if err != nil {
+		return 0, 0, err
+	}
+	for _, message := range r.Messages {
+		if raw := bytes.TrimSpace(message.ToolCalls); len(raw) > 0 && !bytes.Equal(raw, []byte("null")) {
+			extraInput = addPreConsumeBytes(extraInput, len(raw))
+		}
+		extraInput = addPreConsumeBytes(extraInput, len(message.GetReasoningContent()))
+	}
+	return extraInput, output, nil
+}
+
+func preConsumeOutputLimit(limit uint, defaultOutput int) (int, error) {
+	if limit > uint(math.MaxInt) {
+		return 0, fmt.Errorf("output token limit exceeds supported range")
+	}
+	if limit == 0 {
+		return defaultOutput, nil
+	}
+	return int(limit), nil
+}
+
+func addPreConsumeBytes(total, size int) int {
+	return total + min(size, math.MaxInt-total)
 }
 
 func (r *GeneralOpenAIRequest) IsStream(c *gin.Context) bool {
@@ -970,8 +999,60 @@ func (r *OpenAIResponsesRequest) GetTokenCountMeta() *types.TokenCountMeta {
 	return &types.TokenCountMeta{
 		CombineText: strings.Join(texts, "\n"),
 		Files:       fileMeta,
-		MaxTokens:   int(lo.FromPtrOr(r.MaxOutputTokens, uint(0))),
+		MaxTokens:   int(min(lo.FromPtr(r.MaxOutputTokens), uint(math.MaxInt))),
 	}
+}
+
+// EstimatePreConsumeTokens counts replayed items absent from the legacy tokenizer
+// estimate. Count each tool item once, including any nested result content.
+func (r *OpenAIResponsesRequest) EstimatePreConsumeTokens(defaultOutput int) (extraInput, output int, err error) {
+	output, err = preConsumeOutputLimit(lo.FromPtr(r.MaxOutputTokens), defaultOutput)
+	if err != nil || common.GetJsonType(r.Input) != "array" {
+		return 0, output, err
+	}
+	var items []json.RawMessage
+	if err := common.Unmarshal(r.Input, &items); err != nil {
+		return 0, 0, err
+	}
+	for _, raw := range items {
+		var item Input
+		if err := common.Unmarshal(raw, &item); err != nil {
+			return 0, 0, err
+		}
+		switch item.Type {
+		case "additional_tools":
+			// ParseInput already includes these declarations in CombineText.
+		case "", "message":
+			if common.GetJsonType(item.Content) != "array" {
+				continue
+			}
+			var parts []struct {
+				Type     string          `json:"type"`
+				Text     string          `json:"text"`
+				Refusal  string          `json:"refusal"`
+				FileData json.RawMessage `json:"file_data"`
+			}
+			if err := common.Unmarshal(item.Content, &parts); err != nil {
+				return 0, 0, err
+			}
+			for _, part := range parts {
+				switch part.Type {
+				case "output_text":
+					extraInput = addPreConsumeBytes(extraInput, len(part.Text))
+				case "refusal":
+					extraInput = addPreConsumeBytes(extraInput, len(part.Refusal))
+				case "input_file":
+					// Use encoded bytes without decoding or loading the file.
+					if n := len(part.FileData); n >= 2 && part.FileData[0] == '"' {
+						extraInput = addPreConsumeBytes(extraInput, n-2)
+					}
+				}
+			}
+		default:
+			extraInput = addPreConsumeBytes(extraInput, len(raw))
+		}
+	}
+	return extraInput, output, nil
 }
 
 func (r *OpenAIResponsesRequest) IsStream(c *gin.Context) bool {

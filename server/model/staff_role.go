@@ -74,10 +74,15 @@ func UpdateZTAPIUserStatus(userID, operatorRole, nextStatus, expectedStatus int)
 				return err
 			}
 		}
-		if err := tx.Model(&User{}).Where("id = ?", user.Id).Updates(map[string]any{
+		updates := map[string]any{
 			"status":         nextStatus,
 			"debt_suspended": false,
-		}).Error; err != nil {
+		}
+		if nextStatus == common.UserStatusDisabled {
+			if err := revokeUserCredentialsTx(tx, user, updates, time.Now()); err != nil {
+				return err
+			}
+		} else if err := tx.Model(&User{}).Where("id = ?", user.Id).Updates(updates).Error; err != nil {
 			return err
 		}
 		user.Status = nextStatus
@@ -153,16 +158,7 @@ func ResetZTAPIUserPasswordByAdmin(userID, operatorID, operatorRole int, encoded
 		if operatorRole != common.RoleRootUser && user.Role != common.RoleCommonUser {
 			return ErrAdminUserForbidden
 		}
-		changed := tx.Model(&User{}).Where("id = ?", user.Id).Update("password", encodedPassword)
-		if changed.Error != nil {
-			return changed.Error
-		}
-		if changed.RowsAffected != 1 {
-			return errors.New("password reset did not update exactly one user")
-		}
-		if err := tx.Model(&AuthSession{}).
-			Where("user_id = ? AND revoked_at IS NULL", user.Id).
-			Update("revoked_at", now).Error; err != nil {
+		if err := revokeUserCredentialsTx(tx, user, map[string]any{"password": encodedPassword}, now); err != nil {
 			return err
 		}
 		updated = *user

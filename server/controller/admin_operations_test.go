@@ -457,7 +457,7 @@ func setupAdminOperationsTest(t *testing.T) (*gorm.DB, *gin.Engine) {
 		t.Fatalf("access sqlite: %v", err)
 	}
 	model.DB, model.LOG_DB = db, db
-	if err := db.AutoMigrate(&model.User{}, &model.TopUp{}, &model.Log{}, &model.BalanceLedger{}, &model.Option{}, &model.ZTAPIModelConfig{}); err != nil {
+	if err := db.AutoMigrate(&model.User{}, &model.AuthSession{}, &model.TopUp{}, &model.Log{}, &model.BalanceLedger{}, &model.Option{}, &model.ZTAPIModelConfig{}); err != nil {
 		t.Fatalf("migrate admin operations tables: %v", err)
 	}
 	engine := gin.New()

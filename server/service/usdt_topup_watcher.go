@@ -24,6 +24,7 @@ const (
 )
 
 type USDTTransferClient interface {
+	// A nil error means the whole confirmed-transfer query was scanned.
 	ListConfirmedIncomingUSDT(ctx context.Context, address string, contract string, minTimestampMS int64) ([]model.TRC20Transfer, error)
 }
 
@@ -160,18 +161,12 @@ func (watcher *USDTWatcher) pollOnce(ctx context.Context, now time.Time) (USDTWa
 	watcher.cycleMu.Lock()
 	defer watcher.cycleMu.Unlock()
 	now = now.UTC()
-	reconciliationCutoff := now.Add(-usdtWatcherConfirmationGrace)
 
-	_, expired, err := model.AdvanceUSDTTopUpExpiryStates(now, usdtWatcherConfirmationGrace)
-	if err != nil {
-		return watcher.recordUSDTWatcherFailure(now, "database", err)
-	}
-	orders, err := model.ListReconcilableUSDTTopUpOrders(reconciliationCutoff)
+	orders, err := model.ListOpenUSDTTopUpOrders()
 	if err != nil {
 		return watcher.recordUSDTWatcherFailure(now, "database", err)
 	}
 	watcher.stateMu.Lock()
-	watcher.state.ExpiredTotal += expired
 	watcher.state.PendingOrders, watcher.state.ConfirmingOrders = countUSDTWatcherOrders(orders)
 	watcher.state.Standby = false
 	if len(orders) == 0 {
@@ -209,9 +204,14 @@ func (watcher *USDTWatcher) pollOnce(ctx context.Context, now time.Time) (USDTWa
 	if err != nil {
 		return watcher.recordUSDTWatcherFailure(now, "database", err)
 	}
-	var transfers []TRC20Transfer
+	scanned := make(map[string]bool, len(addresses))
+	minTimestampMS := max(int64(0), time.Unix(orders[0].CreatedAt, 0).Add(-model.USDTTopUpClockDrift).UnixMilli())
+	byEvent := make(map[usdtWatcherEventKey][]TRC20Transfer)
+	var eventKeys []usdtWatcherEventKey
+	blockByHash := make(map[string]int64)
+	seen := make(map[TRC20Transfer]bool)
 	for _, address := range addresses {
-		received, listErr := watcher.client.ListConfirmedIncomingUSDT(ctx, address, model.USDTTopUpContractAddress, orders[0].CreatedAt*1000)
+		received, listErr := watcher.client.ListConfirmedIncomingUSDT(ctx, address, model.USDTTopUpContractAddress, minTimestampMS)
 		if listErr != nil {
 			category := "unavailable"
 			if errors.Is(listErr, ErrTronGridRateLimited) {
@@ -220,20 +220,77 @@ func (watcher *USDTWatcher) pollOnce(ctx context.Context, now time.Time) (USDTWa
 			if errors.Is(listErr, ErrTronGridForbidden) {
 				category = "forbidden"
 			}
+			if errors.Is(listErr, ErrTronGridMalformed) {
+				category = "incomplete"
+			}
 			return watcher.recordUSDTWatcherFailure(now, category, listErr)
 		}
-		transfers = append(transfers, received...)
+		scanned[address] = true
+		for _, transfer := range received {
+			if transfer.To != address || transfer.ContractAddress != model.USDTTopUpContractAddress ||
+				transfer.AmountMicros < usdtMinTransferMicros {
+				continue
+			}
+			key := usdtWatcherEventKey{txID: transfer.TxID}
+			if raw, scoped := model.CanonicalTRONTransactionID(transfer.TxID); scoped {
+				transfer.TxID = raw
+				key = usdtWatcherEventKey{txID: raw, micros: transfer.AmountMicros}
+				if existing, found := blockByHash[raw]; found && existing != transfer.BlockTimestampMS {
+					return watcher.recordUSDTWatcherFailure(now, "incomplete", ErrTronGridMalformed)
+				}
+				blockByHash[raw] = transfer.BlockTimestampMS
+			}
+			if seen[transfer] {
+				continue
+			}
+			seen[transfer] = true
+			if _, exists := byEvent[key]; !exists {
+				eventKeys = append(eventKeys, key)
+			}
+			byEvent[key] = append(byEvent[key], transfer)
+		}
 	}
 
+	orderIndex := make(map[usdtWatcherAmountKey][]model.USDTTopUpOrder)
+	for _, order := range orders {
+		key := usdtWatcherAmountKey{order.ReceivingAddress, order.ContractAddress, order.PayAmountMicros}
+		orderIndex[key] = append(orderIndex[key], order)
+	}
+	held := make(map[int64]bool)
 	settled := int64(0)
 	unmatched := int64(0)
 	manualReview := int64(0)
 	var firstSettlementErr error
-	for _, transfer := range transfers {
-		result, settleErr := model.SettleUSDTTopUp(transfer, now)
+	for _, key := range eventKeys {
+		if err := ctx.Err(); err != nil {
+			firstSettlementErr = err
+			break
+		}
+		transfers := byEvent[key]
+		matches := matchUSDTWatcherTransfers(transfers, orderIndex)
+		if len(matches) == 0 {
+			unmatched++
+			continue
+		}
+		// The account feed has no event index. A repeated amount with distinct
+		// evidence cannot be assigned a stable identity, so hold it.
+		if len(matches) > 1 || (key.micros != 0 && len(transfers) > 1) ||
+			!model.USDTTopUpBlockFitsSettlementClock(matches[0].transfer.TxID, matches[0].transfer.BlockTimestampMS, now) {
+			for _, match := range matches {
+				held[match.order.ID] = true
+			}
+			manualReview++
+			continue
+		}
+		match := matches[0]
+		transfer := match.transfer
+		result, settleErr := model.SettleScannedUSDTTopUp(transfer, now, match.order.ID)
 		if settleErr == nil {
 			if result.Applied {
 				settled++
+			} else if result.Order.ID != match.order.ID {
+				held[match.order.ID] = true
+				manualReview++
 			}
 			continue
 		}
@@ -244,11 +301,14 @@ func (watcher *USDTWatcher) pollOnce(ctx context.Context, now time.Time) (USDTWa
 			continue
 		}
 		if errors.Is(settleErr, model.ErrUSDTTopUpTransferAmbiguous) {
+			held[match.order.ID] = true
 			manualReview++
 			continue
 		}
 		if errors.Is(settleErr, model.ErrUSDTTopUpTransferMismatch) {
-			unmatched++
+			// Preserve disputed evidence rather than expiring the order as unpaid.
+			held[match.order.ID] = true
+			manualReview++
 			continue
 		}
 		// Never allow one broken order to head-of-line block subsequent transfers
@@ -257,16 +317,33 @@ func (watcher *USDTWatcher) pollOnce(ctx context.Context, now time.Time) (USDTWa
 			firstSettlementErr = settleErr
 		}
 	}
+	watcher.stateMu.Lock()
+	watcher.state.SettledTotal += settled
+	watcher.state.UnmatchedTotal += unmatched
+	watcher.state.ManualReviewTotal += manualReview
+	watcher.stateMu.Unlock()
 	if firstSettlementErr != nil {
-		watcher.stateMu.Lock()
-		watcher.state.SettledTotal += settled
-		watcher.state.UnmatchedTotal += unmatched
-		watcher.state.ManualReviewTotal += manualReview
-		watcher.stateMu.Unlock()
 		return watcher.recordUSDTWatcherFailure(now, "settlement", firstSettlementErr)
 	}
 
-	remainingOrders, err := model.ListReconcilableUSDTTopUpOrders(reconciliationCutoff)
+	if err := ctx.Err(); err != nil {
+		return watcher.recordUSDTWatcherFailure(now, "unavailable", err)
+	}
+	var scannedIDs []int64
+	for _, order := range orders {
+		if scanned[order.ReceivingAddress] && order.ContractAddress == model.USDTTopUpContractAddress &&
+			order.ExpiresAt <= now.Unix() && !held[order.ID] {
+			scannedIDs = append(scannedIDs, order.ID)
+		}
+	}
+	expired, err := model.AdvanceScannedUSDTTopUpOrders(ctx, scannedIDs, now, usdtWatcherConfirmationGrace)
+	if err != nil {
+		return watcher.recordUSDTWatcherFailure(now, "database", err)
+	}
+	watcher.stateMu.Lock()
+	watcher.state.ExpiredTotal += expired
+	watcher.stateMu.Unlock()
+	remainingOrders, err := model.ListOpenUSDTTopUpOrders()
 	if err != nil {
 		return watcher.recordUSDTWatcherFailure(now, "database", err)
 	}
@@ -280,9 +357,6 @@ func (watcher *USDTWatcher) pollOnce(ctx context.Context, now time.Time) (USDTWa
 	watcher.state.LastSuccessfulQueryAt = now
 	watcher.state.ConsecutiveFailures = 0
 	watcher.state.LastErrorCategory = ""
-	watcher.state.SettledTotal += settled
-	watcher.state.UnmatchedTotal += unmatched
-	watcher.state.ManualReviewTotal += manualReview
 	if len(remainingOrders) > 0 {
 		watcher.state.NextPollAt = now.Add(watcher.config.PollInterval)
 	} else {
@@ -291,6 +365,35 @@ func (watcher *USDTWatcher) pollOnce(ctx context.Context, now time.Time) (USDTWa
 	snapshot := watcher.state
 	watcher.stateMu.Unlock()
 	return snapshot, nil
+}
+
+type usdtWatcherEventKey struct {
+	txID   string
+	micros int64
+}
+
+type usdtWatcherAmountKey struct {
+	to, contract string
+	micros       int64
+}
+
+type usdtWatcherMatch struct {
+	transfer TRC20Transfer
+	order    model.USDTTopUpOrder
+}
+
+func matchUSDTWatcherTransfers(transfers []TRC20Transfer, orders map[usdtWatcherAmountKey][]model.USDTTopUpOrder) []usdtWatcherMatch {
+	var matches []usdtWatcherMatch
+	for _, transfer := range transfers {
+		key := usdtWatcherAmountKey{transfer.To, transfer.ContractAddress, transfer.AmountMicros}
+		for _, order := range orders[key] {
+			if transfer.BlockTimestampMS >= order.CreatedAt*1000-model.USDTTopUpClockDrift.Milliseconds() &&
+				transfer.BlockTimestampMS <= order.ExpiresAt*1000 {
+				matches = append(matches, usdtWatcherMatch{transfer, order})
+			}
+		}
+	}
+	return matches
 }
 
 func countUSDTWatcherOrders(orders []model.USDTTopUpOrder) (int64, int64) {

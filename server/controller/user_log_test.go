@@ -209,7 +209,7 @@ func setupUserLogRouteTestDB(t *testing.T) *gorm.DB {
 	}
 	model.DB = db
 	model.LOG_DB = db
-	if err := db.AutoMigrate(&model.User{}, &model.Log{}); err != nil {
+	if err := db.AutoMigrate(&model.User{}, &model.AuthSession{}, &model.Log{}); err != nil {
 		t.Fatalf("migrate user-log tables: %v", err)
 	}
 	if err := service.ConfigureZTAPISessionSigningKey(

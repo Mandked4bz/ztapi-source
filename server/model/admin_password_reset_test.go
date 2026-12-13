@@ -63,15 +63,97 @@ func createPasswordResetUser(t *testing.T, db *gorm.DB, username string, role in
 	if err := db.Create(&user).Error; err != nil {
 		t.Fatalf("create user %s: %v", username, err)
 	}
+	createAuthResetSession(t, db, user.Id, username)
+	return user
+}
+
+func createAuthResetSession(t *testing.T, db *gorm.DB, userID int, username string) {
+	t.Helper()
 	session := AuthSession{
-		UserID: user.Id, FamilyID: username + "-family", TokenHash: username + "-token-hash",
+		UserID: userID, FamilyID: username + "-family", TokenHash: username + "-token-hash",
 		ExpiresAt: time.Now().Add(time.Hour), CreatedAt: time.Now(),
 		CreationIP: "198.51.100.7", UserAgentHash: username + "-agent-hash",
 	}
 	if err := db.Create(&session).Error; err != nil {
 		t.Fatalf("create session for %s: %v", username, err)
 	}
-	return user
+}
+
+func TestCredentialRevocationPreservesNewValuesAcrossProfileWrites(t *testing.T) {
+	db := setupAdminPasswordResetTestDB(t)
+	user := createPasswordResetUser(t, db, "credential-snapshot", common.RoleCommonUser)
+	if err := SetManagementAccessToken(user.Id, user.SessionVersion, "local-old-management-token"); err != nil {
+		t.Fatal(err)
+	}
+	snapshot, err := GetUserById(user.Id, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	current, err := ResetZTAPIUserPasswordByAdmin(user.Id, 9, common.RoleAdminUser, "new-encoded", time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := SetManagementAccessToken(user.Id, snapshot.SessionVersion, "local-new-management-token"); !errors.Is(err, ErrUserCredentialsChanged) {
+		t.Fatalf("token write for prior session version = %v", err)
+	}
+	if err := SetManagementAccessToken(user.Id, current.SessionVersion, "local-new-management-token"); err != nil {
+		t.Fatal(err)
+	}
+	if err := snapshot.UpdateWithEncodedPassword("different-encoded", snapshot); !errors.Is(err, ErrUserCredentialsChanged) {
+		t.Fatalf("password write for prior session version = %v", err)
+	}
+	snapshot.DisplayName = "Updated profile"
+	if err := snapshot.Update(false); err != nil {
+		t.Fatal(err)
+	}
+	stored, err := GetUserWithSessionVersion(user.Id, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if stored.DisplayName != "Updated profile" || stored.Password != "new-encoded" ||
+		stored.SessionVersion != current.SessionVersion || stored.GetAccessToken() != "local-new-management-token" {
+		t.Fatal("profile update overwrote newer credentials or failed to persist")
+	}
+}
+
+func TestCredentialRevocationMarkerOnSchemaWithoutVersionColumns(t *testing.T) {
+	db := setupAdminPasswordResetTestDB(t)
+	for _, table := range []string{"users", "auth_sessions"} {
+		if db.Migrator().HasColumn(table, "session_version") || db.Migrator().HasColumn(table, "generation") {
+			t.Fatalf("%s has an unexpected version column", table)
+		}
+	}
+	user := createPasswordResetUser(t, db, "marker-account", common.RoleCommonUser)
+	legacy, err := GetUserWithSessionVersion(user.Id, false)
+	if err != nil || legacy.SessionVersion != 0 {
+		t.Fatalf("unmarked account did not read as generation zero: %v", err)
+	}
+	now := time.Now().UTC()
+	var markerID uint
+	for version := int64(1); version <= 2; version++ {
+		current, err := ResetZTAPIUserPasswordByAdmin(user.Id, user.Id+1, common.RoleRootUser, "new-encoded", now)
+		if err != nil || current.SessionVersion != version {
+			t.Fatalf("advance generation to %d: %v", version, err)
+		}
+		marker, storedVersion, err := readUserRevocationMarker(db, user.Id)
+		if err != nil || marker == nil || storedVersion != version || !marker.IsRevocationMarker() ||
+			marker.RevokedAt == nil || marker.ExpiresAt.After(now) {
+			t.Fatalf("generation %d not stored as a revoked, expired internal marker: %v", version, err)
+		}
+		if markerID != 0 && marker.ID != markerID {
+			t.Fatal("advancing the generation created a second marker")
+		}
+		markerID = marker.ID
+	}
+	if err := db.Model(&AuthSession{}).Where("id = ?", markerID).Update("family_id", "invalid-marker-state").Error; err != nil {
+		t.Fatal(err)
+	}
+	if loaded, err := GetUserWithSessionVersion(user.Id, false); !errors.Is(err, ErrDatabase) || loaded != nil {
+		t.Fatalf("corrupt marker did not fail closed: %v", err)
+	}
+	if err := SetManagementAccessToken(user.Id, 0, "local-test-management-token"); !errors.Is(err, ErrDatabase) {
+		t.Fatalf("corrupt marker allowed a token write: %v", err)
+	}
 }
 
 func TestAdminPasswordResetStoresTheNewPasswordAndEndsEverySession(t *testing.T) {

@@ -70,6 +70,43 @@ func xcloudSampleExists(query *gorm.DB) (bool, error) {
 	return result.RowsAffected != 0, result.Error
 }
 
+// The caller already holds settlement, wallet, token, route and sample
+// locks and has checked the complete indexed debit exposure.
+func recordZTAPIManualZeroSampleTx(tx *gorm.DB, row ZTAPIRequestSettlement, sample xcloudSampleRequest, resolution ZTAPIPendingResolution, digest string) error {
+	if !row.Dispatched || row.ChargedQuota != 0 || row.RefundedQuota != 0 || row.TokenChargedQuota != 0 ||
+		sample.Status != "pending" || sample.BookedNetQuota != 0 || sample.NetQuota != 0 ||
+		sample.SourceModel != sampleSourceForPublicModel(row.PublicModel) ||
+		!sampleSnapshotMatches(row.PriceSnapshotJSON, sample.SourceModel, sample.ChannelID) {
+		return ErrZTAPISettlementConflict
+	}
+	reused, err := xcloudSampleExists(tx.Model(&xcloudSampleBill{}).Where("evidence_sha256 = ? AND settlement_id <> ?", digest, row.ID))
+	if err != nil {
+		return err
+	}
+	if reused {
+		return ErrZTAPISettlementConflict
+	}
+	if err := validateXcloudNoChargeRelease(tx, row, sample, resolution, sample.WireID, digest); err != nil {
+		return err
+	}
+	if err := claimXcloudSampleWire(tx, sample, sample.WireID); err != nil {
+		return err
+	}
+	review := xcloudSampleNoChargeReview{SettlementID: row.ID, EvidenceSHA256: digest,
+		ResolutionID: resolution.ID, OperatorID: resolution.OperatorID}
+	if err := tx.Clauses(clause.OnConflict{DoNothing: true}).Create(&review).Error; err != nil {
+		return err
+	}
+	var saved xcloudSampleNoChargeReview
+	if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Take(&saved, row.ID).Error; err != nil {
+		return xcloudNoChargeRequired(err)
+	}
+	if saved.EvidenceSHA256 != digest || saved.ResolutionID != resolution.ID || saved.OperatorID != resolution.OperatorID {
+		return ErrZTAPISettlementConflict
+	}
+	return tx.Model(&sample).Update("status", "no_charge").Error
+}
+
 // ReconcileZTAPIXcloudSampleNoCharge only records the supplier observation. It
 // cannot release a hold or change the existing proof, attempt, wallet or route.
 func ReconcileZTAPIXcloudSampleNoCharge(id uint, operatorID int, wireID, evidenceSHA256 string) (uint, error) {
