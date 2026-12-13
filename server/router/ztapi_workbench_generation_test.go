@@ -45,7 +45,7 @@ func TestWorkbenchV1ManifestGenerationControls(t *testing.T) {
 		} else {
 			require.JSONEq(t, `{"version":1,"responses":{"zt-gpt-6.1-sol":["reasoning"]},"messages":{}}`,
 				string(raw["generation_controls"]))
-			require.JSONEq(t, `{"version":2,"responses":{"zt-gpt-6.1-sol":["low","medium","high"]},"messages":{}}`,
+			require.JSONEq(t, `{"version":2,"responses":{"zt-gpt-6.1-sol":["low","medium","high"]},"messages":{"zt-claude-sonnet-5.5":["low","medium","high","max"]}}`,
 				string(raw["generation_controls_v2"]))
 		}
 	}

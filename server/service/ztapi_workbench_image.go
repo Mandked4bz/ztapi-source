@@ -151,7 +151,7 @@ func authorizeWorkbenchImageWire(data []byte, snapshot *relaycommon.ZTAPIPublica
 	if capability.rc39VisionDigest != "" && (len(data) > capability.rc39VisionWireLimit || common.HashZTAPIKey(string(data)) != capability.rc39VisionDigest) {
 		return result, images, invalid
 	}
-	generation := workbenchGenerationWire{efforts: workbenchGenerationEfforts(snapshot, capability.execution, protocol)}
+	generation := newWorkbenchGenerationWire(snapshot, capability.execution, protocol)
 	images, output, err := inspectWorkbenchImageWire(data, snapshot.PublicName, protocol, &generation)
 	if err != nil {
 		return result, images, err

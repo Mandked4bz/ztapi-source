@@ -21,25 +21,36 @@ func workbenchPinnedEfforts(pin WorkbenchAcceptanceModel) []string {
 }
 
 func workbenchPinnedV2Efforts(pin WorkbenchAcceptanceModel) []string {
-	if len(workbenchPinnedEfforts(pin)) == 0 {
+	if pin.Execution == nil {
 		return nil
 	}
 	e := *pin.Execution
 	e.PinnedChannelID = pin.ChannelID
+	if _, ok := model.ApprovedJointPlatformExecutionPin(pin.Model, pin.ChannelID, pin.UpstreamOrigin, e); !ok {
+		return nil
+	}
 	return model.ZTAPIWorkbenchGenerationEffortsV2(pin.Model, e)
 }
 
 func workbenchV2GenerationControls(pins map[string]WorkbenchAcceptanceModel) gin.H {
 	responses := make(map[string][]string)
+	messages := make(map[string][]string)
 	for name, pin := range pins {
-		if name != pin.Model || pin.Execution == nil || pin.Execution.ClientProtocol != workbenchResponsesProtocol {
+		if name != pin.Model || pin.Execution == nil {
 			continue
 		}
-		if efforts := workbenchPinnedV2Efforts(pin); len(efforts) > 0 {
+		efforts := workbenchPinnedV2Efforts(pin)
+		if len(efforts) == 0 {
+			continue
+		}
+		switch pin.Execution.ClientProtocol {
+		case workbenchResponsesProtocol:
 			responses[name] = efforts
+		case workbenchMessagesProtocol:
+			messages[name] = efforts
 		}
 	}
-	return gin.H{"version": 2, "responses": responses, "messages": map[string][]string{}}
+	return gin.H{"version": 2, "responses": responses, "messages": messages}
 }
 
 func workbenchV1GenerationControls(pins map[string]WorkbenchAcceptanceModel) gin.H {

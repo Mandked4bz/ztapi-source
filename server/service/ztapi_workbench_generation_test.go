@@ -364,4 +364,19 @@ func TestZTAPIWorkbenchGenerationNativeMessagesPolicyAndWire(t *testing.T) {
 	session.workbenchGeneration = workbenchGenerationControl{}
 	require.Error(t, check(enabled(2048), 8192))
 	require.NoError(t, check("", 8192))
+
+	// Verified channel 4 native Anthropic Messages routes admit adaptive V2 efforts (low/medium/high/max) and reject none (HTTP 400 upstream).
+	for _, effort := range []string{"low", "medium", "high", "max"} {
+		adaptive := fmt.Sprintf(`,"thinking":{"type":"adaptive"},"output_config":{"effort":%q}`, effort)
+		out, err := ZTAPIWorkbenchPinnedMessagesWireOutput(c, []byte(wire(public, adaptive, 8192)), price)
+		require.NoError(t, err, effort)
+		require.Equal(t, 8192, out)
+		adaptiveImg := bytes.Replace(workbenchVisionWire(format, workbenchVisionBlock(format, "image/webp", workbenchVisionWebP)),
+			[]byte(workbenchVisionPublic), []byte(public), 1)
+		adaptiveImg = bytes.Replace(adaptiveImg, []byte(`"max_tokens":64`), []byte(`"max_tokens":8192`+adaptive), 1)
+		_, err = ZTAPIWorkbenchAuthorizeImageWire(adaptiveImg, price, format, cap)
+		require.NoError(t, err, effort)
+	}
+	_, err = ZTAPIWorkbenchPinnedMessagesWireOutput(c, []byte(wire(public, `,"thinking":{"type":"disabled"}`, 8192)), price)
+	require.ErrorIs(t, err, model.ErrZTAPISettlementInvalid)
 }

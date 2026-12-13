@@ -15,14 +15,35 @@ type workbenchResponseEffortEvidence struct {
 // Sol 6.2 xhigh/max: req_3a85728cd2755dec, req_9241e17e33ec38ae.
 // Astra 6.2: req_44935568f9934161, req_f77cacb6e8ee5311, req_11d46f9081b1f86d.
 // Astra 6.2 xhigh/max: req_2c7cdfc8b77595a8, req_f0a95f960e12ad22.
+// Sol 5.6: req_d9acb31c3c3b144e, req_f27709cea243cb22, req_c6be200314862f32; xhigh/max: req_0100c229cdcdf7a4, req_f5af30ae3652a3f7.
+// Terra 5.6: req_4067f86625812506, req_e88f9a11e3c16133, req_9b2cd859b8e414aa; xhigh/max: req_79b7dc1590e4b074, req_5d1b663132f45d55.
+// Sol 6: req_206fdbe77447024a, req_1ef2bc9b623d1136, req_774ceb748c41677c; xhigh/max: req_2af9dd8b48e181f5, req_127c52962f3b6d27.
+// Astra 6: req_5febd2da22203480, req_b2e88b46b5cc8f94, req_c42ee3047589d94a; xhigh/max: req_055e174a082985f0, req_f87b8bfb3dd3fa1b.
 var workbenchResponseEfforts20261212 = map[string]workbenchResponseEffortEvidence{
 	"zt-gpt-5.6-luna":            {"gpt-5.6-luna", "gpt-5.6-luna-hc", "responses", []string{"none", "xhigh", "max"}},
+	"zt-gpt-5.6-sol":             {"gpt-5.6-sol", "gpt-5.6-sol-hc", "responses", []string{"xhigh", "max"}},
+	"zt-gpt-5.6-terra":           {"gpt-5.6-terra", "gpt-5.6-terra-hc", "responses", []string{"xhigh", "max"}},
+	"zt-gpt-6-astra":             {"gpt-6-astra", "gpt-6-astra-hc", "responses", []string{"xhigh", "max"}},
 	"zt-gpt-6-luna":              {"gpt-6-luna", "gpt-6-luna-hc", "responses", []string{"xhigh"}},
+	"zt-gpt-6-sol":               {"gpt-6-sol", "gpt-6-sol-hc", "responses", []string{"xhigh", "max"}},
 	"zt-gpt-6.1-terra":           {"gpt-6.1-terra", "gpt-6.1-terra-hc", "responses", []string{"none", "xhigh", "max"}},
 	"zt-gpt-6.2-sol":             {"gpt-6.2-sol", "gpt-6.2-sol-hc", "responses", []string{"xhigh", "max"}},
 	"zt-gpt-6.2-astra":           {"gpt-6.2-astra", "gpt-6.2-astra-hc", "responses", []string{"xhigh", "max"}},
 	"zt-deepseek-v4-pro":         {"deepseek-v4-pro", "deepseek-v4-pro-prime", "chat-completions", nil},
 	"zt-kimi-k3.1-pro-highspeed": {"kimi-k3.1-pro-highspeed", "kimi-k3.1-pro-highspeed-prime", "chat-completions", nil},
+}
+
+// 2026-12-13, channel 4 native Anthropic Messages adaptive thinking (none rejected HTTP 400):
+// Sonnet 5.5 (low/medium/high/max): 202612131047587776577018268d9d64VHDLEzK, 202612131048034998852398268d9d6M5Yur680,
+//   202612131048074009158198268d9d6TeqVYWaz, 202612131048132008176308268d9d6m6eWXhBu.
+// Fable 5-2 (low/medium/high/max): 202612131048246065075668268d9d6qiuWNkB9, 202612131048277199409678268d9d6bgyzE9ot,
+//   202612131048316935335758268d9d6KZPnaiYr, 202612131048361784170808268d9d6sK0kpA72.
+var workbenchMessagesAdaptiveEfforts20261213 = map[string]struct {
+	source, physical string
+	efforts          []string
+}{
+	"zt-claude-sonnet-5.5": {"claude-sonnet-5-5", "claude-sonnet-5-5", []string{"low", "medium", "high", "max"}},
+	"zt-claude-fable-5-2":  {"claude-fable-5-2", "claude-fable-5-2", []string{"low", "medium", "high", "max"}},
 }
 
 func workbenchResponseEffortReceipt(publicModel string, e ZTAPIWorkbenchExecution) (workbenchResponseEffortEvidence, bool) {
@@ -75,6 +96,15 @@ func ZTAPIWorkbenchGenerationEfforts(publicModel string, e ZTAPIWorkbenchExecuti
 // V2 replaces the semantic effort grant in RC55, so it retains proven V1
 // efforts as well as any individually qualified additional levels.
 func ZTAPIWorkbenchGenerationEffortsV2(publicModel string, e ZTAPIWorkbenchExecution) []string {
+	if e.PinnedChannelID == 4 && e.ClientProtocol == "messages" && e.UpstreamProtocol == "messages" && e.ImageProbeBodySHA256 == "" {
+		if _, ok := ApprovedJointPlatformExecutionPin(publicModel, e.PinnedChannelID, ZTAPIWorkbenchXcloudOrigin, e); !ok {
+			return nil
+		}
+		if r, ok := workbenchMessagesAdaptiveEfforts20261213[publicModel]; ok && r.source == e.SourceModel && r.physical == e.UpstreamModel {
+			return append([]string(nil), r.efforts...)
+		}
+		return nil
+	}
 	base := ZTAPIWorkbenchGenerationEfforts(publicModel, e)
 	if len(base) == 0 {
 		return nil

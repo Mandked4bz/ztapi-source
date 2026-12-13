@@ -140,10 +140,18 @@ func workbenchGenerationEfforts(snapshot *relaycommon.ZTAPIPublicationSnapshot, 
 	return model.ZTAPIWorkbenchGenerationEffortsV2(snapshot.PublicName, e)
 }
 
+func newWorkbenchGenerationWire(snapshot *relaycommon.ZTAPIPublicationSnapshot, e model.ZTAPIWorkbenchExecution, protocol types.RelayFormat) workbenchGenerationWire {
+	efforts := workbenchGenerationEfforts(snapshot, e, protocol)
+	if protocol == types.RelayFormatClaude {
+		return workbenchGenerationWire{adaptiveEfforts: efforts}
+	}
+	return workbenchGenerationWire{efforts: efforts}
+}
+
 func workbenchGenerationForContext(c *gin.Context, snapshot *relaycommon.ZTAPIPublicationSnapshot, protocol types.RelayFormat) workbenchGenerationWire {
 	if c == nil || c.Request == nil || IsZTAPIWorkbenchOpusBeta(c) {
 		return workbenchGenerationWire{}
 	}
 	e, _ := model.ZTAPIWorkbenchExecutionFromContext(c.Request.Context())
-	return workbenchGenerationWire{efforts: workbenchGenerationEfforts(snapshot, e, protocol)}
+	return newWorkbenchGenerationWire(snapshot, e, protocol)
 }

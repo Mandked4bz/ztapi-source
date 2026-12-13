@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
-  "release_commit": "d8ae3496d81748c60c6eb74e660d003c34950fc4",
+  "release_commit": "c9b81850195d88a68adfdef02e04706ad4556c50",
   "source_repository": "https://github.com/ffff582/ztapi-source",
-  "source_tag": "production-d8ae3496d81748c60c6eb74e660d003c34950fc4",
+  "source_tag": "production-c9b81850195d88a68adfdef02e04706ad4556c50",
   "files": [
     {
       "path": ".dockerignore",
@@ -51,7 +51,7 @@
     },
     {
       "path": "MODIFICATIONS.md",
-      "sha256": "5a3c032d16a8dab57509d7b3bc5e01ed7353c5528affd6256775fd5adda2654b",
+      "sha256": "bf6895d2690fc65bf286aef6ddc910b89a012d848ec7c664fa7482303cdeaf8e",
       "size": 695
     },
     {
@@ -66,7 +66,7 @@
     },
     {
       "path": "SOURCE-OFFER.md",
-      "sha256": "fa998feaaf3e0f59a11ee7989d06478bf19dad13240ca46be15b679fa09458b7",
+      "sha256": "dea30efe1b0f20be647179d6ddea671e48c8ffdc8da0c6b9dda86883c2e1d901",
       "size": 942
     },
     {
@@ -4541,8 +4541,8 @@
     },
     {
       "path": "server/model/ztapi_workbench_execution.go",
-      "sha256": "81752f53ca4aafd9e816ff9e4d31cde0350b28b3bd493db605dbe8cc044277a9",
-      "size": 19775
+      "sha256": "7f1db812ba11f90ef4eaa160b9eca23f74c77efae48f3aae256c071c99018a1b",
+      "size": 19769
     },
     {
       "path": "server/model/ztapi_workbench_execution_test.go",
@@ -4566,13 +4566,13 @@
     },
     {
       "path": "server/model/ztapi_workbench_generation.go",
-      "sha256": "c81ebe827b9dbf9900e5ee1cc9cc342e826881a3815a0e032a56a84ccd401a05",
-      "size": 4824
+      "sha256": "beae809c7c0cc8950cb9791a56d43a96169ad0a9f3ae5e6892ccfacf6be3a634",
+      "size": 7096
     },
     {
       "path": "server/model/ztapi_workbench_generation_test.go",
-      "sha256": "53129ce1f8c4fe34b23e3c7d9251365f7622be1c19e4c1a83fb0de5748931d06",
-      "size": 4184
+      "sha256": "1f73c50dcc16f76ccd60ce3d712fe0d40fe5315e894543eaa3670ff075f59458",
+      "size": 5222
     },
     {
       "path": "server/model/ztapi_workbench_market.go",
@@ -4646,8 +4646,8 @@
     },
     {
       "path": "server/model/ztapi_workbench_vision_admission.go",
-      "sha256": "f23acaf117cd54a7de217a73af5bcb9bf0419b791121757dff91599af8acb2f0",
-      "size": 4993
+      "sha256": "62335f3354e0a046d85e46232e1cb4adfbbb7d9c858e83ee24bd8017f9a0ac75",
+      "size": 5797
     },
     {
       "path": "server/model/ztapi_workbench_vision_admission_test.go",
@@ -6741,13 +6741,13 @@
     },
     {
       "path": "server/router/ztapi_workbench_generation.go",
-      "sha256": "3f5169cda1092bfa0f8a3cc468683fd5bb07112636ea0e8c9b7a4d308073d6ec",
-      "size": 2554
+      "sha256": "63bc28a4dcdf444959455791db9067bc8dcc848f213ac76406dab42510997766",
+      "size": 2781
     },
     {
       "path": "server/router/ztapi_workbench_generation_test.go",
-      "sha256": "b27b2612e28eb254d8ba850648dd2f8b2e53f6ef972a233c19f42f4d6dd48b0c",
-      "size": 5345
+      "sha256": "274e4519dcc926fa6e8e4279515242ee50caae6a6aa72f07453909e9ddb16da6",
+      "size": 5397
     },
     {
       "path": "server/router/ztapi_workbench_joint_image_reserve_test.go",
@@ -7681,18 +7681,18 @@
     },
     {
       "path": "server/service/ztapi_workbench_generation.go",
-      "sha256": "823a744f7c7d05be55258f849ca3b10b92567b225d4823bdb0e0e92bade055c5",
-      "size": 4215
+      "sha256": "cc31182dedea454e59751c07623da818fdfda875cb2132d4e0b7e99729975d25",
+      "size": 4567
     },
     {
       "path": "server/service/ztapi_workbench_generation_test.go",
-      "sha256": "e5af20b22eb74eaf392389aae9ee9347da844aa242ee76855a1110bd52fb44e0",
-      "size": 20057
+      "sha256": "860e754eeb40775f658d9a6b081ffb4ad1206f8eb3459886646979cc62ddb084",
+      "size": 21113
     },
     {
       "path": "server/service/ztapi_workbench_image.go",
-      "sha256": "b8b2f3c4594e65ce702d73ff55182eb2e86a26006b111d9222b3c6897ae466c9",
-      "size": 21035
+      "sha256": "940112940f2cf0f3bc78e3642457038108574974429fbdf6e8978f297a468c1c",
+      "size": 21001
     },
     {
       "path": "server/service/ztapi_workbench_image_dispatch_test.go",

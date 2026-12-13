@@ -29,7 +29,11 @@ func TestZTAPIWorkbenchGenerationEffortsRequireExactEvidence(t *testing.T) {
 		{"zt-gpt-6.2-astra", "gpt-6.2-astra", "gpt-6.2-astra-hc", "responses", "responses", 2, true},
 		{"zt-gpt-6.2-astra", "gpt-6.2-astra", "gpt-6.2-astra", "responses", "responses", 7, false},
 		{"zt-gpt-5.6-luna", "gpt-5.6-luna", "gpt-5.6-luna-hc", "responses", "responses", 2, true},
+		{"zt-gpt-5.6-sol", "gpt-5.6-sol", "gpt-5.6-sol-hc", "responses", "responses", 2, true},
+		{"zt-gpt-5.6-terra", "gpt-5.6-terra", "gpt-5.6-terra-hc", "responses", "responses", 2, true},
+		{"zt-gpt-6-astra", "gpt-6-astra", "gpt-6-astra-hc", "responses", "responses", 2, true},
 		{"zt-gpt-6-luna", "gpt-6-luna", "gpt-6-luna-hc", "responses", "responses", 2, true},
+		{"zt-gpt-6-sol", "gpt-6-sol", "gpt-6-sol-hc", "responses", "responses", 2, true},
 		{"zt-gpt-6.1-terra", "gpt-6.1-terra", "gpt-6.1-terra-hc", "responses", "responses", 2, true},
 		{"zt-deepseek-v4-pro", "deepseek-v4-pro", "deepseek-v4-pro-prime", "responses", "chat-completions", 2, true},
 		{"zt-deepseek-v4-pro", "deepseek-v4-pro", "deepseek-v4-pro", "responses", "responses", 2, false},
@@ -68,4 +72,18 @@ func TestZTAPIWorkbenchGenerationV2EffortsAreProtocolAndReceiptBound(t *testing.
 	sol := ZTAPIWorkbenchExecution{Role: "project", ClientProtocol: "responses", UpstreamProtocol: "responses",
 		SourceModel: "gpt-6.2-sol", UpstreamModel: "gpt-6.2-sol-hc", PinnedChannelID: 2}
 	require.Equal(t, []string{"low", "medium", "high", "xhigh", "max"}, ZTAPIWorkbenchGenerationEffortsV2("zt-gpt-6.2-sol", sol))
+
+	for _, tc := range []struct {
+		public, source string
+	}{
+		{"zt-claude-sonnet-5.5", "claude-sonnet-5-5"},
+		{"zt-claude-fable-5-2", "claude-fable-5-2"},
+	} {
+		native := ZTAPIWorkbenchExecution{Role: "project", ClientProtocol: "messages", UpstreamProtocol: "messages",
+			SourceModel: tc.source, UpstreamModel: tc.source, PinnedChannelID: 4}
+		require.Empty(t, ZTAPIWorkbenchGenerationEfforts(tc.public, native), "V1 legacy manual budget remains closed")
+		require.Equal(t, []string{"low", "medium", "high", "max"}, ZTAPIWorkbenchGenerationEffortsV2(tc.public, native))
+		native.PinnedChannelID = 2
+		require.Empty(t, ZTAPIWorkbenchGenerationEffortsV2(tc.public, native))
+	}
 }
