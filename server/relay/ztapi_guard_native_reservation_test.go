@@ -78,6 +78,24 @@ func TestGuardNativeClaudeReservation(t *testing.T) {
 	}
 }
 
+func TestGuardNativeClaudeReservationDefaultsOnlyTheHold(t *testing.T) {
+	ctx, info, req := guardClaudeRequest(t, "claude-haiku-5-5", `{"messages":[{"role":"user","content":"hello"}]}`)
+	snapshot := info.ZTAPIPublicationSnapshot
+	units := make(map[string]int64, len(snapshot.BillingDimensions))
+	for _, dimension := range snapshot.BillingDimensions {
+		units[dimension] = 0
+	}
+	units["input_tokens"] = 1000
+	units["output_tokens"] = 4096
+	_, want, err := model.ZTAPIFrozenGuardQuote(snapshot, snapshot.AllowedChannelIDs[0], units)
+	require.NoError(t, err)
+
+	price, err := helper.ModelPriceHelper(ctx, info, 1000, req.GetTokenCountMeta())
+	require.NoError(t, err)
+	require.Equal(t, want, int64(price.QuotaToPreConsume))
+	require.Nil(t, req.MaxTokens)
+}
+
 type nativeGuardBalance struct {
 	rc.BillingSettler
 	held, available, target int

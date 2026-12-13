@@ -3,6 +3,7 @@ package model
 import (
 	"errors"
 	"fmt"
+	"strings"
 	"testing"
 	"time"
 
@@ -80,7 +81,23 @@ func TestUSDTSettlementRollsBackPaidCreditWhenBonusLedgerInsertFails(t *testing.
 }
 
 func TestUSDTSettlementReplaysLegacyPaidOnlySettlementWithoutGrantingBonus(t *testing.T) {
+	for _, tc := range []struct{ name, raw string }{
+		{"synthetic", ""},
+		{"canonical", strings.Repeat("ab", 32)},
+		{"mixed-case", strings.Repeat("aB", 32)},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			testUSDTLegacySettlementReplay(t, tc.raw)
+		})
+	}
+}
+
+func testUSDTLegacySettlementReplay(t *testing.T, raw string) {
+	t.Helper()
 	db, user, order, transfer, settledAt := setupUSDTSettlementTest(t, "usdt-legacy-replay")
+	if raw != "" {
+		transfer.TxID = raw
+	}
 	paidQuota := adminTopUpQuota(&TopUp{Amount: order.CreditUnits, PaymentProvider: PaymentProviderUSDTTRC20})
 	ledger := BalanceLedger{
 		UserID: user.Id, Delta: paidQuota, BalanceBefore: 0, BalanceAfter: paidQuota,
@@ -97,10 +114,13 @@ func TestUSDTSettlementReplaysLegacyPaidOnlySettlementWithoutGrantingBonus(t *te
 		"block_timestamp_ms": transfer.BlockTimestampMS, "settled_at": settledAt.Unix(),
 	}).Error)
 
+	historicalReference := transfer.TxID
+	transfer.TxID = strings.ToLower(transfer.TxID)
 	result, err := SettleUSDTTopUp(transfer, settledAt.Add(time.Second))
 
 	require.NoError(t, err)
 	require.False(t, result.Applied)
+	require.Equal(t, historicalReference, *result.Order.TxID)
 	require.Nil(t, result.BonusLedger)
 	require.Equal(t, paidQuota, result.PaidQuota)
 	require.Zero(t, result.BonusQuota)
@@ -108,6 +128,111 @@ func TestUSDTSettlementReplaysLegacyPaidOnlySettlementWithoutGrantingBonus(t *te
 	var ledgers []BalanceLedger
 	require.NoError(t, db.Find(&ledgers).Error)
 	require.Len(t, ledgers, 1)
+	if raw != "" && raw == strings.ToLower(raw) {
+		otherUser := createBalanceLedgerTestUser(t, db, "legacy-sibling", 0)
+		otherOrder, err := CreateUSDTTopUpOrder(otherUser.Id, 11, time.Unix(order.CreatedAt, 0), testUSDTTopUpConfig())
+		require.NoError(t, err)
+		sibling := transfer
+		sibling.AmountMicros = otherOrder.PayAmountMicros
+		credited, err := SettleUSDTTopUp(sibling, settledAt)
+		require.NoError(t, err)
+		require.True(t, credited.Applied)
+		require.Equal(t, usdtSettlementReference(transfer.TxID, sibling.AmountMicros), *credited.Order.TxID)
+		replay, err := SettleUSDTTopUp(transfer, settledAt.Add(2*time.Second))
+		require.NoError(t, err)
+		require.False(t, replay.Applied)
+		require.Equal(t, ledger.ID, replay.Ledger.ID)
+	}
+}
+
+func TestUSDTSettlementConcurrentEventsKeepRollbackVisibleRawAnchor(t *testing.T) {
+	db, _, first, firstTransfer, at := setupUSDTSettlementTest(t, "raw-anchor-first")
+	user := createBalanceLedgerTestUser(t, db, "raw-anchor-second", 0)
+	second, err := CreateUSDTTopUpOrder(user.Id, 11, time.Unix(first.CreatedAt, 0), testUSDTTopUpConfig())
+	require.NoError(t, err)
+	raw := strings.Repeat("17", 32)
+	firstTransfer.TxID = raw
+	secondTransfer := firstTransfer
+	secondTransfer.AmountMicros = second.PayAmountMicros
+	require.Negative(t, usdtRawHashLockKey(raw))
+
+	type outcome struct {
+		result *USDTSettlementResult
+		err    error
+	}
+	results := make(chan outcome, 2)
+	for _, transfer := range []TRC20Transfer{firstTransfer, secondTransfer} {
+		go func() {
+			res, err := SettleUSDTTopUp(transfer, at)
+			results <- outcome{res, err}
+		}()
+	}
+	for range 2 {
+		got := <-results
+		require.NoError(t, got.err)
+		require.True(t, got.result.Applied)
+	}
+
+	// Read using the old worker's exact tx_id and ledger key lookups.
+	var anchor USDTTopUpOrder
+	require.NoError(t, db.Where("tx_id = ?", raw).First(&anchor).Error)
+	legacyRead, err := loadUSDTSettlementByOrder(db, anchor)
+	require.NoError(t, err)
+	require.Equal(t, "usdt-trc20:"+raw, legacyRead.Ledger.IdempotencyKey)
+	for _, transfer := range []TRC20Transfer{firstTransfer, secondTransfer} {
+		replay, err := SettleUSDTTopUp(transfer, at.Add(time.Second))
+		require.NoError(t, err)
+		require.False(t, replay.Applied)
+		if transfer.AmountMicros == anchor.PayAmountMicros {
+			require.True(t, settlementEvidenceMatches(&anchor, transfer))
+			require.Equal(t, raw, *replay.Order.TxID)
+		} else {
+			require.False(t, settlementEvidenceMatches(&anchor, transfer), "old worker rejects the other amount at its raw lookup")
+			require.Equal(t, usdtSettlementReference(raw, transfer.AmountMicros), *replay.Order.TxID)
+		}
+	}
+	var paidLedgers int64
+	require.NoError(t, db.Model(&BalanceLedger{}).Where("source_type = ?", BalanceLedgerSourceUSDTTopUp).Count(&paidLedgers).Error)
+	require.Equal(t, int64(2), paidLedgers)
+}
+
+func TestUSDTSettlementRejectsHistoryWithoutRawAnchor(t *testing.T) {
+	db, user, first, transfer, at := setupUSDTSettlementTest(t, "orphan-scope")
+	second, err := CreateUSDTTopUpOrder(user.Id, 11, time.Unix(first.CreatedAt, 0), testUSDTTopUpConfig())
+	require.NoError(t, err)
+	raw := strings.Repeat("37", 32)
+	require.NoError(t, db.Model(first).Updates(map[string]any{
+		"tx_id": usdtSettlementReference(raw, first.PayAmountMicros), "status": USDTTopUpStatusSettled,
+	}).Error)
+	transfer.TxID = raw
+	transfer.AmountMicros = second.PayAmountMicros
+	_, err = SettleUSDTTopUp(transfer, at)
+	require.ErrorIs(t, err, ErrUSDTTopUpStateConflict)
+	require.NoError(t, db.First(second, second.ID).Error)
+	require.Nil(t, second.TxID)
+	require.Equal(t, USDTTopUpStatusPending, second.Status)
+}
+
+func TestUSDTSettlementHoldsEarlyPaymentForReusedAmount(t *testing.T) {
+	db, user, previous, transfer, at := setupUSDTSettlementTest(t, "usdt-reused-amount")
+	_, err := ExpireUSDTTopUpOrders(at.Add(time.Hour))
+	require.NoError(t, err)
+	createdAt := at.Add(25 * time.Hour)
+	current, err := CreateUSDTTopUpOrder(user.Id, previous.CreditUnits, createdAt, testUSDTTopUpConfig())
+	require.NoError(t, err)
+	// Deterministically exercise the allowed reassignment of a suffix after cooldown.
+	require.NoError(t, db.Model(current).Updates(map[string]any{
+		"pay_amount_micros": previous.PayAmountMicros, "suffix_cents": previous.SuffixCents,
+	}).Error)
+	transfer.TxID = strings.Repeat("c", 64)
+	transfer.BlockTimestampMS = createdAt.Add(-15 * time.Second).UnixMilli()
+	_, err = SettleUSDTTopUp(transfer, createdAt.Add(time.Second))
+	require.ErrorIs(t, err, ErrUSDTTopUpTransferAmbiguous)
+	var ledgers int64
+	require.NoError(t, db.Model(&BalanceLedger{}).Count(&ledgers).Error)
+	require.Zero(t, ledgers)
+	require.NoError(t, db.First(current, current.ID).Error)
+	require.Equal(t, USDTTopUpStatusPending, current.Status)
 }
 
 func TestUSDTSettlementRejectsTransferOutsideOrderEvidence(t *testing.T) {
@@ -123,6 +248,42 @@ func TestUSDTSettlementRejectsTransferOutsideOrderEvidence(t *testing.T) {
 	var reloadedOrder USDTTopUpOrder
 	require.NoError(t, db.First(&reloadedOrder, order.ID).Error)
 	require.Equal(t, USDTTopUpStatusPending, reloadedOrder.Status)
+}
+
+func TestUSDTSettlementFutureBlockClockBoundary(t *testing.T) {
+	for _, tc := range []struct {
+		name                             string
+		lead                             time.Duration
+		nearDeadline, synthetic, applied bool
+	}{
+		{name: "exactly 30 seconds", lead: 30 * time.Second, applied: true},
+		{name: "past clock limit", lead: 30*time.Second + time.Millisecond},
+		{name: "past payment deadline", lead: time.Second, nearDeadline: true},
+		{name: "synthetic gets no drift", lead: time.Millisecond, synthetic: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			db, _, order, transfer, at := setupUSDTSettlementTest(t, "future-block")
+			at = at.Add(123 * time.Millisecond)
+			if tc.nearDeadline {
+				at = time.Unix(order.ExpiresAt, 0)
+			}
+			if !tc.synthetic {
+				transfer.TxID = strings.Repeat("d", 64)
+			}
+			transfer.BlockTimestampMS = at.Add(tc.lead).UnixMilli()
+			result, err := SettleUSDTTopUp(transfer, at)
+			if tc.applied {
+				require.NoError(t, err)
+				require.True(t, result.Applied)
+				require.Equal(t, transfer.BlockTimestampMS, *result.Order.BlockTimestampMS)
+			} else {
+				require.ErrorIs(t, err, ErrUSDTTopUpTransferMismatch)
+				var count int64
+				require.NoError(t, db.Model(&BalanceLedger{}).Count(&count).Error)
+				require.Zero(t, count)
+			}
+		})
+	}
 }
 
 func TestUSDTSettlementCacheFailureIsPostCommitAndRetrySafe(t *testing.T) {

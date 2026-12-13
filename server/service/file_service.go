@@ -2,6 +2,7 @@ package service
 
 import (
 	"bytes"
+	"context"
 	"encoding/base64"
 	"encoding/binary"
 	"fmt"
@@ -12,6 +13,7 @@ import (
 	"io"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/constant"
@@ -45,12 +47,24 @@ func getBase64ContextCacheKey(data string, mimeType string) string {
 // LoadFileSource 加载文件源数据
 // 这是统一的入口，会自动处理缓存和不同的来源类型
 func LoadFileSource(c *gin.Context, source types.FileSource, reason ...string) (*types.CachedFileData, error) {
+	if isClaudeRemoteImage(c, source) {
+		return loadStrictRemoteImageSource(c, source, reason...)
+	}
+	return loadFileSource(c, source, false, reason...)
+}
+
+func loadStrictRemoteImageSource(c *gin.Context, source types.FileSource, reason ...string) (*types.CachedFileData, error) {
+	// A generic source cache cannot prove strict MIME, timeout or size validation.
+	return loadFileSource(c, types.NewURLFileSource(source.GetRawData()), true, reason...)
+}
+
+func loadFileSource(c *gin.Context, source types.FileSource, strictImage bool, reason ...string) (*types.CachedFileData, error) {
 	if source == nil {
 		return nil, fmt.Errorf("file source is nil")
 	}
 
 	if common.DebugEnabled {
-		logger.LogDebug(c, "LoadFileSource starting for: %s", source.GetIdentifier())
+		logger.LogDebug(c, "LoadFileSource starting")
 	}
 
 	// 1. 快速检查内部缓存
@@ -82,6 +96,9 @@ func LoadFileSource(c *gin.Context, source types.FileSource, reason ...string) (
 	case *types.URLSource:
 		if c != nil {
 			contextKey = getContextCacheKey(s.URL)
+			if strictImage {
+				contextKey = "strict_image_" + contextKey
+			}
 			if cached, exists := c.Get(contextKey); exists {
 				data := cached.(*types.CachedFileData)
 				source.SetCache(data)
@@ -89,7 +106,7 @@ func LoadFileSource(c *gin.Context, source types.FileSource, reason ...string) (
 				return data, nil
 			}
 		}
-		cachedData, err = loadFromURL(c, s.URL, reason...)
+		cachedData, err = loadFromURL(c, s.URL, strictImage, reason...)
 	case *types.Base64Source:
 		if c != nil {
 			contextKey = getBase64ContextCacheKey(s.Base64Data, s.MimeType)
@@ -154,40 +171,54 @@ func CleanupFileSources(c *gin.Context) {
 }
 
 // loadFromURL 从 URL 加载文件
-func loadFromURL(c *gin.Context, url string, reason ...string) (*types.CachedFileData, error) {
-	// 下载文件
-	var maxFileSize = constant.MaxFileDownloadMB * 1024 * 1024
-
+func loadFromURL(c *gin.Context, url string, strictImage bool, reason ...string) (*types.CachedFileData, error) {
 	if common.DebugEnabled {
 		logger.LogDebug(c, "loadFromURL: initiating download")
 	}
-	resp, err := DoDownloadRequest(url, reason...)
+	ctx := context.Background()
+	if c != nil && c.Request != nil {
+		ctx = c.Request.Context()
+	}
+	timeout := time.Duration(common.RelayTimeout) * time.Second
+	if strictImage {
+		timeout = remoteMediaMaxTimeout
+	}
+	resp, err := downloadRemoteMedia(ctx, url, timeout, reason...)
 	if err != nil {
-		return nil, fmt.Errorf("failed to download file from %s: %w", url, err)
+		return nil, fmt.Errorf("failed to download remote file: %w", err)
 	}
 	defer resp.Body.Close()
 
-	if resp.StatusCode != 200 {
-		return nil, fmt.Errorf("failed to download file, status code: %d", resp.StatusCode)
-	}
-
-	// 读取文件内容（限制大小）
-	if common.DebugEnabled {
-		logger.LogDebug(c, "loadFromURL: reading response body")
-	}
-	fileBytes, err := io.ReadAll(io.LimitReader(resp.Body, int64(maxFileSize+1)))
+	fileBytes, mimeType, err := readRemoteFile(resp, url, strictImage)
 	if err != nil {
-		return nil, fmt.Errorf("failed to read file content: %w", err)
+		return nil, err
 	}
-	if len(fileBytes) > maxFileSize {
-		return nil, fmt.Errorf("file size exceeds maximum allowed size: %dMB", constant.MaxFileDownloadMB)
-	}
+	return cacheRemoteFile(c, fileBytes, mimeType), nil
+}
 
-	// 转换为 base64
+func readRemoteFile(resp *http.Response, url string, strictImage bool) ([]byte, string, error) {
+	if strictImage {
+		return readClaudeRemoteImage(resp, remoteMediaDownloadSize())
+	}
+	if resp.StatusCode != http.StatusOK {
+		return nil, "", fmt.Errorf("failed to download file, status code: %d", resp.StatusCode)
+	}
+	maxFileSize := remoteMediaDownloadSize()
+	if resp.ContentLength > maxFileSize {
+		return nil, "", errRemoteMediaTooLarge
+	}
+	fileBytes, err := io.ReadAll(io.LimitReader(resp.Body, maxFileSize+1))
+	if err != nil {
+		return nil, "", fmt.Errorf("failed to read file content: %w", err)
+	}
+	if int64(len(fileBytes)) > maxFileSize {
+		return nil, "", errRemoteMediaTooLarge
+	}
+	return fileBytes, smartDetectMimeType(resp, url, fileBytes), nil
+}
+
+func cacheRemoteFile(c *gin.Context, fileBytes []byte, mimeType string) *types.CachedFileData {
 	base64Data := base64.StdEncoding.EncodeToString(fileBytes)
-
-	// 智能获取 MIME 类型
-	mimeType := smartDetectMimeType(resp, url, fileBytes)
 
 	// 判断是否使用磁盘缓存
 	base64Size := int64(len(base64Data))
@@ -232,7 +263,7 @@ func loadFromURL(c *gin.Context, url string, reason ...string) (*types.CachedFil
 		}
 	}
 
-	return cachedData, nil
+	return cachedData
 }
 
 // shouldUseDiskCache 判断是否应该使用磁盘缓存
@@ -401,7 +432,10 @@ func GetImageConfig(c *gin.Context, source types.FileSource) (image.Config, stri
 	if err != nil {
 		return image.Config{}, "", err
 	}
+	return imageConfigFromCache(cachedData)
+}
 
+func imageConfigFromCache(cachedData *types.CachedFileData) (image.Config, string, error) {
 	if cachedData.ImageConfig != nil {
 		return *cachedData.ImageConfig, cachedData.ImageFormat, nil
 	}
@@ -441,6 +475,13 @@ func GetBase64Data(c *gin.Context, source types.FileSource, reason ...string) (s
 
 // GetMimeType 获取文件的 MIME 类型
 func GetMimeType(c *gin.Context, source types.FileSource) (string, error) {
+	if isClaudeRemoteImage(c, source) {
+		data, err := loadStrictRemoteImageSource(c, source, "get_mime_type")
+		if err != nil {
+			return "", err
+		}
+		return data.MimeType, nil
+	}
 	if source.HasCache() {
 		return source.GetCache().MimeType, nil
 	}

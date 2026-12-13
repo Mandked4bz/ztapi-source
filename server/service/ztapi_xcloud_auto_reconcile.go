@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"net/http"
 	"os"
 	"strings"
@@ -17,6 +18,7 @@ import (
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/logger"
 	"github.com/QuantumNous/new-api/model"
+	relaycommon "github.com/QuantumNous/new-api/relay/common"
 	"gorm.io/gorm"
 )
 
@@ -72,6 +74,7 @@ type xcloudTokenLogRow struct {
 	Other            string `json:"other"`
 	Group            string `json:"group"`
 	ExplicitQuota    bool   `json:"-"`
+	ExplicitTokens   bool   `json:"-"`
 }
 
 func (r *xcloudTokenLogRow) UnmarshalJSON(raw []byte) error {
@@ -80,14 +83,17 @@ func (r *xcloudTokenLogRow) UnmarshalJSON(raw []byte) error {
 	if err := common.Unmarshal(raw, &parsed); err != nil {
 		return err
 	}
-	var quota struct {
-		Quota *int64 `json:"quota"`
+	var fields struct {
+		Quota      *int64 `json:"quota"`
+		Prompt     *int64 `json:"prompt_tokens"`
+		Completion *int64 `json:"completion_tokens"`
 	}
-	if err := common.Unmarshal(raw, &quota); err != nil {
+	if err := common.Unmarshal(raw, &fields); err != nil {
 		return err
 	}
 	*r = xcloudTokenLogRow(parsed)
-	r.ExplicitQuota = quota.Quota != nil
+	r.ExplicitQuota = fields.Quota != nil
+	r.ExplicitTokens = fields.Prompt != nil && fields.Completion != nil
 	return nil
 }
 
@@ -136,7 +142,7 @@ func fetchXcloudTokenLogRows(ctx context.Context, client *http.Client, baseURL, 
 }
 
 func isXcloudZeroChargeLogRow(r xcloudTokenLogRow) bool {
-	if r.Quota != 0 {
+	if !r.ExplicitQuota || r.Quota != 0 {
 		return false
 	}
 	if r.Type == ztapiXcloudLogTypeError {
@@ -157,12 +163,24 @@ func isXcloudZeroChargeLogRow(r xcloudTokenLogRow) bool {
 	return other.StreamStatus.Status == "error" || other.StreamStatus.ResponseStatus == "failed"
 }
 
+func verifiedXcloudBilledRow(parent model.ZTAPIRequestSettlement, attempt model.ZTAPIRequestAttempt, r xcloudTokenLogRow, now time.Time) bool {
+	var snapshot relaycommon.ZTAPIPublicationSnapshot
+	group, known := model.ZTAPIXcloudChannelGroup20261128(attempt.ChannelID)
+	return r.ID > 0 && r.Type == ztapiXcloudLogTypeConsume && r.ExplicitQuota && r.Quota > 0 && r.ExplicitTokens &&
+		r.RequestID == attempt.UpstreamRequestID && r.RequestID != "" &&
+		known && r.Group == group &&
+		r.CreatedAt >= attempt.CreatedAt.Add(-3*time.Second).Unix() && r.CreatedAt <= now.Add(3*time.Second).Unix() &&
+		common.UnmarshalJsonStr(parent.PriceSnapshotJSON, &snapshot) == nil &&
+		snapshot.SourceModel != "" && r.ModelName == snapshot.SourceModel
+}
+
 func extractXcloudQuantities(parent model.ZTAPIRequestSettlement, r xcloudTokenLogRow) ([]model.ZTAPIAttemptBillingQuantity, string, bool) {
 	var other struct {
-		CacheTokens           int64 `json:"cache_tokens"`
-		CacheCreationTokens   int64 `json:"cache_creation_tokens"`
-		CacheCreation5mTokens int64 `json:"claude_cache_creation_5_m_tokens"`
-		CacheCreation1hTokens int64 `json:"claude_cache_creation_1_h_tokens"`
+		UsageSemantic         string `json:"usage_semantic"`
+		CacheTokens           int64  `json:"cache_tokens"`
+		CacheCreationTokens   int64  `json:"cache_creation_tokens"`
+		CacheCreation5mTokens int64  `json:"claude_cache_creation_5_m_tokens"`
+		CacheCreation1hTokens int64  `json:"claude_cache_creation_1_h_tokens"`
 		BillingUsage          *struct {
 			Semantic    string `json:"semantic"`
 			ClaudeUsage *struct {
@@ -188,7 +206,8 @@ func extractXcloudQuantities(parent model.ZTAPIRequestSettlement, r xcloudTokenL
 		if cu.CacheCreation != nil {
 			w5, w1 = cu.CacheCreation.Ephemeral5m, cu.CacheCreation.Ephemeral1h
 		}
-		if cu.InputTokens < 0 || cu.OutputTokens < 0 || cu.CacheReadInputTokens < 0 || w5 < 0 || w1 < 0 || cu.CacheCreationInputTokens != w5+w1 {
+		if cu.InputTokens < 0 || cu.OutputTokens < 0 || cu.CacheReadInputTokens < 0 || w5 < 0 || w1 < 0 ||
+			w5 > math.MaxInt64-w1 || cu.CacheCreationInputTokens != w5+w1 {
 			return nil, "", false
 		}
 		qs := []model.ZTAPIAttemptBillingQuantity{
@@ -209,12 +228,29 @@ func extractXcloudQuantities(parent model.ZTAPIRequestSettlement, r xcloudTokenL
 	if r.PromptTokens < 0 || r.CompletionTokens < 0 || other.CacheTokens < 0 || other.CacheCreationTokens < 0 || other.CacheCreation5mTokens < 0 || other.CacheCreation1hTokens < 0 {
 		return nil, "", false
 	}
-	if other.CacheCreationTokens > 0 && other.CacheCreation5mTokens == 0 && other.CacheCreation1hTokens == 0 {
-		// Ambiguous cache creation TTL split cannot be guessed.
+	if other.CacheCreation5mTokens > math.MaxInt64-other.CacheCreation1hTokens {
 		return nil, "", false
 	}
-	uncachedInput := r.PromptTokens - other.CacheTokens - other.CacheCreation5mTokens - other.CacheCreation1hTokens
-	if uncachedInput < 0 {
+	creation := other.CacheCreation5mTokens + other.CacheCreation1hTokens
+	if other.CacheCreationTokens > 0 && other.CacheCreationTokens != creation {
+		// A missing or inconsistent cache creation TTL split cannot be guessed.
+		return nil, "", false
+	}
+	uncachedInput := r.PromptTokens
+	semantic := other.UsageSemantic
+	switch semantic {
+	case "anthropic":
+		// Anthropic prompt_tokens already excludes the cache buckets.
+	case "openai", "":
+		if semantic == "" && strings.HasPrefix(r.ModelName, "claude-") && (other.CacheTokens != 0 || creation != 0) {
+			return nil, "", false
+		}
+		if uncachedInput < other.CacheTokens || uncachedInput-other.CacheTokens < creation {
+			return nil, "", false
+		}
+		uncachedInput -= other.CacheTokens + creation
+		semantic = "openai"
+	default:
 		return nil, "", false
 	}
 	qs := []model.ZTAPIAttemptBillingQuantity{
@@ -231,7 +267,7 @@ func extractXcloudQuantities(parent model.ZTAPIRequestSettlement, r xcloudTokenL
 		qs = append(qs, model.ZTAPIAttemptBillingQuantity{Dimension: "cache_write_1h", Quantity: other.CacheCreation1hTokens})
 	}
 	_ = parent
-	return qs, "openai", true
+	return qs, semantic, true
 }
 
 // ReconcileZTAPIXcloudPendingOnce reconciles pending Xcloud settlements aged >= 90s
@@ -382,7 +418,7 @@ func ReconcileZTAPIXcloudPendingOnce(ctx context.Context, db *gorm.DB, client *h
 						})
 						continue
 					}
-					if m.Type == ztapiXcloudLogTypeConsume && m.Quota > 0 && len(attempts) == 1 {
+					if len(attempts) == 1 && verifiedXcloudBilledRow(row, *a, m, now) {
 						allNoCharge = false
 						billedAttempt = a
 						billedRow = &m
@@ -428,7 +464,7 @@ func ReconcileZTAPIXcloudPendingOnce(ctx context.Context, db *gorm.DB, client *h
 					EvidenceReference: fmt.Sprintf("xcloud:/api/log/token:id=%d:quota=%d", billedRow.ID, billedRow.Quota),
 				}
 				priced, err := PriceZTAPIAttemptBilling(row, sub)
-				if err != nil || int64(priced.ConsumeLog.Quota) > row.ReservedQuota {
+				if err != nil {
 					continue
 				}
 				dimsRaw, dimsErr := common.Marshal(priced.Dimensions)

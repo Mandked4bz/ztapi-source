@@ -2,8 +2,13 @@ package service
 
 import (
 	"context"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"path/filepath"
+	"strconv"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -15,7 +20,7 @@ import (
 	"gorm.io/gorm"
 )
 
-func TestUSDTWatcherNeverQueriesTronGridWhileIdleOrBeyondConfirmationGrace(t *testing.T) {
+func TestUSDTWatcherOnlyExpiresOverdueOrderAfterCompleteScan(t *testing.T) {
 	db, config := setupUSDTWatcherTest(t)
 	now := time.Date(2026, time.August, 26, 10, 0, 0, 0, time.UTC)
 	client := &fakeUSDTTransferClient{}
@@ -32,10 +37,17 @@ func TestUSDTWatcherNeverQueriesTronGridWhileIdleOrBeyondConfirmationGrace(t *te
 	snapshot, err = watcher.pollOnce(context.Background(), now)
 	require.NoError(t, err)
 	require.Equal(t, int64(0), snapshot.PendingOrders)
-	require.Equal(t, 0, client.callCount())
+	require.Equal(t, 1, client.callCount())
 	stored, err := model.GetUserUSDTTopUpOrder(user.Id, order.TradeNo)
 	require.NoError(t, err)
 	require.Equal(t, model.USDTTopUpStatusExpired, stored.Status)
+	require.Equal(t, int64(1), snapshot.ExpiredTotal)
+	var topUp model.TopUp
+	require.NoError(t, db.First(&topUp, order.TopUpID).Error)
+	require.Equal(t, common.TopUpStatusExpired, topUp.Status)
+	_, err = watcher.pollOnce(context.Background(), now.Add(time.Minute))
+	require.NoError(t, err)
+	require.Equal(t, 1, client.callCount())
 }
 
 func TestUSDTWatcherSettlesInWindowTransferConfirmedDuringGrace(t *testing.T) {
@@ -90,12 +102,236 @@ func TestUSDTWatcherRejectsPostExpiryTransferThenStopsAfterGrace(t *testing.T) {
 
 	afterGrace, err := watcher.pollOnce(context.Background(), createdAt.Add(12*time.Minute+time.Second))
 	require.NoError(t, err)
-	require.Equal(t, 1, client.callCount())
+	require.Equal(t, 2, client.callCount())
 	require.Equal(t, int64(0), afterGrace.PendingOrders)
 	require.Equal(t, int64(0), afterGrace.ConfirmingOrders)
 	stored, err := model.GetUserUSDTTopUpOrder(user.Id, order.TradeNo)
 	require.NoError(t, err)
 	require.Equal(t, model.USDTTopUpStatusExpired, stored.Status)
+}
+
+func TestUSDTWatcherRetainsOverdueOrderUntilQueriesRecover(t *testing.T) {
+	for _, failure := range []error{ErrTronGridUnavailable, ErrTronGridRateLimited, ErrTronGridMalformed} {
+		t.Run(failure.Error(), func(t *testing.T) {
+			db, config := setupUSDTWatcherTest(t)
+			created := time.Date(2026, time.August, 26, 10, 0, 0, 0, time.UTC)
+			user := createUSDTWatcherUser(t, db, "overdue-recovery")
+			order, err := model.CreateUSDTTopUpOrder(user.Id, 10, created, config)
+			require.NoError(t, err)
+			client := &fakeUSDTTransferClient{
+				transfers: []TRC20Transfer{watcherTransfer(order, "recovered-payment", created.Add(time.Minute))},
+				errors:    []error{failure},
+			}
+			watcher := NewUSDTWatcher(config, client, "recover-watcher")
+			watcher.backoffJitter = func(time.Duration) time.Duration { return 0 }
+			now := created.Add(13 * time.Minute)
+			failed, err := watcher.pollOnce(context.Background(), now)
+			require.ErrorIs(t, err, failure)
+			require.Zero(t, failed.ExpiredTotal)
+			require.True(t, failed.LastSuccessfulQueryAt.IsZero())
+			duringBackoff, err := watcher.pollOnce(context.Background(), now.Add(time.Second))
+			require.NoError(t, err)
+			require.Equal(t, 1, client.callCount())
+			require.Zero(t, duringBackoff.ExpiredTotal)
+			stored, err := model.GetUserUSDTTopUpOrder(user.Id, order.TradeNo)
+			require.NoError(t, err)
+			require.Equal(t, model.USDTTopUpStatusPending, stored.Status)
+			var topUp model.TopUp
+			require.NoError(t, db.First(&topUp, order.TopUpID).Error)
+			require.Equal(t, common.TopUpStatusPending, topUp.Status)
+
+			recovered, err := watcher.pollOnce(context.Background(), failed.NextPollAt)
+			require.NoError(t, err)
+			require.Equal(t, int64(1), recovered.SettledTotal)
+			require.Zero(t, recovered.ExpiredTotal)
+			stored, err = model.GetUserUSDTTopUpOrder(user.Id, order.TradeNo)
+			require.NoError(t, err)
+			require.Equal(t, model.USDTTopUpStatusSettled, stored.Status)
+		})
+	}
+}
+
+func TestUSDTWatcherMatchesDistinctAmountWithoutRecreditingSameTx(t *testing.T) {
+	db, config := setupUSDTWatcherTest(t)
+	now := time.Date(2026, time.August, 26, 10, 0, 0, 0, time.UTC)
+	firstUser := createUSDTWatcherUser(t, db, "matched-event")
+	secondUser := createUSDTWatcherUser(t, db, "sibling-event")
+	first, err := model.CreateUSDTTopUpOrder(firstUser.Id, 10, now, config)
+	require.NoError(t, err)
+	second, err := model.CreateUSDTTopUpOrder(secondUser.Id, 11, now, config)
+	require.NoError(t, err)
+	const txID = "synthetic-distinct-amounts"
+	payment := watcherTransfer(first, txID, now.Add(time.Second))
+	unmatched := payment
+	unmatched.AmountMicros = 12_250_000
+	client := &fakeUSDTTransferClient{transfers: []TRC20Transfer{unmatched, payment}}
+	watcher := NewUSDTWatcher(config, client, "distinct-watcher")
+	credited, err := watcher.pollOnce(context.Background(), now.Add(2*time.Second))
+	require.NoError(t, err)
+	require.Equal(t, int64(1), credited.SettledTotal)
+	stored, err := model.GetUserUSDTTopUpOrder(firstUser.Id, first.TradeNo)
+	require.NoError(t, err)
+	require.NotNil(t, stored.TxID)
+	require.Equal(t, txID, *stored.TxID)
+	require.Equal(t, payment.AmountMicros, stored.PayAmountMicros)
+
+	sibling := watcherTransfer(second, txID, now.Add(time.Second))
+	client.transfers = append(client.transfers, sibling)
+	replayed, err := watcher.pollOnce(context.Background(), now.Add(13*time.Minute))
+	require.NoError(t, err)
+	require.Equal(t, int64(1), replayed.SettledTotal)
+	require.Equal(t, int64(1), replayed.ManualReviewTotal)
+	require.Zero(t, replayed.ExpiredTotal)
+	var ledgers int64
+	require.NoError(t, db.Model(&model.BalanceLedger{}).Where("source_type = ?", model.BalanceLedgerSourceUSDTTopUp).Count(&ledgers).Error)
+	require.Equal(t, int64(1), ledgers)
+	readOnlyReplay, err := model.SettleUSDTTopUp(payment, now.Add(13*time.Minute))
+	require.NoError(t, err)
+	require.False(t, readOnlyReplay.Applied)
+	require.Equal(t, first.ID, readOnlyReplay.Order.ID)
+}
+
+func TestUSDTWatcherHoldsTwoMatchingEventsOfOneTransaction(t *testing.T) {
+	db, config := setupUSDTWatcherTest(t)
+	now := time.Date(2026, time.August, 26, 10, 0, 0, 0, time.UTC)
+	var transfers []TRC20Transfer
+	for i, name := range []string{"multi-event-first", "multi-event-second"} {
+		user := createUSDTWatcherUser(t, db, name)
+		order, err := model.CreateUSDTTopUpOrder(user.Id, int64(10+i), now, config)
+		require.NoError(t, err)
+		transfers = append(transfers, watcherTransfer(order, "synthetic-batched-payment", now.Add(time.Second)))
+	}
+	watcher := NewUSDTWatcher(config, &fakeUSDTTransferClient{transfers: transfers}, "multi-event-watcher")
+	result, err := watcher.pollOnce(context.Background(), now.Add(13*time.Minute))
+	require.NoError(t, err)
+	require.Equal(t, int64(2), result.PendingOrders)
+	require.Equal(t, int64(1), result.ManualReviewTotal)
+	require.Zero(t, result.SettledTotal)
+	require.Zero(t, result.ExpiredTotal)
+}
+
+func TestUSDTWatcherSettlesTwoDistinctRealFormatEventsAfterCompletePagination(t *testing.T) {
+	db, config := setupUSDTWatcherTest(t)
+	now := time.Date(2026, time.August, 26, 10, 0, 0, 0, time.UTC)
+	var orders []*model.USDTTopUpOrder
+	for i, name := range []string{"scoped-first", "scoped-second"} {
+		user := createUSDTWatcherUser(t, db, name)
+		order, err := model.CreateUSDTTopUpOrder(user.Id, int64(10+i), now, config)
+		require.NoError(t, err)
+		orders = append(orders, order)
+	}
+	const label = "one-transaction-two-events"
+	row := func(order *model.USDTTopUpOrder) string {
+		return tronGridTransferJSON(label, order.ReceivingAddress, order.ContractAddress, 6,
+			strconv.FormatInt(order.PayAmountMicros, 10), now.Add(time.Second).UnixMilli(), true)
+	}
+	firstRow, secondRow := row(orders[0]), row(orders[1])
+	const nextPage = "second-page"
+	var secondPageReady atomic.Bool
+	grid := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Query().Get("fingerprint") != nextPage {
+			_, _ = fmt.Fprintf(w, `{"success":true,"data":[%s],"meta":{"fingerprint":%q}}`, firstRow, nextPage)
+		} else if !secondPageReady.Load() {
+			_, _ = fmt.Fprint(w, `{"success":true,"meta":{}}`)
+		} else {
+			_, _ = fmt.Fprintf(w, `{"success":true,"data":[%s,%s],"meta":{}}`, firstRow, secondRow)
+		}
+	}))
+	t.Cleanup(grid.Close)
+	watcher := NewUSDTWatcher(config, NewTronGridClient(grid.URL, testTronGridAPIKey, grid.Client()), "scoped-watcher")
+	at := now.Add(13 * time.Minute)
+	failed, err := watcher.pollOnce(context.Background(), at)
+	require.ErrorIs(t, err, ErrTronGridMalformed)
+	require.Zero(t, failed.SettledTotal)
+	require.Zero(t, failed.ExpiredTotal)
+	secondPageReady.Store(true)
+	result, err := watcher.pollOnce(context.Background(), failed.NextPollAt)
+	require.NoError(t, err)
+	require.Equal(t, int64(2), result.SettledTotal)
+	require.Zero(t, result.ExpiredTotal)
+
+	raw := syntheticTronHash(label)
+	for i, order := range orders {
+		var stored model.USDTTopUpOrder
+		require.NoError(t, db.First(&stored, order.ID).Error)
+		wantReference := raw
+		if i > 0 {
+			wantReference += ":" + strconv.FormatInt(order.PayAmountMicros, 10)
+		}
+		require.Equal(t, wantReference, *stored.TxID)
+		public, err := model.GetUserUSDTTopUpOrder(order.UserID, order.TradeNo)
+		require.NoError(t, err)
+		require.Equal(t, raw, *public.TxID)
+		replay, err := model.SettleUSDTTopUp(watcherTransfer(order, raw, now.Add(time.Second)), failed.NextPollAt)
+		require.NoError(t, err)
+		require.False(t, replay.Applied)
+		require.Equal(t, order.ID, replay.Order.ID)
+		require.Equal(t, "usdt-trc20:"+*stored.TxID, replay.Ledger.IdempotencyKey)
+	}
+	var ledgers int64
+	require.NoError(t, db.Model(&model.BalanceLedger{}).Count(&ledgers).Error)
+	require.Equal(t, int64(4), ledgers)
+}
+
+func TestUSDTWatcherSettlesUnambiguousClockDriftEvidence(t *testing.T) {
+	db, config := setupUSDTWatcherTest(t)
+	now := time.Date(2026, time.August, 26, 10, 0, 0, 0, time.UTC)
+	user := createUSDTWatcherUser(t, db, "clock-drift")
+	order, err := model.CreateUSDTTopUpOrder(user.Id, 10, now, config)
+	require.NoError(t, err)
+	timestamp := now.Add(-30 * time.Second)
+	client := &fakeUSDTTransferClient{transfers: []TRC20Transfer{watcherTransfer(order, syntheticTronHash("clock-drift-event"), timestamp)}}
+	watcher := NewUSDTWatcher(config, client, "clock-drift-watcher")
+	result, err := watcher.pollOnce(context.Background(), now.Add(13*time.Minute))
+	require.NoError(t, err)
+	require.Equal(t, []int64{timestamp.UnixMilli()}, client.minTimestamps)
+	require.Zero(t, result.ManualReviewTotal)
+	require.Equal(t, int64(1), result.SettledTotal)
+	require.Zero(t, result.ExpiredTotal)
+	stored, err := model.GetUserUSDTTopUpOrder(user.Id, order.TradeNo)
+	require.NoError(t, err)
+	require.Equal(t, timestamp.UnixMilli(), *stored.BlockTimestampMS)
+}
+
+func TestUSDTWatcherHoldsDistinctRowsWithSameTransactionAndAmount(t *testing.T) {
+	db, config := setupUSDTWatcherTest(t)
+	now := time.Date(2026, time.August, 26, 10, 0, 0, 0, time.UTC)
+	user := createUSDTWatcherUser(t, db, "same-amount-events")
+	order, err := model.CreateUSDTTopUpOrder(user.Id, 10, now, config)
+	require.NoError(t, err)
+	first := watcherTransfer(order, syntheticTronHash("same-amount-events"), now.Add(time.Second))
+	second := first
+	second.From = "TSecondSyntheticSender11111111111111"
+	client := &fakeUSDTTransferClient{transfers: []TRC20Transfer{first, second}}
+	watcher := NewUSDTWatcher(config, client, "same-amount-watcher")
+	result, err := watcher.pollOnce(context.Background(), now.Add(13*time.Minute))
+	require.NoError(t, err)
+	require.Zero(t, result.SettledTotal)
+	require.Zero(t, result.ExpiredTotal)
+	require.Equal(t, int64(1), result.ManualReviewTotal)
+}
+
+func TestUSDTWatcherFutureBlockClockBoundary(t *testing.T) {
+	for _, lead := range []time.Duration{30 * time.Second, 30*time.Second + time.Millisecond} {
+		t.Run(lead.String(), func(t *testing.T) {
+			db, config := setupUSDTWatcherTest(t)
+			now := time.Date(2026, time.August, 26, 10, 0, 0, 123_000_000, time.UTC)
+			user := createUSDTWatcherUser(t, db, "future-block-clock")
+			order, err := model.CreateUSDTTopUpOrder(user.Id, 10, now, config)
+			require.NoError(t, err)
+			transfer := watcherTransfer(order, syntheticTronHash("future-block-clock"), now.Add(lead))
+			watcher := NewUSDTWatcher(config, &fakeUSDTTransferClient{transfers: []TRC20Transfer{transfer}}, "future-block-watcher")
+			result, err := watcher.pollOnce(context.Background(), now)
+			require.NoError(t, err)
+			if lead == 30*time.Second {
+				require.Equal(t, int64(1), result.SettledTotal)
+			} else {
+				require.Zero(t, result.SettledTotal)
+				require.Equal(t, int64(1), result.ManualReviewTotal)
+			}
+			require.Zero(t, result.ExpiredTotal)
+		})
+	}
 }
 
 func TestUSDTWatcherSettlesAllMatchingPendingOrdersFromOneWalletQuery(t *testing.T) {
@@ -196,16 +432,18 @@ func TestUSDTWatcherWakeIsNonBlockingAndCoalesced(t *testing.T) {
 }
 
 type fakeUSDTTransferClient struct {
-	mu        sync.Mutex
-	calls     int
-	transfers []model.TRC20Transfer
-	errors    []error
+	mu            sync.Mutex
+	calls         int
+	transfers     []model.TRC20Transfer
+	errors        []error
+	minTimestamps []int64
 }
 
-func (client *fakeUSDTTransferClient) ListConfirmedIncomingUSDT(context.Context, string, string, int64) ([]model.TRC20Transfer, error) {
+func (client *fakeUSDTTransferClient) ListConfirmedIncomingUSDT(_ context.Context, _, _ string, minTimestamp int64) ([]model.TRC20Transfer, error) {
 	client.mu.Lock()
 	defer client.mu.Unlock()
 	client.calls++
+	client.minTimestamps = append(client.minTimestamps, minTimestamp)
 	var err error
 	if len(client.errors) > 0 {
 		err = client.errors[0]
@@ -276,12 +514,16 @@ type addressAwareUSDTTransferClient struct {
 	mu        sync.Mutex
 	requested []string
 	byAddress map[string][]model.TRC20Transfer
+	errors    map[string]error
 }
 
 func (client *addressAwareUSDTTransferClient) ListConfirmedIncomingUSDT(_ context.Context, address string, _ string, _ int64) ([]model.TRC20Transfer, error) {
 	client.mu.Lock()
 	defer client.mu.Unlock()
 	client.requested = append(client.requested, address)
+	if err := client.errors[address]; err != nil {
+		return nil, err
+	}
 	return append([]model.TRC20Transfer(nil), client.byAddress[address]...), nil
 }
 
@@ -332,12 +574,39 @@ func TestUSDTWatcherStopsPollingADisabledWatchedAddress(t *testing.T) {
 	require.NoError(t, err)
 	_, err = model.SetUSDTWatchedReceivingAddressEnabled(record.ID, false, 7, createdAt)
 	require.NoError(t, err)
+	oldConfig := config
+	oldConfig.ReceivingAddress = retired
+	oldOrder, err := model.CreateUSDTTopUpOrder(user.Id, 11, createdAt, oldConfig)
+	require.NoError(t, err)
 
 	client := &addressAwareUSDTTransferClient{byAddress: map[string][]model.TRC20Transfer{}}
 	watcher := NewUSDTWatcher(config, client, "disabled-address-watcher")
 
-	_, err = watcher.pollOnce(context.Background(), createdAt.Add(time.Minute))
-
+	result, err := watcher.pollOnce(context.Background(), createdAt.Add(13*time.Minute))
 	require.NoError(t, err)
 	require.Equal(t, []string{config.ReceivingAddress}, client.requested)
+	require.Equal(t, int64(1), result.ExpiredTotal, "only the configured address was scanned")
+	stored, err := model.GetUserUSDTTopUpOrder(user.Id, oldOrder.TradeNo)
+	require.NoError(t, err)
+	require.Equal(t, model.USDTTopUpStatusPending, stored.Status)
+}
+
+func TestUSDTWatcherDoesNotFinalizePartiallyScannedAddresses(t *testing.T) {
+	db, config := setupUSDTWatcherTest(t)
+	createdAt := time.Date(2026, time.September, 19, 10, 0, 0, 0, time.UTC)
+	user := createUSDTWatcherUser(t, db, "partially-scanned-address")
+	order, err := model.CreateUSDTTopUpOrder(user.Id, 10, createdAt, config)
+	require.NoError(t, err)
+	otherAddress := "TTn3KVXkxSi9eHnpdLBFL1PpncMZmm6Tpu"
+	_, err = model.CreateUSDTWatchedReceivingAddress(otherAddress, "second deposit address", 7, createdAt)
+	require.NoError(t, err)
+	client := &addressAwareUSDTTransferClient{errors: map[string]error{otherAddress: ErrTronGridUnavailable}}
+	watcher := NewUSDTWatcher(config, client, "partially-scanned-watcher")
+	result, err := watcher.pollOnce(context.Background(), createdAt.Add(13*time.Minute))
+	require.ErrorIs(t, err, ErrTronGridUnavailable)
+	require.Equal(t, []string{config.ReceivingAddress, otherAddress}, client.requested)
+	require.Zero(t, result.ExpiredTotal)
+	stored, err := model.GetUserUSDTTopUpOrder(user.Id, order.TradeNo)
+	require.NoError(t, err)
+	require.Equal(t, model.USDTTopUpStatusPending, stored.Status)
 }

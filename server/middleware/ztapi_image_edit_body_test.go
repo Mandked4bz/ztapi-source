@@ -159,6 +159,47 @@ func TestZTAPIImageEditUploadReusesAdmittedSpool(t *testing.T) {
 	require.Zero(t, offset)
 }
 
+func TestZTAPIImageEditNonMultipartUsesSharedDiskBudget(t *testing.T) {
+	ztapiImageEditTestRouter(t)
+	const body = `{"model":"image-fixture"}`
+	engine := gin.New()
+	engine.POST("/v1/images/edits", ZTAPIImageEditNonMultipartBodyGuard(), func(c *gin.Context) {
+		storage, err := common.GetBodyStorage(c)
+		require.NoError(t, err)
+		require.True(t, storage.IsDisk())
+		require.Equal(t, int64(len(body))*2, ztapiImageEditUploads.reserved)
+		data, err := storage.Bytes()
+		require.NoError(t, err)
+		require.Equal(t, body, string(data))
+		c.Status(http.StatusNoContent)
+	})
+	post := func(reader io.Reader, length int64) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(http.MethodPost, "/v1/images/edits", reader)
+		req.Header.Set("Content-Type", gin.MIMEJSON)
+		req.ContentLength = length
+		out := httptest.NewRecorder()
+		engine.ServeHTTP(out, req)
+		return out
+	}
+	out := post(bytes.NewBufferString(body), int64(len(body)))
+	require.Equal(t, http.StatusNoContent, out.Code, out.Body.String())
+	require.Zero(t, ztapiImageEditUploads.active)
+	require.Zero(t, ztapiImageEditUploads.reserved)
+	requireZTAPIImageEditTempEmpty(t)
+
+	for i := 0; i < ztapiImageEditUploadSlots; i++ {
+		slot, err := ztapiImageEditUploads.acquire(1, ztapiMultiRefImageEditBodyLimit)
+		require.NoError(t, err)
+		t.Cleanup(slot.release)
+	}
+	out = post(ztapiImageEditTestReader(func([]byte) (int, error) {
+		t.Error("busy guard read the body")
+		return 0, io.EOF
+	}), int64(len(body)))
+	require.Equal(t, http.StatusTooManyRequests, out.Code, out.Body.String())
+	requireZTAPIImageEditTempEmpty(t)
+}
+
 type ztapiImageEditTestReader func([]byte) (int, error)
 
 func (r ztapiImageEditTestReader) Read(p []byte) (int, error) { return r(p) }

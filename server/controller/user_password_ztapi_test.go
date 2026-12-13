@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/middleware"
@@ -22,7 +23,9 @@ func TestZTAPISelfPasswordChangeKeepsAccountLoginCompatible(t *testing.T) {
 	engine := newZTAPIUserPasswordEngine()
 	currentPassword := "current-password-12345678901234567890"
 	user := createZTAPIPasswordUser(t, db, "self-password", currentPassword, common.RoleCommonUser)
+	managementToken := seedUserManagementCredential(t, db, user.Id)
 	login := loginZTAPIPasswordUser(t, engine, user.Username, currentPassword)
+	assertManagementCredentialStatus(t, engine, user.Id, managementToken, http.StatusNoContent)
 
 	response := performZTAPIUserPasswordRequest(
 		engine,
@@ -34,8 +37,48 @@ func TestZTAPISelfPasswordChangeKeepsAccountLoginCompatible(t *testing.T) {
 	)
 	assertZTAPIPasswordUpdateSucceeded(t, response)
 	assertZTAPIStoredPassword(t, db, user.Id, "replacement-password-456")
+	assertUserCredentialsRevoked(t, db, user.Id, managementToken)
+	assertManagementCredentialStatus(t, engine, user.Id, managementToken, http.StatusUnauthorized)
+	assertManagementCredentialStatus(t, engine, user.Id, login.Data.AccessToken, http.StatusUnauthorized)
 	assertZTAPIPasswordLoginRejected(t, engine, user.Username, currentPassword)
 	loginZTAPIPasswordUser(t, engine, user.Username, "replacement-password-456")
+}
+
+func TestManagementTokenIssuanceRejectsOlderAuthenticatedSnapshot(t *testing.T) {
+	db := setupZTAPIAuthControllerTest(t)
+	engine := newZTAPIUserPasswordEngine()
+	user := createZTAPIPasswordUser(t, db, "management-version", "original-password", common.RoleCommonUser)
+	login := loginZTAPIPasswordUser(t, engine, user.Username, "original-password")
+	replacementHash, err := service.HashZTAPIPassword("replacement-password")
+	if err != nil {
+		t.Fatal(err)
+	}
+	const newToken = "test-current-management-token"
+	engine.GET("/management-token-during-reset", middleware.UserAuth(), func(c *gin.Context) {
+		current, err := model.ResetZTAPIUserPasswordByAdmin(user.Id, user.Id+1, common.RoleRootUser, replacementHash, time.Now())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := model.SetManagementAccessToken(user.Id, current.SessionVersion, newToken); err != nil {
+			t.Fatal(err)
+		}
+	}, GenerateAccessToken)
+	engine.GET("/management-token", middleware.UserAuth(), GenerateAccessToken)
+
+	response := performZTAPIUserPasswordRequest(engine, http.MethodGet, "/management-token-during-reset", login.Data.AccessToken, user.Id, "")
+	if response.Code != http.StatusUnauthorized {
+		t.Fatalf("issuance from pre-reset identity = %d, want 401", response.Code)
+	}
+	var stored model.User
+	if err := db.First(&stored, user.Id).Error; err != nil {
+		t.Fatal(err)
+	}
+	if stored.GetAccessToken() != newToken || stored.Password != replacementHash {
+		t.Fatal("issuance from stale identity overwrote a current credential")
+	}
+	currentLogin := loginZTAPIPasswordUser(t, engine, user.Username, "replacement-password")
+	response = performZTAPIUserPasswordRequest(engine, http.MethodGet, "/management-token", currentLogin.Data.AccessToken, user.Id, "")
+	assertZTAPIPasswordUpdateSucceeded(t, response)
 }
 
 func TestZTAPIAdministratorPasswordChangeKeepsTargetLoginCompatible(t *testing.T) {
@@ -46,6 +89,8 @@ func TestZTAPIAdministratorPasswordChangeKeepsTargetLoginCompatible(t *testing.T
 	engine := newZTAPIUserPasswordEngine()
 	root := createZTAPIPasswordUser(t, db, "password-root", "root-password-123", common.RoleRootUser)
 	target := createZTAPIPasswordUser(t, db, "password-target", "target-password-123", common.RoleCommonUser)
+	managementToken := seedUserManagementCredential(t, db, target.Id)
+	loginZTAPIPasswordUser(t, engine, target.Username, "target-password-123")
 	login := loginZTAPIPasswordUser(t, engine, root.Username, "root-password-123")
 	body := fmt.Sprintf(
 		`{"id":%d,"username":"password-target","display_name":"Password Target","role":%d,"group":"default","password":"target-replacement-456"}`,
@@ -62,6 +107,7 @@ func TestZTAPIAdministratorPasswordChangeKeepsTargetLoginCompatible(t *testing.T
 	)
 	assertZTAPIPasswordUpdateSucceeded(t, response)
 	assertZTAPIStoredPassword(t, db, target.Id, "target-replacement-456")
+	assertUserCredentialsRevoked(t, db, target.Id, managementToken)
 	assertZTAPIPasswordLoginRejected(t, engine, target.Username, "target-password-123")
 	loginZTAPIPasswordUser(t, engine, target.Username, "target-replacement-456")
 }
@@ -126,7 +172,51 @@ func newZTAPIUserPasswordEngine() *gin.Engine {
 	engine.PUT("/user/self", middleware.UserAuth(), UpdateSelf)
 	engine.PUT("/user/", middleware.AdminAuth(), UpdateUser)
 	engine.POST("/user/", middleware.AdminAuth(), CreateUser)
+	engine.GET("/session-probe", middleware.UserAuth(), func(c *gin.Context) { c.Status(http.StatusNoContent) })
 	return engine
+}
+
+func seedUserManagementCredential(t *testing.T, db *gorm.DB, userID int) string {
+	t.Helper()
+	token := fmt.Sprintf("local-management-token-%d", userID)
+	if err := db.Model(&model.User{}).Where("id = ?", userID).
+		Update("access_token", token).Error; err != nil {
+		t.Fatal(err)
+	}
+	current, err := model.ValidateAccessToken("Bearer " + token)
+	if err != nil || current == nil || current.Id != userID {
+		t.Fatalf("management token did not authenticate before mutation: %v", err)
+	}
+	return token
+}
+
+func assertUserCredentialsRevoked(t *testing.T, db *gorm.DB, userID int, token string) {
+	t.Helper()
+	user, err := model.GetUserWithSessionVersion(userID, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if user.AccessToken != nil || user.SessionVersion != 1 {
+		t.Fatalf("management token cleared = %v, version = %d, want true and 1", user.AccessToken == nil, user.SessionVersion)
+	}
+	if authenticated, err := model.ValidateAccessToken("Bearer " + token); err != nil || authenticated != nil {
+		t.Fatalf("old management token accepted = %v, error = %v", authenticated != nil, err)
+	}
+	var active int64
+	if err := db.Model(&model.AuthSession{}).Where("user_id = ? AND revoked_at IS NULL", userID).Count(&active).Error; err != nil {
+		t.Fatal(err)
+	}
+	if active != 0 {
+		t.Fatalf("%d refresh sessions survived credential revocation", active)
+	}
+}
+
+func assertManagementCredentialStatus(t *testing.T, engine *gin.Engine, userID int, token string, wantStatus int) {
+	t.Helper()
+	response := performZTAPIUserPasswordRequest(engine, http.MethodGet, "/session-probe", token, userID, "")
+	if response.Code != wantStatus {
+		t.Fatalf("management credential probe status = %d, want %d", response.Code, wantStatus)
+	}
 }
 
 func createZTAPIPasswordUser(t *testing.T, db *gorm.DB, username, password string, role int) model.User {

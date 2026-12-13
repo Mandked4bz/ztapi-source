@@ -1,7 +1,10 @@
 package dto
 
 import (
+	"bytes"
 	"encoding/json"
+	"fmt"
+	"math"
 	"strings"
 
 	"github.com/QuantumNous/new-api/common"
@@ -71,7 +74,7 @@ func (r *GeminiChatRequest) GetTokenCountMeta() *types.TokenCountMeta {
 	var maxTokens int
 
 	if r.GenerationConfig.MaxOutputTokens != nil && *r.GenerationConfig.MaxOutputTokens > 0 {
-		maxTokens = int(*r.GenerationConfig.MaxOutputTokens)
+		maxTokens = int(min(*r.GenerationConfig.MaxOutputTokens, uint(math.MaxInt)))
 	}
 
 	var inputTexts []string
@@ -106,6 +109,64 @@ func (r *GeminiChatRequest) GetTokenCountMeta() *types.TokenCountMeta {
 		Files:       files,
 		MaxTokens:   maxTokens,
 	}
+}
+
+// EstimatePreConsumeTokens counts only input omitted by GetTokenCountMeta.
+func (r *GeminiChatRequest) EstimatePreConsumeTokens(defaultOutput int) (extraInput, output int, err error) {
+	config := r.GenerationConfig
+	if thinking := config.ThinkingConfig; thinking != nil && thinking.ThinkingBudget != nil {
+		budget := *thinking.ThinkingBudget
+		if budget < -1 {
+			return 0, 0, fmt.Errorf("invalid Gemini thinking budget")
+		}
+		// -1 requests dynamic thinking. A positive budget raises the fallback
+		// only; an explicit maxOutputTokens already includes thinking.
+		defaultOutput = max(defaultOutput, budget)
+	}
+	var limit uint
+	if config.MaxOutputTokens != nil {
+		limit = *config.MaxOutputTokens
+	}
+	output, err = preConsumeOutputLimit(limit, defaultOutput)
+	if err != nil {
+		return 0, 0, err
+	}
+	if raw := bytes.TrimSpace(r.Tools); len(raw) > 0 && !bytes.Equal(raw, []byte("null")) {
+		extraInput = len(raw)
+	}
+	countParts := func(content GeminiChatContent, system bool) error {
+		for _, part := range content.Parts {
+			if system {
+				extraInput = addPreConsumeBytes(extraInput, len(part.Text))
+			}
+			if part.FunctionCall != nil {
+				data, err := common.Marshal(part.FunctionCall)
+				if err != nil {
+					return err
+				}
+				extraInput = addPreConsumeBytes(extraInput, len(data))
+			}
+			if part.FunctionResponse != nil {
+				data, err := common.Marshal(part.FunctionResponse)
+				if err != nil {
+					return err
+				}
+				extraInput = addPreConsumeBytes(extraInput, len(data))
+			}
+		}
+		return nil
+	}
+	if r.SystemInstructions != nil {
+		if err := countParts(*r.SystemInstructions, true); err != nil {
+			return 0, 0, err
+		}
+	}
+	for _, content := range r.Contents {
+		if err := countParts(content, false); err != nil {
+			return 0, 0, err
+		}
+	}
+	return extraInput, output, nil
 }
 
 func (r *GeminiChatRequest) IsStream(c *gin.Context) bool {

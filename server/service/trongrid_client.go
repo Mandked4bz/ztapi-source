@@ -2,7 +2,6 @@ package service
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -12,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/model"
 )
 
@@ -20,6 +20,7 @@ const (
 	tronGridMaxPages       = 10
 	tronGridMaxBodyBytes   = 4 << 20
 	tronGridDefaultTimeout = 15 * time.Second
+	usdtMinTransferMicros  = 100_000
 )
 
 var (
@@ -65,7 +66,7 @@ func (client *TronGridClient) ListConfirmedIncomingUSDT(ctx context.Context, add
 
 	fingerprint := ""
 	seenFingerprints := make(map[string]struct{})
-	seenTransactions := make(map[string]struct{})
+	seenTransfers := make(map[TRC20Transfer]struct{})
 	transfers := make([]TRC20Transfer, 0)
 	for page := 0; page < tronGridMaxPages; page++ {
 		response, requestErr := client.fetchTRC20Page(ctx, parsedBase, strings.TrimSpace(address), strings.TrimSpace(contract), minTimestampMS, fingerprint)
@@ -80,15 +81,20 @@ func (client *TronGridClient) ListConfirmedIncomingUSDT(ctx context.Context, add
 			if !include {
 				continue
 			}
-			if _, exists := seenTransactions[transfer.TxID]; exists {
+			// The account endpoint has no event index. Only collapse identical
+			// evidence, not other transfers emitted by the same transaction.
+			if _, exists := seenTransfers[transfer]; exists {
 				continue
 			}
-			seenTransactions[transfer.TxID] = struct{}{}
+			seenTransfers[transfer] = struct{}{}
 			transfers = append(transfers, transfer)
 		}
 
 		next := strings.TrimSpace(response.Meta.Fingerprint)
 		if next == "" {
+			if len(response.Data) == tronGridPageLimit || response.Meta.Links.Next != "" {
+				return nil, fmt.Errorf("%w: missing pagination fingerprint", ErrTronGridMalformed)
+			}
 			return transfers, nil
 		}
 		if _, repeated := seenFingerprints[next]; repeated {
@@ -132,7 +138,7 @@ func (client *TronGridClient) fetchTRC20Page(ctx context.Context, base *url.URL,
 	case http.StatusForbidden:
 		return nil, ErrTronGridForbidden
 	}
-	if response.StatusCode < http.StatusOK || response.StatusCode >= http.StatusMultipleChoices {
+	if response.StatusCode != http.StatusOK {
 		return nil, fmt.Errorf("%w: upstream status category %dxx", ErrTronGridUnavailable, response.StatusCode/100)
 	}
 
@@ -142,8 +148,11 @@ func (client *TronGridClient) fetchTRC20Page(ctx context.Context, base *url.URL,
 		return nil, fmt.Errorf("%w: unreadable response", ErrTronGridMalformed)
 	}
 	var payload tronGridTRC20Response
-	if err := json.Unmarshal(body, &payload); err != nil || !payload.Success {
+	if err := common.Unmarshal(body, &payload); err != nil || !payload.Success || payload.Data == nil || payload.Meta == nil {
 		return nil, fmt.Errorf("%w: invalid response envelope", ErrTronGridMalformed)
+	}
+	if len(payload.Data) > tronGridPageLimit || (payload.Meta.PageSize != nil && *payload.Meta.PageSize != len(payload.Data)) {
+		return nil, fmt.Errorf("%w: inconsistent page size", ErrTronGridMalformed)
 	}
 	return &payload, nil
 }
@@ -151,8 +160,12 @@ func (client *TronGridClient) fetchTRC20Page(ctx context.Context, base *url.URL,
 type tronGridTRC20Response struct {
 	Success bool                  `json:"success"`
 	Data    []tronGridTRC20Record `json:"data"`
-	Meta    struct {
+	Meta    *struct {
 		Fingerprint string `json:"fingerprint"`
+		PageSize    *int   `json:"page_size"`
+		Links       struct {
+			Next string `json:"next"`
+		} `json:"links"`
 	} `json:"meta"`
 }
 
@@ -180,12 +193,19 @@ func normalizeTronGridTransfer(row tronGridTRC20Record, address string, contract
 	if !strings.EqualFold(strings.TrimSpace(row.Type), "transfer") || row.To != address || row.TokenInfo.Address != contract || row.TokenInfo.Decimals != 6 || row.BlockTimeMS < minTimestampMS {
 		return TRC20Transfer{}, false, nil
 	}
+	txID, valid := model.CanonicalTRONTransactionID(row.TransactionID)
+	if !valid {
+		return TRC20Transfer{}, false, fmt.Errorf("%w: invalid transaction hash", ErrTronGridMalformed)
+	}
 	amount, err := strconv.ParseInt(row.Value, 10, 64)
-	if err != nil || amount <= 0 {
+	if err != nil || amount < 0 {
 		return TRC20Transfer{}, false, fmt.Errorf("%w: invalid token value", ErrTronGridMalformed)
 	}
+	if amount < usdtMinTransferMicros {
+		return TRC20Transfer{}, false, nil
+	}
 	return TRC20Transfer{
-		TxID:             row.TransactionID,
+		TxID:             txID,
 		From:             row.From,
 		To:               row.To,
 		ContractAddress:  row.TokenInfo.Address,

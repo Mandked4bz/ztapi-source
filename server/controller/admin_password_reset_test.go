@@ -47,8 +47,12 @@ func seedPasswordResetTarget(t *testing.T, db *gorm.DB, username string, role in
 		Username: username, Password: encoded, Role: role,
 		Status: common.UserStatusEnabled, AffCode: username + "-aff",
 	}
+	user.SetAccessToken(username + "-mgmt")
 	if err := db.Create(&user).Error; err != nil {
 		t.Fatalf("create target: %v", err)
+	}
+	if current, err := model.ValidateAccessToken(user.GetAccessToken()); err != nil || current == nil || current.Id != user.Id {
+		t.Fatalf("management credential did not authenticate before mutation: %v", err)
 	}
 	session := model.AuthSession{
 		UserID: user.Id, FamilyID: username + "-family", TokenHash: username + "-token-hash",
@@ -59,6 +63,24 @@ func seedPasswordResetTarget(t *testing.T, db *gorm.DB, username string, role in
 		t.Fatalf("create session: %v", err)
 	}
 	return user
+}
+
+func assertAdminTargetCredentialsRevoked(t *testing.T, db *gorm.DB, previous model.User) {
+	t.Helper()
+	current, err := model.GetUserWithSessionVersion(previous.Id, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if current.AccessToken != nil || current.SessionVersion != previous.SessionVersion+1 {
+		t.Fatalf("management token cleared = %v, session version = %d", current.AccessToken == nil, current.SessionVersion)
+	}
+	if authenticated, err := model.ValidateAccessToken(previous.GetAccessToken()); err != nil || authenticated != nil {
+		t.Fatalf("old management token accepted = %v, error = %v", authenticated != nil, err)
+	}
+	var active int64
+	if err := db.Model(&model.AuthSession{}).Where("user_id = ? AND revoked_at IS NULL", previous.Id).Count(&active).Error; err != nil || active != 0 {
+		t.Fatalf("active refresh sessions = %d, err = %v", active, err)
+	}
 }
 
 func TestAdminPasswordResetStoresAnArgon2PasswordAndRevokesSessions(t *testing.T) {
@@ -83,13 +105,7 @@ func TestAdminPasswordResetStoresAnArgon2PasswordAndRevokesSessions(t *testing.T
 	if !service.VerifyZTAPIPassword(adminPasswordResetNewPassword, stored.Password) {
 		t.Fatal("the stored password does not verify against the new password")
 	}
-	var live int64
-	if err := db.Model(&model.AuthSession{}).Where("user_id = ? AND revoked_at IS NULL", target.Id).Count(&live).Error; err != nil {
-		t.Fatalf("count sessions: %v", err)
-	}
-	if live != 0 {
-		t.Fatalf("%d sessions survived the reset", live)
-	}
+	assertAdminTargetCredentialsRevoked(t, db, target)
 
 	var logs []model.Log
 	if err := db.Where("user_id = ?", target.Id).Find(&logs).Error; err != nil {

@@ -2,12 +2,14 @@ package helper
 
 import (
 	"encoding/json"
+	"math"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
 	"testing"
 
 	"github.com/QuantumNous/new-api/common"
+	"github.com/QuantumNous/new-api/dto"
 	"github.com/QuantumNous/new-api/model"
 	"github.com/QuantumNous/new-api/pkg/billingexpr"
 	relaycommon "github.com/QuantumNous/new-api/relay/common"
@@ -35,7 +37,7 @@ func TestModelPriceHelperTieredUsesPreloadedRequestInput(t *testing.T) {
 
 	require.NoError(t, config.GlobalConfig.LoadFromDB(map[string]string{
 		"billing_setting.billing_mode": `{"tiered-test-model":"tiered_expr"}`,
-		"billing_setting.billing_expr": `{"tiered-test-model":"param(\"stream\") == true ? tier(\"stream\", p * 3) : tier(\"base\", p * 2)"}`,
+		"billing_setting.billing_expr": `{"tiered-test-model":"param(\"stream\") == true ? tier(\"stream\", p * 3 + c * 8) : tier(\"base\", p * 2 + c * 8)"}`,
 	}))
 
 	recorder := httptest.NewRecorder()
@@ -60,11 +62,103 @@ func TestModelPriceHelperTieredUsesPreloadedRequestInput(t *testing.T) {
 
 	priceData, err := ModelPriceHelper(ctx, info, 1000, &types.TokenCountMeta{})
 	require.NoError(t, err)
-	require.Equal(t, 1500, priceData.QuotaToPreConsume)
+	require.Equal(t, 17884, priceData.QuotaToPreConsume)
 	require.NotNil(t, info.TieredBillingSnapshot)
+	require.Equal(t, 4096, info.TieredBillingSnapshot.EstimatedCompletionTokens)
 	require.Equal(t, "stream", info.TieredBillingSnapshot.EstimatedTier)
 	require.Equal(t, billing_setting.BillingModeTieredExpr, info.TieredBillingSnapshot.BillingMode)
 	require.Equal(t, common.QuotaPerUnit, info.TieredBillingSnapshot.QuotaPerUnit)
+	actual, err := billingexpr.ComputeTieredQuotaWithRequest(info.TieredBillingSnapshot,
+		billingexpr.TokenParams{P: 1000, Len: 1000, C: 20}, *info.BillingRequestInput)
+	require.NoError(t, err)
+	require.Equal(t, 1580, actual.ActualQuotaAfterGroup)
+}
+
+func TestModelPriceHelperReservesLegacyOutputAtCompletionRatio(t *testing.T) {
+	modelRatios, _ := common.Marshal(ratio_setting.GetModelRatioCopy())
+	completionRatios, _ := common.Marshal(ratio_setting.GetCompletionRatioCopy())
+	groupRatios, _ := common.Marshal(ratio_setting.GetGroupRatioCopy())
+	t.Cleanup(func() {
+		require.NoError(t, ratio_setting.UpdateModelRatioByJSONString(string(modelRatios)))
+		require.NoError(t, ratio_setting.UpdateCompletionRatioByJSONString(string(completionRatios)))
+		require.NoError(t, ratio_setting.UpdateGroupRatioByJSONString(string(groupRatios)))
+	})
+	require.NoError(t, ratio_setting.UpdateModelRatioByJSONString(`{"fixture/reservation":2}`))
+	require.NoError(t, ratio_setting.UpdateCompletionRatioByJSONString(`{"fixture/reservation":5}`))
+	require.NoError(t, ratio_setting.UpdateGroupRatioByJSONString(`{"reservation":0.5}`))
+
+	ctx, _ := gin.CreateTestContext(httptest.NewRecorder())
+	info := &relaycommon.RelayInfo{OriginModelName: "fixture/reservation", UsingGroup: "reservation"}
+	for _, tc := range []struct{ limit, quota int }{{64000, 321000}, {0, 21480}} {
+		req := &dto.GeneralOpenAIRequest{}
+		if tc.limit != 0 {
+			req.MaxTokens = common.GetPointer(uint(tc.limit))
+		}
+		info.Request = req
+		meta := req.GetTokenCountMeta()
+		price, err := ModelPriceHelper(ctx, info, 1000, meta)
+		require.NoError(t, err)
+		require.Equal(t, tc.quota, price.QuotaToPreConsume)
+		require.Equal(t, float64(5), price.CompletionRatio)
+		require.Equal(t, tc.limit, meta.MaxTokens)
+	}
+}
+
+func TestModelPriceHelperPreservesPerCallAndImageReservation(t *testing.T) {
+	modelPrices, _ := common.Marshal(ratio_setting.GetModelPriceCopy())
+	t.Cleanup(func() {
+		require.NoError(t, ratio_setting.UpdateModelPriceByJSONString(string(modelPrices)))
+	})
+	require.NoError(t, ratio_setting.UpdateModelPriceByJSONString(`{"fixture-per-call":0.02,"dall-e-3":0.04}`))
+	ctx, _ := gin.CreateTestContext(httptest.NewRecorder())
+	info := &relaycommon.RelayInfo{OriginModelName: "fixture-per-call", UsingGroup: "default"}
+	price, err := ModelPriceHelper(ctx, info, 1000, &types.TokenCountMeta{MaxTokens: 64000})
+	require.NoError(t, err)
+	require.True(t, price.UsePrice)
+	require.Equal(t, int(0.02*common.QuotaPerUnit), price.QuotaToPreConsume)
+
+	req := &dto.ImageRequest{Model: "dall-e-3", Size: "1024x1024", Quality: "hd"}
+	price, err = ModelPriceHelper(ctx, &relaycommon.RelayInfo{
+		OriginModelName: req.Model, UsingGroup: "default", Request: req,
+	}, 1000, req.GetTokenCountMeta())
+	require.NoError(t, err)
+	require.True(t, price.UsePrice)
+	require.Equal(t, int(0.08*common.QuotaPerUnit), price.QuotaToPreConsume)
+}
+
+func TestModelPriceHelperUsesFrozenTierAndProtocolReservationEstimate(t *testing.T) {
+	ctx, _ := gin.CreateTestContext(httptest.NewRecorder())
+	var request dto.GeminiChatRequest
+	require.NoError(t, common.UnmarshalJsonStr(`{
+		"systemInstruction":{"parts":[{"text":"rules"}]},
+		"generationConfig":{"maxOutputTokens":64000,"thinkingConfig":{"thinkingBudget":512}}
+	}`, &request))
+	snapshot := &relaycommon.ZTAPIPublicationSnapshot{
+		PublicName: "zt-frozen-fixture", Modality: model.ZTAPIModalityText,
+		InputPricePerMillion: 6, OutputPricePerMillion: 30,
+		CacheReadRatio: 1, CacheCreationRatio: 1, CacheCreation5mRatio: 1, CacheCreation1hRatio: 1,
+		ImageRatio: 1, AudioRatio: 1, AudioCompletionRatio: 1,
+		BillingDimensions:   []string{"input_tokens", "output_tokens"},
+		TokenPriceRulesJSON: `[{"conditions":["输出长度≤1K"],"sale":{"input_tokens":"1","output_tokens":"4"}},{"conditions":["输出长度>1K"],"sale":{"input_tokens":"2","output_tokens":"10"}}]`,
+	}
+	before := snapshot.Clone()
+	info := &relaycommon.RelayInfo{OriginModelName: snapshot.PublicName, Request: &request, ZTAPIPublicationSnapshot: snapshot}
+	info.SetEstimatePromptTokens(1000)
+	price, err := ModelPriceHelper(ctx, info, 1000, &types.TokenCountMeta{}) // Controller fast path.
+	require.NoError(t, err)
+	require.Equal(t, int(math.Ceil((1005*2+64000*10)*common.QuotaPerUnit/1_000_000)), price.QuotaToPreConsume)
+	require.Equal(t, snapshot.OutputPricePerMillion/snapshot.InputPricePerMillion, price.CompletionRatio)
+	require.Equal(t, before, snapshot)
+	require.Equal(t, 1000, info.GetEstimatePromptTokens())
+	require.Equal(t, uint(64000), *request.GenerationConfig.MaxOutputTokens)
+}
+
+func TestPreConsumeQuotaRejectsUnrepresentableAmounts(t *testing.T) {
+	require.NoError(t, checkReservationQuota(0))
+	require.NoError(t, checkReservationQuota(64000))
+	for _, amount := range []float64{-1, math.Inf(1), math.NaN(), float64(uint(math.MaxInt) + 1)} {
+		require.Error(t, checkReservationQuota(amount))
+	}
 }
 
 func TestModelPriceHelperUsesZTAPIPublicationBeforeLegacyBillingSettings(t *testing.T) {

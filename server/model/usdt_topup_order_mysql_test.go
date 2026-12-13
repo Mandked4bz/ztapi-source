@@ -111,6 +111,8 @@ func TestUSDTConcurrentSettlementMySQL(t *testing.T) {
 	require.NoError(t, err)
 	unique := time.Now().UnixNano()
 	username := fmt.Sprintf("usdtmysql%d", unique%1_000_000_000)
+	legacyReference := fmt.Sprintf("mysql-settlement-%d", unique)
+	batchHash := fmt.Sprintf("%064x", unique)
 	user := User{Username: username, Password: "not-used", Status: common.UserStatusEnabled, Role: common.RoleCommonUser, AffCode: username + "-aff"}
 	require.NoError(t, db.Create(&user).Error)
 	t.Cleanup(func() {
@@ -118,7 +120,9 @@ func TestUSDTConcurrentSettlementMySQL(t *testing.T) {
 		_ = db.Exec("DELETE FROM usdt_top_up_orders WHERE user_id = ?", user.Id).Error
 		_ = db.Exec("DELETE FROM top_ups WHERE user_id = ?", user.Id).Error
 		_ = db.Exec("DELETE FROM users WHERE id = ?", user.Id).Error
-		_ = db.Exec("DELETE FROM usdt_top_up_amount_locks WHERE credit_units = ?", 10).Error
+		_ = db.Exec("DELETE FROM usdt_top_up_amount_locks WHERE credit_units IN ?", []int64{
+			10, 11, 12, usdtRawHashLockKey(legacyReference), usdtRawHashLockKey(batchHash),
+		}).Error
 		DB = previousDB
 		common.UsingSQLite = previousSQLite
 		common.UsingMySQL = previousMySQL
@@ -130,7 +134,7 @@ func TestUSDTConcurrentSettlementMySQL(t *testing.T) {
 	order, err := CreateUSDTTopUpOrder(user.Id, 10, createdAt, testUSDTTopUpConfig())
 	require.NoError(t, err)
 	transfer := TRC20Transfer{
-		TxID: fmt.Sprintf("mysql-settlement-%d", unique), From: "TSender1111111111111111111111111111",
+		TxID: legacyReference, From: "TSender1111111111111111111111111111",
 		To: order.ReceivingAddress, ContractAddress: order.ContractAddress,
 		AmountMicros: order.PayAmountMicros, BlockTimestampMS: createdAt.Add(time.Second).UnixMilli(),
 	}
@@ -175,6 +179,52 @@ func TestUSDTConcurrentSettlementMySQL(t *testing.T) {
 	var ledgerCount int64
 	require.NoError(t, db.Model(&BalanceLedger{}).Where("user_id = ?", user.Id).Count(&ledgerCount).Error)
 	require.Equal(t, int64(2), ledgerCount)
+
+	t.Run("same hash distinct amounts credit both orders exactly once", func(t *testing.T) {
+		var batch []TRC20Transfer
+		for _, units := range []int64{11, 12} {
+			order, err := CreateUSDTTopUpOrder(user.Id, units, createdAt, testUSDTTopUpConfig())
+			require.NoError(t, err)
+			event := transfer
+			event.TxID = batchHash
+			event.AmountMicros = order.PayAmountMicros
+			batch = append(batch, event)
+		}
+		type outcome struct {
+			result *USDTSettlementResult
+			err    error
+		}
+		outcomes := make(chan outcome, callers)
+		start := make(chan struct{})
+		for i := 0; i < callers; i++ {
+			go func(event TRC20Transfer) {
+				<-start
+				result, err := SettleUSDTTopUp(event, createdAt.Add(2*time.Second))
+				outcomes <- outcome{result, err}
+			}(batch[i%len(batch)])
+		}
+		close(start)
+		applied := 0
+		references := map[string]bool{}
+		for i := 0; i < callers; i++ {
+			out := <-outcomes
+			require.NoError(t, out.err)
+			require.NotNil(t, out.result.Order.TxID)
+			if out.result.Applied {
+				applied++
+				references[*out.result.Order.TxID] = true
+			}
+		}
+		require.Equal(t, 2, applied)
+		require.Len(t, references, 2)
+		require.True(t, references[batchHash])
+		require.NoError(t, db.Model(&BalanceLedger{}).Where("user_id = ?", user.Id).Count(&ledgerCount).Error)
+		require.Equal(t, int64(6), ledgerCount)
+		require.NoError(t, db.First(&reloaded, user.Id).Error)
+		var last BalanceLedger
+		require.NoError(t, db.Where("user_id = ?", user.Id).Last(&last).Error)
+		require.Equal(t, last.BalanceAfter, int64(reloaded.Quota))
+	})
 }
 
 func TestUSDTConfirmationGraceSettlementRaceMySQL(t *testing.T) {

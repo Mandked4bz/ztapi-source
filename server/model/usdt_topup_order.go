@@ -2,10 +2,12 @@ package model
 
 import (
 	"crypto/rand"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"math"
 	"math/big"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -20,6 +22,7 @@ const (
 	USDTTopUpNetworkTronMainnet = "tron-mainnet"
 	USDTTopUpAssetUSDT          = "USDT"
 	USDTTopUpContractAddress    = "TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t"
+	USDTTopUpClockDrift         = 30 * time.Second
 
 	USDTTopUpStatusPending      = "pending"
 	USDTTopUpStatusConfirming   = "confirming"
@@ -60,6 +63,40 @@ type USDTTopUpOrder struct {
 	ReviewReason     string  `json:"review_reason,omitempty" gorm:"size:500"`
 	CreatedAt        int64   `json:"created_at" gorm:"not null"`
 	UpdatedAt        int64   `json:"updated_at" gorm:"not null"`
+}
+
+func CanonicalTRONTransactionID(value string) (string, bool) {
+	if len(value) != 64 {
+		return "", false
+	}
+	if _, err := hex.DecodeString(value); err != nil {
+		return "", false
+	}
+	return strings.ToLower(value), true
+}
+
+func usdtSettlementReference(raw string, micros int64) string {
+	return raw + ":" + strconv.FormatInt(micros, 10)
+}
+
+func (order USDTTopUpOrder) publicTxID() *string {
+	if order.TxID == nil {
+		return nil
+	}
+	if raw, _, scoped := strings.Cut(*order.TxID, ":"); scoped {
+		if canonical, ok := CanonicalTRONTransactionID(raw); ok &&
+			*order.TxID == usdtSettlementReference(canonical, order.PayAmountMicros) {
+			return &canonical
+		}
+		return nil
+	}
+	return order.TxID
+}
+
+func (order USDTTopUpOrder) MarshalJSON() ([]byte, error) {
+	type publicOrder USDTTopUpOrder
+	order.TxID = order.publicTxID()
+	return common.Marshal(publicOrder(order))
 }
 
 type USDTWatcherLease struct {
@@ -120,7 +157,8 @@ func CreateUSDTTopUpOrder(userID int, creditUnits int64, now time.Time, config s
 		}
 
 		var reserved []USDTTopUpOrder
-		query := tx.Where("credit_units = ? AND cooldown_until > ?", creditUnits, now.Unix())
+		query := tx.Where("credit_units = ? AND (cooldown_until > ? OR status IN ?)", creditUnits, now.Unix(),
+			[]string{USDTTopUpStatusPending, USDTTopUpStatusConfirming, USDTTopUpStatusManualReview})
 		if tx.Dialector.Name() != "sqlite" {
 			query = query.Clauses(clause.Locking{Strength: "UPDATE"})
 		}
@@ -203,6 +241,8 @@ func GetUserUSDTTopUpOrder(userID int, tradeNo string) (*USDTTopUpOrder, error) 
 		}
 		return nil, err
 	}
+	// The controller's DTO also consumes the field directly.
+	order.TxID = order.publicTxID()
 	return &order, nil
 }
 

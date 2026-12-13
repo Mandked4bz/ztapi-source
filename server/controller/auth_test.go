@@ -836,6 +836,7 @@ func TestAuthRefreshRejectsMissingExpiredRevokedAndReplayedCookies(t *testing.T)
 
 	expiredTokens, err := service.CreateZTAPISession(
 		1,
+		0,
 		"192.0.2.50",
 		"expired-controller-test",
 		time.Now().UTC().Add(-31*24*time.Hour),

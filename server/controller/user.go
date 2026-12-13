@@ -69,6 +69,7 @@ func Login(c *gin.Context) {
 		session := sessions.Default(c)
 		session.Set("pending_username", user.Username)
 		session.Set("pending_user_id", user.Id)
+		session.Set("pending_session_version", user.SessionVersion)
 		err := session.Save()
 		if err != nil {
 			common.ApiErrorI18n(c, i18n.MsgUserSessionSaveFailed)
@@ -85,7 +86,7 @@ func Login(c *gin.Context) {
 		return
 	}
 
-	setupLogin(&user, c)
+	setupLoginFromSnapshot(&user, c)
 }
 
 // loginMethodFromContext 根据请求路径推导登录方式，用于登录审计日志。
@@ -127,6 +128,16 @@ func recordLoginAudit(user *model.User, c *gin.Context) {
 
 // setup session & cookies and then return user info
 func setupLogin(user *model.User, c *gin.Context) {
+	// OAuth and passkeys represent fresh, independently verified credentials.
+	current, err := model.GetUserWithSessionVersion(user.Id, false)
+	if err != nil || !current.CanAccessConsoleSelfService() {
+		c.JSON(http.StatusUnauthorized, gin.H{"success": false, "code": "AUTH_REAUTH_REQUIRED"})
+		return
+	}
+	setupLoginFromSnapshot(current, c)
+}
+
+func setupLoginFromSnapshot(user *model.User, c *gin.Context) {
 	model.UpdateUserLastLoginAt(user.Id)
 	session := sessions.Default(c)
 	session.Set("id", user.Id)
@@ -134,6 +145,7 @@ func setupLogin(user *model.User, c *gin.Context) {
 	session.Set("role", user.Role)
 	session.Set("status", user.Status)
 	session.Set("group", user.Group)
+	session.Set(model.SessionVersionKey, user.SessionVersion)
 	err := session.Save()
 	if err != nil {
 		common.ApiErrorI18n(c, i18n.MsgUserSessionSaveFailed)
@@ -313,9 +325,10 @@ func GetUser(c *gin.Context) {
 
 func GenerateAccessToken(c *gin.Context) {
 	id := c.GetInt("id")
-	user, err := model.GetUserById(id, true)
-	if err != nil {
-		common.ApiError(c, err)
+	versionValue, _ := c.Get(model.SessionVersionKey)
+	version, ok := versionValue.(int64)
+	if !ok {
+		c.JSON(http.StatusUnauthorized, gin.H{"success": false, "code": "AUTH_REAUTH_REQUIRED"})
 		return
 	}
 	// get rand int 28-32
@@ -326,14 +339,10 @@ func GenerateAccessToken(c *gin.Context) {
 		common.SysLog("failed to generate key: " + err.Error())
 		return
 	}
-	user.SetAccessToken(key)
-
-	if model.DB.Where("access_token = ?", user.AccessToken).First(user).RowsAffected != 0 {
-		common.ApiErrorI18n(c, i18n.MsgUuidDuplicate)
+	if err := model.SetManagementAccessToken(id, version, key); errors.Is(err, model.ErrUserCredentialsChanged) {
+		c.JSON(http.StatusUnauthorized, gin.H{"success": false, "code": "AUTH_REAUTH_REQUIRED"})
 		return
-	}
-
-	if err := user.Update(false); err != nil {
+	} else if err != nil {
 		common.ApiError(c, err)
 		return
 	}
@@ -341,7 +350,7 @@ func GenerateAccessToken(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{
 		"success": true,
 		"message": "",
-		"data":    user.AccessToken,
+		"data":    key,
 	})
 	return
 }
@@ -593,7 +602,12 @@ func UpdateUser(c *gin.Context) {
 		common.ApiErrorI18n(c, i18n.MsgUserInputInvalid, map[string]any{"Error": err.Error()})
 		return
 	}
-	originUser, err := model.GetUserById(updatedUser.Id, plainPassword != "")
+	var originUser *model.User
+	if plainPassword != "" {
+		originUser, err = model.GetUserWithSessionVersion(updatedUser.Id, true)
+	} else {
+		originUser, err = model.GetUserById(updatedUser.Id, false)
+	}
 	if err != nil {
 		common.ApiError(c, err)
 		return
@@ -620,7 +634,7 @@ func UpdateUser(c *gin.Context) {
 			common.ApiErrorI18n(c, i18n.MsgUserInputInvalid, map[string]any{"Error": err.Error()})
 			return
 		}
-		updateErr = updatedUser.EditWithEncodedPassword(encodedPassword)
+		updateErr = updatedUser.EditWithEncodedPassword(encodedPassword, originUser)
 	}
 	if updateErr != nil {
 		common.ApiError(c, updateErr)
@@ -768,7 +782,7 @@ func UpdateSelf(c *gin.Context) {
 		Password:    plainPassword,
 		DisplayName: user.DisplayName,
 	}
-	encodedPassword, err := prepareUpdatedPassword(user.OriginalPassword, plainPassword, cleanUser.Id)
+	encodedPassword, previous, err := prepareUpdatedPassword(user.OriginalPassword, plainPassword, cleanUser.Id)
 	if err != nil {
 		common.ApiError(c, err)
 		return
@@ -778,7 +792,7 @@ func UpdateSelf(c *gin.Context) {
 		cleanUser.Password = ""
 		updateErr = cleanUser.Update(false)
 	} else {
-		updateErr = cleanUser.UpdateWithEncodedPassword(encodedPassword)
+		updateErr = cleanUser.UpdateWithEncodedPassword(encodedPassword, previous)
 	}
 	if updateErr != nil {
 		common.ApiError(c, updateErr)
@@ -792,20 +806,20 @@ func UpdateSelf(c *gin.Context) {
 	return
 }
 
-func prepareUpdatedPassword(originalPassword string, newPassword string, userId int) (encodedPassword string, err error) {
-	currentUser, err := model.GetUserById(userId, true)
+func prepareUpdatedPassword(originalPassword string, newPassword string, userId int) (string, *model.User, error) {
+	currentUser, err := model.GetUserWithSessionVersion(userId, true)
 	if err != nil {
-		return
+		return "", nil, err
 	}
 
 	if currentUser.Password != "" && !verifyStoredPassword(originalPassword, currentUser.Password) {
-		err = fmt.Errorf("原密码错误")
-		return
+		return "", nil, fmt.Errorf("原密码错误")
 	}
 	if newPassword == "" {
-		return
+		return "", currentUser, nil
 	}
-	return encodeUpdatedPassword(currentUser.Password, newPassword)
+	encodedPassword, err := encodeUpdatedPassword(currentUser.Password, newPassword)
+	return encodedPassword, currentUser, err
 }
 
 func verifyStoredPassword(password string, encodedHash string) bool {
@@ -816,7 +830,7 @@ func verifyStoredPassword(password string, encodedHash string) bool {
 }
 
 func encodeUpdatedPassword(currentHash string, password string) (string, error) {
-	if _, isZTAPI := service.ZTAPIPasswordHashOrDummy(currentHash); isZTAPI {
+	if strings.HasPrefix(currentHash, "$argon2id$") {
 		return service.HashZTAPIPassword(password)
 	}
 	if err := common.Validate.Var(password, "min=8,max=20"); err != nil {

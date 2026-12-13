@@ -88,13 +88,35 @@ func referralRecordSettlement(tx *gorm.DB, order USDTTopUpOrder) (bool, error) {
 		return false, nil
 	}
 	block := *order.BlockTimestampMS
-	if block/1000 < b.BoundAt || block/1000 < b.CampaignStartedAt || block/1000 >= b.ExpiresAt || block/1000 > *order.SettledAt {
+	if block/1000 < b.BoundAt || block/1000 < b.CampaignStartedAt || block/1000 >= b.ExpiresAt {
 		return false, nil
 	}
 	if order.Network != USDTTopUpNetworkTronMainnet || order.Asset != USDTTopUpAssetUSDT || order.ContractAddress != USDTTopUpContractAddress || order.PayAmountMicros != order.ExactPayAmountMicros() || order.ExactPayAmountMicros() == 0 {
 		return false, nil
 	}
-	if block/1000 < order.CreatedAt || block/1000 > order.ExpiresAt || order.TxFrom == nil || *order.TxFrom == "" {
+	if order.TxFrom == nil || *order.TxFrom == "" {
+		return false, nil
+	}
+	rawTxID := order.publicTxID()
+	if rawTxID == nil {
+		return false, nil
+	}
+	_, realHash := CanonicalTRONTransactionID(*rawTxID)
+	if block/1000 > order.ExpiresAt {
+		return false, nil
+	}
+	if block/1000 < order.CreatedAt {
+		if !realHash {
+			return false, nil
+		}
+		// Only early payments rely on drift tolerance. Do not reassign an
+		// already-settled, in-window order by reevaluating amount history.
+		valid, err := usdtTopUpPaymentWindowMatches(tx, order, block, USDTTopUpClockDrift.Milliseconds())
+		if err != nil || !valid {
+			return false, err
+		}
+	}
+	if !realHash && block/1000 > *order.SettledAt {
 		return false, nil
 	}
 	var topUp TopUp
@@ -120,6 +142,10 @@ func referralRecordSettlement(tx *gorm.DB, order USDTTopUpOrder) (bool, error) {
 	// The order's integer base units, linked success and paid-only immutable ledger
 	// establish principal; the bonus ledger and transfer suffix are never counted.
 	if ledger.UserID != order.UserID || ledger.SourceType != BalanceLedgerSourceUSDTTopUp || ledger.RequestID != order.TradeNo || ledger.Delta <= 0 || ledger.CreatedAt.IsZero() || ledger.CreatedAt.Unix() != *order.SettledAt {
+		return false, nil
+	}
+	// The immutable ledger retains the precision omitted by order.SettledAt.
+	if realHash && !USDTTopUpBlockFitsSettlementClock(*rawTxID, block, ledger.CreatedAt) {
 		return false, nil
 	}
 	end, err := referralAdd(ledger.BalanceBefore, ledger.Delta)

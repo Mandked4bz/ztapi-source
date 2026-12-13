@@ -41,6 +41,8 @@ type ZTAPIMeteringEvidence struct {
 	UpstreamTerminal       string                           `json:"upstream_terminal,omitempty"`
 	DownstreamWriteState   string                           `json:"downstream_write_state,omitempty"`
 	DownstreamBytesWritten *int64                           `json:"downstream_bytes_written,omitempty"`
+	UpstreamAttemptMS      *int64                           `json:"upstream_attempt_ms,omitempty"`
+	NeedsSupplierStatement *bool                            `json:"needs_supplier_statement,omitempty"`
 	UpstreamFailure        string                           `json:"upstream_failure,omitempty"`
 	UnverifiedUsage        *ZTAPIUnverifiedUsageObservation `json:"unverified_usage_observation,omitempty"`
 	KimiCacheWriteHeaders  *ZTAPIKimiCacheWriteHeaders      `json:"kimi_cache_write_headers,omitempty"`
@@ -70,6 +72,7 @@ func (e ZTAPIMeteringEvidence) Sanitized() *ZTAPIMeteringEvidence {
 		e.UsageObservations < 0 || len(e.RawUsage) > 65536 ||
 		(e.EntryBodyBytes != nil && *e.EntryBodyBytes < 0) ||
 		(e.DownstreamBytesWritten != nil && *e.DownstreamBytesWritten < 0) ||
+		(e.UpstreamAttemptMS != nil && *e.UpstreamAttemptMS < 0) ||
 		(e.OutboundBodyBytes != nil && *e.OutboundBodyBytes < 0) {
 		return nil
 	}
