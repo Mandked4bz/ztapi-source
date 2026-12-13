@@ -86,6 +86,87 @@ func TestZTAPIReferralReconcileRealSettlementFromNegativeBalance(t *testing.T) {
 	require.Equal(t, order.CreditUnits*1_000_000/20, cs[0].CommissionMicros)
 }
 
+func TestZTAPIReferralReconcileScopedPaymentsPreservesEvidenceAndPrincipal(t *testing.T) {
+	for _, name := range []string{"creation-drift", "settlement-clock-limit", "past-clock-limit", "before-campaign", "before-binding", "at-binding-expiry"} {
+		t.Run(name, func(t *testing.T) {
+			testReferralScopedPaymentClock(t, name)
+		})
+	}
+}
+
+func testReferralScopedPaymentClock(t *testing.T, scenario string) {
+	t.Helper()
+	db, user, first, transfer, at := setupUSDTSettlementTest(t, "referral-scoped")
+	at = at.Add(123 * time.Millisecond)
+	require.NoError(t, MigrateZTAPIReferral(db))
+	inviter := User{Username: "scoped-local-inviter", AffCode: "scoped-local-invite", Status: common.UserStatusEnabled}
+	require.NoError(t, db.Create(&inviter).Error)
+	oldGuard := ZTAPIReferralBindingAdmissionGuard
+	ZTAPIReferralBindingAdmissionGuard = func(*gorm.DB, time.Time) error { return nil }
+	t.Cleanup(func() { ZTAPIReferralBindingAdmissionGuard = oldGuard })
+	ctx := context.Background()
+	_, err := SetZTAPIReferralCampaign(ctx, ZTAPIReferralCampaignUpdate{OperatorID: 1, Enabled: true, Now: at.Add(-time.Minute), Readiness: referralReady()})
+	require.NoError(t, err)
+
+	createdAt := time.Unix(first.CreatedAt, 0)
+	second, err := CreateUSDTTopUpOrder(user.Id, 11, createdAt, testUSDTTopUpConfig())
+	require.NoError(t, err)
+	transfer.TxID = strings.Repeat("e", 64)
+	transfer.BlockTimestampMS = at.Add(30 * time.Second).UnixMilli()
+	if scenario == "creation-drift" {
+		transfer.BlockTimestampMS = createdAt.Add(-30 * time.Second).UnixMilli()
+	}
+	blockSec := transfer.BlockTimestampMS / 1000
+	binding := ZTAPIReferralBinding{UserID: user.Id, InviterID: inviter.Id, CampaignID: 1,
+		BoundAt: at.Add(-time.Minute).Unix(), CampaignStartedAt: at.Add(-time.Minute).Unix(),
+		ExpiresAt: at.Add(time.Hour).Unix(), RuleVersion: ZTAPIReferralRuleVersion}
+	switch scenario {
+	case "before-campaign":
+		binding.CampaignStartedAt = blockSec + 1
+	case "before-binding":
+		binding.BoundAt = blockSec + 1
+	case "at-binding-expiry":
+		binding.ExpiresAt = blockSec
+	}
+	require.NoError(t, db.Create(&binding).Error)
+	for _, order := range []*USDTTopUpOrder{first, second} {
+		transfer.AmountMicros = order.PayAmountMicros
+		result, err := SettleUSDTTopUp(transfer, at)
+		require.NoError(t, err)
+		require.True(t, result.Applied)
+		require.Equal(t, transfer.BlockTimestampMS, *result.Order.BlockTimestampMS)
+		body, err := common.Marshal(result.Order)
+		require.NoError(t, err)
+		require.Contains(t, string(body), `"tx_id":"`+transfer.TxID+`"`)
+		if *result.Order.TxID != transfer.TxID {
+			require.NotContains(t, string(body), *result.Order.TxID)
+		}
+	}
+	if scenario == "past-clock-limit" {
+		// Feed an otherwise linked local record just outside the clock bound.
+		require.NoError(t, db.Model(&USDTTopUpOrder{}).Where("id IN ?", []int64{first.ID, second.ID}).
+			Update("block_timestamp_ms", transfer.BlockTimestampMS+1).Error)
+	}
+	result, err := ReconcileZTAPIReferralSettlements(ctx, 100)
+	require.NoError(t, err)
+	if scenario != "creation-drift" && scenario != "settlement-clock-limit" {
+		require.Zero(t, result.Created)
+		require.Equal(t, 2, result.Skipped)
+		return
+	}
+	require.Equal(t, 2, result.Created)
+	commissions, _, err := ListZTAPIReferralCommissions(ctx, inviter.Id, 1, 10)
+	require.NoError(t, err)
+	require.Len(t, commissions, 2)
+	require.Equal(t, first.CreditUnits*1_000_000, commissions[1].PrincipalMicros)
+	require.Equal(t, second.CreditUnits*1_000_000, commissions[0].PrincipalMicros)
+	require.Equal(t, transfer.BlockTimestampMS, commissions[0].BlockTimestampMS)
+	require.NotEqual(t, commissions[0].BalanceLedgerID, commissions[1].BalanceLedgerID)
+	replayed, err := ReconcileZTAPIReferralSettlements(ctx, 100)
+	require.NoError(t, err)
+	require.Zero(t, replayed.Created)
+}
+
 func TestZTAPIReferralRefundAndPaymentConcurrentRemainAtomic(t *testing.T) {
 	db, order, now := referralFund(t, 400)
 	w := referralClaim(t, referralRequest(t, 20_000_000, now, "pay-refund-race"), now)

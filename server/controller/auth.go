@@ -171,9 +171,10 @@ func ZTAPIRefresh(c *gin.Context) {
 		writeZTAPIAuthError(c, http.StatusUnauthorized, "invalid session")
 		return
 	}
-	user, err := model.GetUserById(tokens.UserID, false)
-	if err != nil || !user.CanAccessConsoleSelfService() {
+	user, err := model.GetUserWithSessionVersion(tokens.UserID, false)
+	if err != nil || user.SessionVersion != tokens.SessionVersion || !user.CanAccessConsoleSelfService() {
 		_ = service.RevokeZTAPISessionFamily(tokens.RefreshToken, time.Now().UTC())
+		clearZTAPIRefreshCookie(c)
 		writeZTAPIAuthError(c, http.StatusUnauthorized, "invalid session")
 		return
 	}
@@ -211,7 +212,11 @@ func ZTAPIRequestPasswordReset(c *gin.Context) {
 		writeZTAPIAuthError(c, http.StatusBadRequest, "invalid password reset request")
 		return
 	}
-	email := strings.ToLower(strings.TrimSpace(request.Email))
+	sendZTAPIPasswordResetEmail(c, strings.ToLower(strings.TrimSpace(request.Email)))
+	c.JSON(http.StatusOK, gin.H{"success": true})
+}
+
+func sendZTAPIPasswordResetEmail(c *gin.Context, email string) {
 	if _, err := model.GetZTAPIUserByEmail(email); err == nil {
 		token := common.GenerateVerificationCode(0)
 		common.RegisterVerificationCodeWithKey(email, token, common.PasswordResetPurpose)
@@ -233,7 +238,6 @@ func ZTAPIRequestPasswordReset(c *gin.Context) {
 			logger.LogError(c.Request.Context(), fmt.Sprintf("failed to send ZTAPI password reset email to %s: %s", common.MaskEmail(email), err.Error()))
 		}
 	}
-	c.JSON(http.StatusOK, gin.H{"success": true})
 }
 
 // Registration no longer reads the email verification switch, so password
@@ -264,7 +268,6 @@ func ZTAPIConfirmPasswordReset(c *gin.Context) {
 		return
 	}
 	if err := model.ResetZTAPIUserPasswordByEmail(email, encodedPassword, time.Now().UTC()); err != nil {
-		common.RegisterVerificationCodeWithKey(email, token, common.PasswordResetPurpose)
 		writeZTAPIAuthError(c, http.StatusInternalServerError, "password reset failed")
 		return
 	}
@@ -408,10 +411,15 @@ func ZTAPIIssueCaptcha(c *gin.Context) {
 func issueZTAPIAuthSession(c *gin.Context, user *model.User) {
 	tokens, err := service.CreateZTAPISession(
 		user.Id,
+		user.SessionVersion,
 		c.ClientIP(),
 		c.Request.UserAgent(),
 		time.Now().UTC(),
 	)
+	if errors.Is(err, model.ErrUserCredentialsChanged) {
+		writeZTAPIAuthError(c, http.StatusUnauthorized, "invalid credentials")
+		return
+	}
 	if err != nil {
 		writeZTAPIAuthError(c, http.StatusInternalServerError, "internal server error")
 		return

@@ -52,6 +52,40 @@ func readXcloudNoChargeWatch(t *testing.T, db *gorm.DB, id uint) xcloudSampleReq
 	return sample
 }
 
+func TestXcloudSampleManualBoundZeroReleaseIsAtomic(t *testing.T) {
+	db, input, operator := setupXcloudNoCharge(t)
+	id := pendXcloudNoCharge(t, input)
+	require.NoError(t, RecordXcloudSampleWireID(db, id, noChargeSampleChannel, sampleTestCredential, noChargeSampleWire))
+	proof := xcloudNoChargeTestProof("reviewed-atomic-release", noChargeSampleWire, noChargeSampleSHA)
+	row, err := ResolveZTAPIPendingNoCharge(id, operator, proof)
+	require.NoError(t, err)
+	require.Equal(t, ZTAPISettlementReleased, row.Status)
+	assertZTAPISettlementBalances(t, db, *row, 1000, 1000)
+	require.Equal(t, "no_charge", readXcloudNoChargeWatch(t, db, id).Status)
+	require.NoError(t, db.Model(&xcloudSampleRequest{}).Where("settlement_id = ?", id).Update("created_at", time.Now().Add(-time.Hour)).Error)
+	require.NoError(t, XcloudSampleRouteReady(db, noChargeSampleSource, noChargeSampleChannel))
+	var audit xcloudSampleNoChargeReview
+	require.NoError(t, db.Take(&audit, id).Error)
+	require.NotZero(t, audit.ResolutionID)
+	require.Equal(t, noChargeSampleSHA, audit.EvidenceSHA256)
+}
+
+func TestXcloudSampleManualBoundRejectsDigestAlreadyUsedByBill(t *testing.T) {
+	db, input, operator := setupXcloudNoCharge(t)
+	id := pendXcloudNoCharge(t, input)
+	require.NoError(t, RecordXcloudSampleWireID(db, id, noChargeSampleChannel, sampleTestCredential, noChargeSampleWire))
+	require.NoError(t, db.Create(&xcloudSampleBill{SettlementID: id + 1, XcloudSampleDebit: XcloudSampleDebit{
+		BillID: "other", CredentialSHA256: sampleTestCredential, UpstreamRequestID: "different-wire",
+		SourceModel: noChargeSampleSource, Group: "claude-max", CashMicroU: 42, EvidenceSHA256: noChargeSampleSHA,
+	}}).Error)
+	_, err := ResolveZTAPIPendingNoCharge(id, operator, xcloudNoChargeTestProof("reject-reused", noChargeSampleWire, noChargeSampleSHA))
+	require.ErrorIs(t, err, ErrZTAPISettlementConflict)
+	var row ZTAPIRequestSettlement
+	require.NoError(t, db.Take(&row, id).Error)
+	require.Equal(t, ZTAPISettlementPending, row.Status)
+	assertZTAPISettlementBalances(t, db, row, 800, 800)
+}
+
 func TestXcloudSampleReviewedNoChargePreservesHistoryAndTripsLateDebit(t *testing.T) {
 	db, input, operator := setupXcloudNoCharge(t)
 	id := pendXcloudNoCharge(t, input)

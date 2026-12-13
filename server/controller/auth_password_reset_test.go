@@ -31,6 +31,7 @@ func TestZTAPIPasswordResetChangesArgon2PasswordConsumesTokenAndRevokesSessions(
 	if err != nil {
 		t.Fatal(err)
 	}
+	managementToken := seedUserManagementCredential(t, db, user.Id)
 	login := loginZTAPasswordResetUser(t, engine, "reset-user", "old-password-123")
 
 	var emailBody string
@@ -80,6 +81,7 @@ func TestZTAPIPasswordResetChangesArgon2PasswordConsumesTokenAndRevokesSessions(
 	if confirmed.Code != http.StatusOK {
 		t.Fatalf("password reset confirmation status = %d; body=%s", confirmed.Code, confirmed.Body.String())
 	}
+	assertUserCredentialsRevoked(t, db, user.Id, managementToken)
 
 	var updated model.User
 	if err := db.First(&updated, user.Id).Error; err != nil {
@@ -140,6 +142,32 @@ func TestZTAPIPasswordResetRequestDoesNotRevealWhetherEmailExists(t *testing.T) 
 	missing := performZTAPIAuthRequest(t, engine, http.MethodPost, "/auth/password-reset/request", `{"email":"missing@example.com"}`, nil)
 	if existing.Code != http.StatusOK || missing.Code != http.StatusOK || existing.Body.String() != missing.Body.String() {
 		t.Fatalf("password reset responses reveal account existence: existing=%d %s missing=%d %s", existing.Code, existing.Body.String(), missing.Code, missing.Body.String())
+	}
+}
+
+func TestLegacyPasswordResetEmailUsesZTAPIConfirmationLink(t *testing.T) {
+	setupZTAPIAuthControllerTest(t)
+	enableZTAPIPasswordResetForTest(t)
+	engine := newZTAPIAuthControllerEngine()
+	engine.GET("/reset_password", SendPasswordResetEmail)
+	const email = "legacy-reset@example.com"
+	if _, err := model.CreateZTAPIUserWithEncodedPasswordAndEmail("legacy-reset", "unused-password-hash", email); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { common.DeleteKey(email, common.PasswordResetPurpose) })
+	originalSendEmail := ztAPISendEmail
+	var content string
+	ztAPISendEmail = func(_, receiver, body string) error {
+		if receiver != email {
+			t.Fatalf("password reset email receiver = %q", receiver)
+		}
+		content = body
+		return nil
+	}
+	t.Cleanup(func() { ztAPISendEmail = originalSendEmail })
+	response := performZTAPIAuthRequest(t, engine, http.MethodGet, "/reset_password?email="+url.QueryEscape(email), "", nil)
+	if response.Code != http.StatusOK || !strings.Contains(content, "/reset-password?") || strings.Contains(content, "/user/reset?") {
+		t.Fatalf("legacy reset request status = %d, did not send a link to the current confirmation page", response.Code)
 	}
 }
 

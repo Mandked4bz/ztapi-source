@@ -41,9 +41,10 @@ type User struct {
 	TelegramId       string         `json:"telegram_id" gorm:"column:telegram_id;index"`
 	VerificationCode string         `json:"verification_code" gorm:"-:all"`                         // this field is only for Email verification, don't save it to database!
 	AccessToken      *string        `json:"-" gorm:"type:char(32);column:access_token;uniqueIndex"` // this token is for system management
+	SessionVersion   int64          `json:"-" gorm:"-:all"`                                         // resolved from auth_sessions, never stored in users
 	Quota            int            `json:"quota" gorm:"type:int;default:0"`
 	UsedQuota        int            `json:"used_quota" gorm:"type:bigint;default:0;column:used_quota"` // used quota
-	RequestCount     int            `json:"request_count" gorm:"type:int;default:0;"`               // request number
+	RequestCount     int            `json:"request_count" gorm:"type:int;default:0;"`                  // request number
 	Group            string         `json:"group" gorm:"type:varchar(64);default:'default'"`
 	AffCode          string         `json:"aff_code" gorm:"type:varchar(32);column:aff_code;uniqueIndex"`
 	AffCount         int            `json:"aff_count" gorm:"type:int;default:0;column:aff_count"`
@@ -345,14 +346,15 @@ func HardDeleteUserById(id int) error {
 }
 
 func inviteUser(inviterId int) (err error) {
-	user, err := GetUserById(inviterId, true)
-	if err != nil {
-		return err
+	result := DB.Model(&User{}).Where("id = ?", inviterId).Updates(map[string]any{
+		"aff_count":   gorm.Expr("aff_count + ?", 1),
+		"aff_quota":   gorm.Expr("aff_quota + ?", common.QuotaForInviter),
+		"aff_history": gorm.Expr("aff_history + ?", common.QuotaForInviter),
+	})
+	if result.Error == nil && result.RowsAffected == 0 {
+		return gorm.ErrRecordNotFound
 	}
-	user.AffCount++
-	user.AffQuota += common.QuotaForInviter
-	user.AffHistoryQuota += common.QuotaForInviter
-	return DB.Save(user).Error
+	return result.Error
 }
 
 func (user *User) TransferAffQuotaToQuota(quota int) error {
@@ -657,11 +659,15 @@ func CreateZTAPIManagedUserWithEncodedPassword(user *User) error {
 }
 
 func GetZTAPIUserForLogin(username string) (*User, error) {
-	var user User
-	if err := DB.Where("username = ?", username).First(&user).Error; err != nil {
+	return lookupUserSessionSnapshot(DB.Where("username = ?", username))
+}
+
+func lookupUserSessionSnapshot(query *gorm.DB) (*User, error) {
+	var match User
+	if err := query.Session(&gorm.Session{}).Select("id").First(&match).Error; err != nil {
 		return nil, err
 	}
-	return &user, nil
+	return loadUserSessionSnapshot(query, match.Id)
 }
 
 // InsertWithTx inserts a new user within an existing transaction.
@@ -729,88 +735,75 @@ func (user *User) FinalizeOAuthUserCreation(inviterId int) {
 }
 
 func (user *User) Update(updatePassword bool) error {
-	var err error
 	if updatePassword {
-		user.Password, err = common.Password2Hash(user.Password)
-		if err != nil {
-			return err
-		}
+		return errors.New("password updates require credential revocation")
 	}
-	newUser := *user
-	DB.First(&user, user.Id)
-	if err = DB.Model(user).Updates(newUser).Error; err != nil {
+	// Callers may hold a snapshot from before a credential or status change.
+	if err := DB.Model(&User{}).Where("id = ?", user.Id).
+		Omit("password", "access_token", "status", "debt_suspended").
+		Updates(*user).Error; err != nil {
 		return err
 	}
-
-	// Update cache
-	return updateUserCache(*user)
+	return invalidateUserCache(user.Id)
 }
 
 // UpdateWithEncodedPassword updates the self-service profile while preserving
 // a password hash that was produced by the caller's authentication scheme.
-func (user *User) UpdateWithEncodedPassword(encodedPassword string) error {
-	updates := map[string]interface{}{
+func (user *User) UpdateWithEncodedPassword(encodedPassword string, previous *User) error {
+	return user.updateEncodedPassword(previous, map[string]any{
 		"username":     user.Username,
 		"display_name": user.DisplayName,
 		"password":     encodedPassword,
-	}
-	if err := DB.Model(&User{}).Where("id = ?", user.Id).Updates(updates).Error; err != nil {
-		return err
-	}
-	var persisted User
-	if err := DB.First(&persisted, user.Id).Error; err != nil {
-		return err
-	}
-	return updateUserCache(persisted)
+	})
 }
 
 func (user *User) Edit(updatePassword bool) error {
-	var err error
 	if updatePassword {
-		user.Password, err = common.Password2Hash(user.Password)
-		if err != nil {
-			return err
-		}
+		return errors.New("password updates require credential revocation")
 	}
 
-	newUser := *user
-	updates := map[string]interface{}{
-		"username":     newUser.Username,
-		"display_name": newUser.DisplayName,
-		"group":        newUser.Group,
-		"remark":       newUser.Remark,
-	}
-	if updatePassword {
-		updates["password"] = newUser.Password
-	}
-
-	DB.First(&user, user.Id)
-	if err = DB.Model(user).Updates(updates).Error; err != nil {
-		return err
-	}
-
-	// Update cache
-	return updateUserCache(*user)
-}
-
-// EditWithEncodedPassword updates the administrator-editable profile while
-// preserving a password hash that was produced by the caller's auth scheme.
-func (user *User) EditWithEncodedPassword(encodedPassword string) error {
 	updates := map[string]interface{}{
 		"username":     user.Username,
 		"display_name": user.DisplayName,
 		"group":        user.Group,
 		"remark":       user.Remark,
-		"password":     encodedPassword,
 	}
 	if err := DB.Model(&User{}).Where("id = ?", user.Id).Updates(updates).Error; err != nil {
 		return err
 	}
-	var persisted User
-	if err := DB.First(&persisted, user.Id).Error; err != nil {
-		return err
+	return invalidateUserCache(user.Id)
+}
+
+// EditWithEncodedPassword updates the administrator-editable profile while
+// preserving a password hash that was produced by the caller's auth scheme.
+func (user *User) EditWithEncodedPassword(encodedPassword string, previous *User) error {
+	return user.updateEncodedPassword(previous, map[string]any{
+		"username":     user.Username,
+		"display_name": user.DisplayName,
+		"group":        user.Group,
+		"remark":       user.Remark,
+		"password":     encodedPassword,
+	})
+}
+
+func (user *User) updateEncodedPassword(previous *User, updates map[string]any) error {
+	unlock := lockStaffRoleSQLite()
+	defer unlock()
+	err := DB.Transaction(func(tx *gorm.DB) error {
+		current, err := LockUserSessionState(tx, user.Id)
+		if err != nil {
+			return err
+		}
+		if current.Password != previous.Password || current.SessionVersion != previous.SessionVersion ||
+			current.Role != previous.Role {
+			return ErrUserCredentialsChanged
+		}
+		return revokeUserCredentialsTx(tx, current, updates, time.Now())
+	})
+	if err == nil {
+		invalidateUserCredentialCache(user.Id)
 	}
-	return updateUserCache(persisted)
+	return err
 }
 
 func (user *User) ClearBinding(bindingType string) error {
@@ -889,13 +882,14 @@ func (user *User) ValidateAndFill() (err error) {
 		return ErrUserEmptyCredentials
 	}
 	// find by username or email
-	err = DB.Where("username = ? OR email = ?", username, username).First(user).Error
+	current, err := lookupUserSessionSnapshot(DB.Where("username = ? OR email = ?", username, username))
 	if err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return ErrInvalidCredentials
 		}
-		return fmt.Errorf("%w: %v", ErrDatabase, err)
+		return credentialStoreError{err}
 	}
+	*user = *current
 	okay := common.ValidatePasswordAndHash(password, user.Password)
 	if !okay || !user.CanAccessConsoleSelfService() {
 		return ErrInvalidCredentials
@@ -994,18 +988,6 @@ func IsTelegramIdAlreadyTaken(telegramId string) bool {
 	return DB.Unscoped().Where("telegram_id = ?", telegramId).Find(&User{}).RowsAffected == 1
 }
 
-func ResetUserPasswordByEmail(email string, password string) error {
-	if email == "" || password == "" {
-		return errors.New("邮箱地址或密码为空！")
-	}
-	hashedPassword, err := common.Password2Hash(password)
-	if err != nil {
-		return err
-	}
-	err = DB.Model(&User{}).Where("email = ?", email).Update("password", hashedPassword).Error
-	return err
-}
-
 func GetZTAPIUserByEmail(email string) (*User, error) {
 	var user User
 	err := DB.Where("email = ?", email).First(&user).Error
@@ -1016,22 +998,23 @@ func ResetZTAPIUserPasswordByEmail(email string, encodedPassword string, now tim
 	if email == "" || encodedPassword == "" {
 		return errors.New("email or password is empty")
 	}
-	return DB.Transaction(func(tx *gorm.DB) error {
-		var user User
-		if err := tx.Select("id").Where("email = ?", email).First(&user).Error; err != nil {
+	unlock := lockStaffRoleSQLite()
+	defer unlock()
+	var user User
+	err := DB.Transaction(func(tx *gorm.DB) error {
+		query := tx.Select("id").Where("email = ?", email)
+		if tx.Dialector.Name() != "sqlite" {
+			query = query.Clauses(clause.Locking{Strength: "UPDATE"})
+		}
+		if err := query.First(&user).Error; err != nil {
 			return err
 		}
-		updated := tx.Model(&User{}).Where("id = ?", user.Id).Update("password", encodedPassword)
-		if updated.Error != nil {
-			return updated.Error
-		}
-		if updated.RowsAffected != 1 {
-			return errors.New("password reset did not update exactly one user")
-		}
-		return tx.Model(&AuthSession{}).
-			Where("user_id = ? AND revoked_at IS NULL", user.Id).
-			Update("revoked_at", now).Error
+		return revokeUserCredentialsTx(tx, &user, map[string]any{"password": encodedPassword}, now)
 	})
+	if err == nil {
+		invalidateUserCredentialCache(user.Id)
+	}
+	return err
 }
 
 func IsAdmin(userId int) bool {
@@ -1082,13 +1065,12 @@ func ValidateAccessToken(token string) (*User, error) {
 		return nil, nil
 	}
 	token = strings.Replace(token, "Bearer ", "", 1)
-	user := &User{}
-	err := DB.Where("access_token = ?", token).First(user).Error
+	user, err := lookupUserSessionSnapshot(silentCredentialDB(DB).Where("access_token = ?", token))
 	if err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return nil, nil
 		}
-		return nil, fmt.Errorf("%w: %v", ErrDatabase, err)
+		return nil, credentialStoreError{err}
 	}
 	return user, nil
 }

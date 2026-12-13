@@ -134,6 +134,11 @@ func Relay(c *gin.Context, relayFormat types.RelayFormat) {
 		return
 	}
 
+	if err := service.AdmitRelayRemoteMedia(c, request); err != nil {
+		newAPIError = types.NewErrorWithStatusCode(err, types.ErrorCodeInvalidRequest, http.StatusBadRequest, types.ErrOptionWithSkipRetry())
+		return
+	}
+
 	relayInfo, err := relaycommon.GenRelayInfo(c, relayFormat, request, ws)
 	if err != nil {
 		newAPIError = types.NewError(err, types.ErrorCodeGenRelayInfoFailed)
@@ -264,6 +269,7 @@ func Relay(c *gin.Context, relayFormat types.RelayFormat) {
 			healthSession.PrepareRelayAttempt()
 		}
 
+		attemptStarted := time.Now()
 		switch relayFormat {
 		case types.RelayFormatOpenAIRealtime:
 			newAPIError = relay.WssHelper(c, relayInfo)
@@ -273,6 +279,11 @@ func Relay(c *gin.Context, relayFormat types.RelayFormat) {
 			newAPIError = geminiRelayHandler(c, relayInfo)
 		default:
 			newAPIError = relayHandler(c, relayInfo)
+		}
+		// Snapshot relay writes before the gateway's deferred error renderer.
+		// Count even uncertain partial bytes as possible delivery.
+		if relayFormat != types.RelayFormatOpenAIRealtime {
+			service.RecordZTAPIAttemptDelivery(c, relayInfo, time.Since(attemptStarted), model.IsZTAPIXcloudChannel(*channel))
 		}
 
 		if newAPIError == nil {

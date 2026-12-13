@@ -319,10 +319,17 @@ func validateZTAPIAttemptLineageTx(tx *gorm.DB, row *ZTAPIRequestSettlement, inp
 		return ErrZTAPIAttemptBillingConflict
 	}
 	if attempt.UpstreamRequestID == "" && input.UpstreamRequestID != "" && XcloudSampleRouteMatches(row.PublicModel, attempt.ChannelID) {
+		// The proof processor already owns the settlement, user and token.
+		// Confirm the sample binding under the collector's route lock.
 		var sample xcloudSampleRequest
 		var claim xcloudSampleWireClaim
+		route, err := lockSampleRoute(tx, sampleSourceForPublicModel(row.PublicModel), attempt.ChannelID)
+		if err != nil {
+			return err
+		}
 		expectedKey := ztapiSupplierRefundHash(strings.ToLower(input.UpstreamRequestID))
-		if tx.Where("settlement_id = ?", row.ID).Take(&sample).Error == nil &&
+		if route.CredentialSHA256 == attempt.CredentialVersion &&
+			tx.Clauses(clause.Locking{Strength: "UPDATE"}).Take(&sample, row.ID).Error == nil &&
 			tx.Where("settlement_id = ?", row.ID).Take(&claim).Error == nil &&
 			sample.ChannelID == attempt.ChannelID &&
 			sample.CredentialSHA256 == attempt.CredentialVersion &&

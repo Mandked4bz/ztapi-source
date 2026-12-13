@@ -1,6 +1,7 @@
 package claude
 
 import (
+	"context"
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
@@ -30,6 +31,7 @@ const (
 	WebSearchMaxUsesLow    = 1
 	WebSearchMaxUsesMedium = 5
 	WebSearchMaxUsesHigh   = 10
+	maxRemoteImageURLs     = 16
 )
 
 func stopReasonClaude2OpenAI(reason string) string {
@@ -63,6 +65,13 @@ func maybeMarkClaudeRefusal(c *gin.Context, stopReason string) {
 }
 
 func RequestOpenAI2ClaudeMessage(c *gin.Context, textRequest dto.GeneralOpenAIRequest) (*dto.ClaudeRequest, error) {
+	if err := ValidateRemoteImageURLCount(textRequest.Messages); err != nil {
+		return nil, err
+	}
+	ctx := context.Background()
+	if c != nil && c.Request != nil {
+		ctx = c.Request.Context()
+	}
 	claudeTools := make([]any, 0, len(textRequest.Tools))
 
 	for _, tool := range textRequest.Tools {
@@ -413,6 +422,21 @@ func RequestOpenAI2ClaudeMessage(c *gin.Context, textRequest dto.GeneralOpenAIRe
 							})
 						}
 					default:
+						if imageURL := remoteImageURL(mediaMessage); imageURL != "" {
+							data, mimeType, err := service.GetClaudeRemoteImage(ctx, imageURL)
+							if err != nil {
+								return nil, err
+							}
+							claudeMediaMessages = append(claudeMediaMessages, dto.ClaudeMediaMessage{
+								Type: "image",
+								Source: &dto.ClaudeMessageSource{
+									Type:      "base64",
+									MediaType: mimeType,
+									Data:      data,
+								},
+							})
+							continue
+						}
 						source := mediaMessage.ToFileSource()
 						if source == nil {
 							continue
@@ -481,6 +505,34 @@ func RequestOpenAI2ClaudeMessage(c *gin.Context, textRequest dto.GeneralOpenAIRe
 	claudeRequest.Prompt = ""
 	claudeRequest.Messages = claudeMessages
 	return &claudeRequest, nil
+}
+
+// ValidateRemoteImageURLCount can also run before request token estimation fetches media.
+func ValidateRemoteImageURLCount(messages []dto.Message) error {
+	count := 0
+	for i := range messages {
+		for _, part := range messages[i].ParseContent() {
+			if remoteImageURL(part) != "" {
+				count++
+				if count > maxRemoteImageURLs {
+					return fmt.Errorf("Claude requests support at most %d remote image_url entries", maxRemoteImageURLs)
+				}
+			}
+		}
+	}
+	return nil
+}
+
+func remoteImageURL(content dto.MediaContent) string {
+	if content.Type == dto.ContentTypeImageURL {
+		if image := content.GetImageMedia(); image != nil {
+			scheme, _, ok := strings.Cut(image.Url, "://")
+			if ok && (strings.EqualFold(scheme, "http") || strings.EqualFold(scheme, "https")) {
+				return image.Url
+			}
+		}
+	}
+	return ""
 }
 
 func isClaudeTextAttachmentMIME(mimeType string) bool {

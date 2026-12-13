@@ -27,10 +27,10 @@ func TestClaudeChatOutputFloorReservesTheEffectiveOutputBudget(t *testing.T) {
 		{"fable chat tiny cap", "claude-fable-5", constant.ChannelTypeOpenAI, 16, 21480},
 		{"native GPT tiny cap", "gpt-6.1-sol", constant.ChannelTypeOpenAI, 16, 6120},
 		{"Gemini tiny cap", "gemini-3.1-pro-preview", constant.ChannelTypeGemini, 16, 6120},
-		{"native messages unchanged", "claude-sonnet-5", constant.ChannelTypeAnthropic, 64, 1064},
-		{"haiku unchanged", "claude-haiku-4.5", constant.ChannelTypeOpenAI, 64, 1064},
-		{"existing large cap unchanged", "claude-sonnet-5", constant.ChannelTypeOpenAI, 4096, 5096},
-		{"omitted cap unchanged", "claude-sonnet-5", constant.ChannelTypeOpenAI, 0, 1000},
+		{"native cap at output price", "claude-sonnet-5", constant.ChannelTypeAnthropic, 64, 1320},
+		{"haiku cap at output price", "claude-haiku-4.5", constant.ChannelTypeOpenAI, 64, 1320},
+		{"existing large cap at output price", "claude-sonnet-5", constant.ChannelTypeOpenAI, 4096, 21480},
+		{"omitted cap uses safe estimate", "claude-sonnet-5", constant.ChannelTypeOpenAI, 0, 21480},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			ctx, _ := gin.CreateTestContext(httptest.NewRecorder())

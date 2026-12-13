@@ -209,7 +209,7 @@ func setupBalanceLedgerControllerTest(t *testing.T) (*gorm.DB, *gin.Engine) {
 	}
 	model.DB = db
 	model.LOG_DB = db
-	if err := db.AutoMigrate(&model.User{}, &model.Log{}, &model.BalanceLedger{}); err != nil {
+	if err := db.AutoMigrate(&model.User{}, &model.Log{}, &model.BalanceLedger{}, &model.AuthSession{}); err != nil {
 		t.Fatalf("migrate controller tables: %v", err)
 	}
 	if err := model.MigrateAdminFunding(db); err != nil {

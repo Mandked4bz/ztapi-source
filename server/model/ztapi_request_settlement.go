@@ -116,14 +116,18 @@ func MigrateZTAPIPriceSnapshotStorage(db *gorm.DB) error {
 }
 
 func ztapiSettlementTransaction(fn func(*gorm.DB) error) error {
-	if DB == nil {
+	return ztapiSettlementTransactionOn(DB, fn)
+}
+
+func ztapiSettlementTransactionOn(db *gorm.DB, fn func(*gorm.DB) error) error {
+	if db == nil {
 		return ErrZTAPISettlementInvalid
 	}
-	if DB.Dialector.Name() == "sqlite" {
+	if db.Dialector.Name() == "sqlite" {
 		balanceLedgerSQLiteMu.Lock()
 		defer balanceLedgerSQLiteMu.Unlock()
 	}
-	return DB.Transaction(fn)
+	return db.Transaction(fn)
 }
 
 func ztapiSettlementLock(tx *gorm.DB, op string) (*ZTAPIRequestSettlement, error) {

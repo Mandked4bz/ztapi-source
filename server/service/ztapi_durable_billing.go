@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/dto"
@@ -447,8 +448,19 @@ func FinishZTAPIBilling(c *gin.Context, info *relaycommon.RelayInfo) error {
 	if !ok {
 		return nil
 	}
-	captureZTAPIPendingDelivery(c, info)
+	if info.ZTAPIMetering != nil && info.ZTAPIMetering.DownstreamBytesWritten == nil {
+		captureZTAPIPendingDelivery(c, info)
+	}
 	return s.Refund(c)
+}
+
+func RecordZTAPIAttemptDelivery(c *gin.Context, info *relaycommon.RelayInfo, elapsed time.Duration, xcloud bool) {
+	captureZTAPIPendingDelivery(c, info)
+	if info != nil && info.ZTAPIMetering != nil && elapsed >= 0 {
+		ms := elapsed.Milliseconds()
+		info.ZTAPIMetering.UpstreamAttemptMS = &ms
+		info.ZTAPIMetering.NeedsSupplierStatement = &xcloud
+	}
 }
 
 func captureZTAPIPendingDelivery(c *gin.Context, info *relaycommon.RelayInfo) {

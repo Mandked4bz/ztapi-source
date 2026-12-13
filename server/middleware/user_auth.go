@@ -29,8 +29,9 @@ func ZTAPIUserAuth() gin.HandlerFunc {
 			rejectZTAPIUserAuth(c)
 			return
 		}
-		user, err := model.GetUserById(userID, false)
+		user, err := model.GetUserWithSessionVersion(userID, false)
 		if err != nil ||
+			!claims.MatchesSessionVersion(user.SessionVersion) ||
 			!user.CanAccessConsoleSelfService() ||
 			!common.IsValidateRole(user.Role) ||
 			strings.TrimSpace(user.Username) == "" {
@@ -42,6 +43,7 @@ func ZTAPIUserAuth() gin.HandlerFunc {
 		c.Set("username", user.Username)
 		c.Set("role", user.Role)
 		c.Set("status", user.Status)
+		c.Set(model.SessionVersionKey, user.SessionVersion)
 		c.Set("group", user.Group)
 		c.Set("user_group", user.Group)
 		c.Set("use_access_token", true)

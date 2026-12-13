@@ -156,7 +156,7 @@ func SetRelayRouter(router *gin.Engine) {
 		httpRouter.POST("/images/generations", func(c *gin.Context) {
 			controller.Relay(c, types.RelayFormatOpenAIImage)
 		})
-		httpRouter.POST("/images/edits", func(c *gin.Context) {
+		grp.POST("/images/edits", middleware.ZTAPIImageEditNonMultipartBodyGuard(), middleware.Distribute(), func(c *gin.Context) {
 			controller.Relay(c, types.RelayFormatOpenAIImage)
 		})
 		httpRouter.POST("/embeddings", func(c *gin.Context) {

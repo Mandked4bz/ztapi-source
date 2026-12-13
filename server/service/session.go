@@ -21,10 +21,11 @@ import (
 )
 
 const (
-	ztAPIAccessTokenLifetime  = 15 * time.Minute
-	ztAPIRefreshTokenLifetime = 30 * 24 * time.Hour
-	ztAPIAccessTokenExpiresIn = 900
-	ztAPISessionIssuer        = "ztapi"
+	ztAPIAccessTokenLifetime   = 15 * time.Minute
+	ztAPIRefreshTokenLifetime  = 30 * 24 * time.Hour
+	ztAPIAccessTokenExpiresIn  = 900
+	ztAPISessionIssuer         = "ztapi"
+	refreshFamilyVersionPrefix = "z1:"
 )
 
 var (
@@ -40,13 +41,22 @@ var (
 
 type ZTAPIAccessClaims struct {
 	jwt.RegisteredClaims
+	SessionVersion *int64 `json:"session_version,omitempty"`
+}
+
+func (c *ZTAPIAccessClaims) MatchesSessionVersion(current int64) bool {
+	if c.SessionVersion == nil {
+		return current == 0
+	}
+	return *c.SessionVersion == current
 }
 
 type ZTAPISessionTokens struct {
-	UserID       int
-	AccessToken  string
-	RefreshToken string
-	ExpiresIn    int
+	UserID         int
+	SessionVersion int64
+	AccessToken    string
+	RefreshToken   string
+	ExpiresIn      int
 }
 
 func ConfigureZTAPISessionSigningKey(raw string) error {
@@ -65,7 +75,11 @@ func ConfigureZTAPISessionSigningKeyFromEnv() error {
 }
 
 func IssueZTAPIAccessToken(userID int, now time.Time) (string, error) {
-	if userID <= 0 {
+	return issueZTAPIAccessToken(userID, 0, now)
+}
+
+func issueZTAPIAccessToken(userID int, sessionVersion int64, now time.Time) (string, error) {
+	if userID <= 0 || sessionVersion < 0 {
 		return "", errors.New("invalid access-token subject")
 	}
 	key, err := currentZTAPISigningKey()
@@ -78,6 +92,7 @@ func IssueZTAPIAccessToken(userID int, now time.Time) (string, error) {
 	}
 	now = now.UTC()
 	claims := ZTAPIAccessClaims{
+		SessionVersion: &sessionVersion,
 		RegisteredClaims: jwt.RegisteredClaims{
 			Issuer:    ztAPISessionIssuer,
 			Subject:   strconv.Itoa(userID),
@@ -114,31 +129,75 @@ func ParseZTAPIAccessToken(raw string, now time.Time) (*ZTAPIAccessClaims, error
 		return nil, errors.New("invalid access token")
 	}
 	userID, err := strconv.Atoi(claims.Subject)
-	if err != nil || userID <= 0 || claims.ID == "" || claims.IssuedAt == nil || claims.ExpiresAt == nil {
+	if err != nil || userID <= 0 || claims.ID == "" || claims.IssuedAt == nil || claims.ExpiresAt == nil ||
+		(claims.SessionVersion != nil && *claims.SessionVersion < 0) {
 		return nil, errors.New("invalid access-token claims")
 	}
 	return claims, nil
 }
 
-func CreateZTAPISession(userID int, clientIP string, userAgent string, now time.Time) (ZTAPISessionTokens, error) {
+func CreateZTAPISession(userID int, expectedVersion int64, clientIP string, userAgent string, now time.Time) (ZTAPISessionTokens, error) {
 	if userID <= 0 {
 		return ZTAPISessionTokens{}, errors.New("invalid session user")
 	}
-	familyID, err := randomBase64URL(16)
+	if expectedVersion < 0 {
+		return ZTAPISessionTokens{}, model.ErrUserCredentialsChanged
+	}
+	familyRandom, err := randomBase64URL(16)
 	if err != nil {
 		return ZTAPISessionTokens{}, fmt.Errorf("generate session family: %w", err)
 	}
-	return createZTAPISessionInFamily(model.DB, userID, familyID, clientIP, userAgent, now)
+	familyID := refreshFamilyVersionPrefix + strconv.FormatInt(expectedVersion, 10) + ":" + familyRandom
+	return retryZTAPISessionSQLite(func() (ZTAPISessionTokens, error) {
+		return withZTAPISessionTransaction(func(tx *gorm.DB) (ZTAPISessionTokens, error) {
+			user, err := model.LockUserSessionState(tx, userID)
+			if errors.Is(err, gorm.ErrRecordNotFound) ||
+				(err == nil && (user.SessionVersion != expectedVersion || !user.CanAccessConsoleSelfService())) {
+				return ZTAPISessionTokens{}, model.ErrUserCredentialsChanged
+			}
+			if err != nil {
+				return ZTAPISessionTokens{}, err
+			}
+			return createZTAPISessionInFamily(tx, userID, expectedVersion, familyID, clientIP, userAgent, now.UTC())
+		})
+	})
 }
 
 func RotateZTAPISession(refreshToken string, clientIP string, userAgent string, now time.Time) (ZTAPISessionTokens, error) {
-	if refreshToken == "" {
+	if !validRefreshToken(refreshToken) {
 		return ZTAPISessionTokens{}, ErrZTAPIRefreshInvalid
 	}
 	tokenHash := sha256Hex(refreshToken)
+	return retryZTAPISessionSQLite(func() (ZTAPISessionTokens, error) {
+		var owner model.AuthSession
+		err := silentZTAPISessionDB(model.DB).Select("user_id").Where("token_hash = ?", tokenHash).Take(&owner).Error
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return ZTAPISessionTokens{}, ErrZTAPIRefreshInvalid
+		}
+		if err != nil {
+			return ZTAPISessionTokens{}, fmt.Errorf("load refresh session owner: %w", err)
+		}
+		return rotateZTAPISessionOnce(owner.UserID, tokenHash, clientIP, userAgent, now.UTC())
+	})
+}
+
+func withZTAPISessionTransaction(operation func(*gorm.DB) (ZTAPISessionTokens, error)) (ZTAPISessionTokens, error) {
+	var result ZTAPISessionTokens
+	err := model.DB.Transaction(func(tx *gorm.DB) error {
+		var err error
+		result, err = operation(silentZTAPISessionDB(tx))
+		return err
+	})
+	if err != nil {
+		return ZTAPISessionTokens{}, err
+	}
+	return result, nil
+}
+
+func retryZTAPISessionSQLite(operation func() (ZTAPISessionTokens, error)) (ZTAPISessionTokens, error) {
 	const maxSQLiteAttempts = 50
 	for attempt := 0; ; attempt++ {
-		tokens, err := rotateZTAPISessionOnce(tokenHash, clientIP, userAgent, now.UTC())
+		tokens, err := operation()
 		if err == nil || model.DB.Dialector.Name() != "sqlite" || !isSQLiteBusyError(err) || attempt >= maxSQLiteAttempts-1 {
 			return tokens, err
 		}
@@ -147,7 +206,7 @@ func RotateZTAPISession(refreshToken string, clientIP string, userAgent string, 
 }
 
 func RevokeZTAPISessionFamily(refreshToken string, now time.Time) error {
-	if refreshToken == "" {
+	if !validRefreshToken(refreshToken) {
 		return nil
 	}
 	tokenHash := sha256Hex(refreshToken)
@@ -161,75 +220,64 @@ func RevokeZTAPISessionFamily(refreshToken string, now time.Time) error {
 		if err != nil {
 			return fmt.Errorf("load session for revocation: %w", err)
 		}
+		if session.IsRevocationMarker() {
+			return nil
+		}
 		return revokeZTAPISessionFamily(tx, session.FamilyID, now.UTC())
 	})
 }
 
-func rotateZTAPISessionOnce(tokenHash string, clientIP string, userAgent string, now time.Time) (ZTAPISessionTokens, error) {
-	var result ZTAPISessionTokens
+func rotateZTAPISessionOnce(userID int, tokenHash string, clientIP string, userAgent string, now time.Time) (ZTAPISessionTokens, error) {
 	var outcomeErr error
-	err := model.DB.Transaction(func(tx *gorm.DB) error {
-		tx = silentZTAPISessionDB(tx)
+	result, err := withZTAPISessionTransaction(func(tx *gorm.DB) (ZTAPISessionTokens, error) {
+		// Revocation locks the account before writing refresh rows, so rotation
+		// takes the same locks in the same order.
+		user, err := model.LockUserSessionState(tx, userID)
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return ZTAPISessionTokens{}, ErrZTAPIRefreshRevoked
+		}
+		if err != nil {
+			return ZTAPISessionTokens{}, err
+		}
 		var session model.AuthSession
-		if tx.Dialector.Name() == "sqlite" {
-			update := tx.Model(&model.AuthSession{}).
-				Where(
-					"token_hash = ? AND used_at IS NULL AND revoked_at IS NULL AND expires_at > ?",
-					tokenHash,
-					now,
-				).
-				Update("used_at", now)
-			if update.Error != nil {
-				return fmt.Errorf("claim refresh session: %w", update.Error)
-			}
-			if err := tx.Where("token_hash = ?", tokenHash).First(&session).Error; err != nil {
-				if errors.Is(err, gorm.ErrRecordNotFound) {
-					outcomeErr = ErrZTAPIRefreshInvalid
-					return nil
-				}
-				return fmt.Errorf("load refresh session: %w", err)
-			}
-			if update.RowsAffected == 0 {
-				return rejectUnclaimedZTAPIRefresh(tx, &session, now, &outcomeErr)
-			}
-		} else {
-			err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).
-				Where("token_hash = ?", tokenHash).
-				First(&session).Error
-			if errors.Is(err, gorm.ErrRecordNotFound) {
-				outcomeErr = ErrZTAPIRefreshInvalid
-				return nil
-			}
-			if err != nil {
-				return fmt.Errorf("lock refresh session: %w", err)
-			}
-			if session.RevokedAt != nil || !session.ExpiresAt.After(now) || session.UsedAt != nil {
-				return rejectUnclaimedZTAPIRefresh(tx, &session, now, &outcomeErr)
-			}
-			update := tx.Model(&model.AuthSession{}).
-				Where("id = ? AND used_at IS NULL AND revoked_at IS NULL", session.ID).
-				Update("used_at", now)
-			if update.Error != nil {
-				return fmt.Errorf("claim refresh session: %w", update.Error)
-			}
-			if update.RowsAffected != 1 {
-				if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&session, session.ID).Error; err != nil {
-					return fmt.Errorf("reload refresh session: %w", err)
-				}
-				return rejectUnclaimedZTAPIRefresh(tx, &session, now, &outcomeErr)
-			}
+		query := tx.Where("token_hash = ? AND user_id = ?", tokenHash, userID)
+		if tx.Dialector.Name() != "sqlite" {
+			query = query.Clauses(clause.Locking{Strength: "UPDATE"})
+		}
+		if err := query.Take(&session).Error; errors.Is(err, gorm.ErrRecordNotFound) {
+			return ZTAPISessionTokens{}, ErrZTAPIRefreshInvalid
+		} else if err != nil {
+			return ZTAPISessionTokens{}, fmt.Errorf("load refresh session: %w", err)
+		}
+		if session.IsRevocationMarker() {
+			return ZTAPISessionTokens{}, ErrZTAPIRefreshInvalid
+		}
+		version, valid := refreshFamilyVersion(session.FamilyID)
+		if !valid || version != user.SessionVersion || !user.CanAccessConsoleSelfService() {
+			return ZTAPISessionTokens{}, ErrZTAPIRefreshRevoked
+		}
+		if session.UsedAt != nil || session.RevokedAt != nil || !session.ExpiresAt.After(now) {
+			return ZTAPISessionTokens{}, rejectUnclaimedZTAPIRefresh(tx, &session, now, &outcomeErr)
+		}
+		update := tx.Model(&model.AuthSession{}).
+			Where("id = ? AND used_at IS NULL AND revoked_at IS NULL", session.ID).
+			Update("used_at", now)
+		if update.Error != nil {
+			return ZTAPISessionTokens{}, fmt.Errorf("claim refresh session: %w", update.Error)
+		}
+		if update.RowsAffected != 1 {
+			return ZTAPISessionTokens{}, ErrZTAPIRefreshInvalid
 		}
 
-		var err error
-		result, err = createZTAPISessionInFamily(
+		return createZTAPISessionInFamily(
 			tx,
 			session.UserID,
+			version,
 			session.FamilyID,
 			clientIP,
 			userAgent,
 			now,
 		)
-		return err
 	})
 	if err != nil {
 		return ZTAPISessionTokens{}, err
@@ -265,6 +313,7 @@ func rejectUnclaimedZTAPIRefresh(
 func createZTAPISessionInFamily(
 	tx *gorm.DB,
 	userID int,
+	sessionVersion int64,
 	familyID string,
 	clientIP string,
 	userAgent string,
@@ -274,7 +323,7 @@ func createZTAPISessionInFamily(
 	if err != nil {
 		return ZTAPISessionTokens{}, fmt.Errorf("generate refresh token: %w", err)
 	}
-	accessToken, err := IssueZTAPIAccessToken(userID, now)
+	accessToken, err := issueZTAPIAccessToken(userID, sessionVersion, now)
 	if err != nil {
 		return ZTAPISessionTokens{}, err
 	}
@@ -287,14 +336,15 @@ func createZTAPISessionInFamily(
 		CreationIP:    clientIP,
 		UserAgentHash: sha256Hex(userAgent),
 	}
-	if err := silentZTAPISessionDB(tx).Create(session).Error; err != nil {
+	if err := tx.Create(session).Error; err != nil {
 		return ZTAPISessionTokens{}, fmt.Errorf("store refresh session: %w", err)
 	}
 	return ZTAPISessionTokens{
-		UserID:       userID,
-		AccessToken:  accessToken,
-		RefreshToken: refreshToken,
-		ExpiresIn:    ztAPIAccessTokenExpiresIn,
+		UserID:         userID,
+		SessionVersion: sessionVersion,
+		AccessToken:    accessToken,
+		RefreshToken:   refreshToken,
+		ExpiresIn:      ztAPIAccessTokenExpiresIn,
 	}, nil
 }
 
@@ -329,11 +379,39 @@ func sha256Hex(value string) string {
 	return hex.EncodeToString(digest[:])
 }
 
+func validRefreshToken(raw string) bool {
+	return isCanonicalSessionID(raw, 32)
+}
+
+func isCanonicalSessionID(raw string, size int) bool {
+	if len(raw) != base64.RawURLEncoding.EncodedLen(size) {
+		return false
+	}
+	decoded, err := base64.RawURLEncoding.Strict().DecodeString(raw)
+	return err == nil && len(decoded) == size
+}
+
+func refreshFamilyVersion(familyID string) (int64, bool) {
+	raw, versioned := strings.CutPrefix(familyID, refreshFamilyVersionPrefix)
+	if !versioned {
+		return 0, isCanonicalSessionID(familyID, 16)
+	}
+	versionRaw, suffix, ok := strings.Cut(raw, ":")
+	version, err := strconv.ParseInt(versionRaw, 10, 64)
+	return version, ok && err == nil && version >= 0 && strconv.FormatInt(version, 10) == versionRaw &&
+		isCanonicalSessionID(suffix, 16)
+}
+
 func isSQLiteBusyError(err error) bool {
-	message := strings.ToLower(err.Error())
-	return strings.Contains(message, "database is locked") ||
-		strings.Contains(message, "database table is locked") ||
-		strings.Contains(message, "database is busy")
+	for err != nil {
+		message := strings.ToLower(err.Error())
+		if strings.Contains(message, "database is locked") || strings.Contains(message, "database table is locked") ||
+			strings.Contains(message, "database is busy") {
+			return true
+		}
+		err = errors.Unwrap(err)
+	}
+	return false
 }
 
 func silentZTAPISessionDB(db *gorm.DB) *gorm.DB {

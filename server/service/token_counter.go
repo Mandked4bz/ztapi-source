@@ -1,6 +1,7 @@
 package service
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"math"
@@ -19,7 +20,215 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-func getImageToken(c *gin.Context, fileMeta *types.FileMeta, model string, stream bool) (int, error) {
+const (
+	maxRelayRemoteMedia   = 16
+	claudeRemoteImagesKey = "relay_claude_remote_images"
+)
+
+// AdmitRelayRemoteMedia runs before token estimation, including when CountToken is disabled.
+// Count URL occurrences, not distinct hosts or URLs, and never resolve or fetch a reference here.
+func AdmitRelayRemoteMedia(c *gin.Context, request dto.Request) error {
+	count := 0
+	var claudeImages map[string]struct{}
+	add := func(ref string, claudeImage bool) {
+		if ref == "" || count > maxRelayRemoteMedia {
+			return
+		}
+		count++
+		if claudeImage {
+			if claudeImages == nil {
+				claudeImages = make(map[string]struct{})
+			}
+			claudeImages[ref] = struct{}{}
+		}
+	}
+	addURI := func(ref string) {
+		if isRemoteMediaURI(ref) {
+			add(ref, false)
+		}
+	}
+	geminiParts := func(content dto.GeminiChatContent) {
+		for _, part := range content.Parts {
+			if part.FileData != nil {
+				// Native fileData can refer to provider storage, not an HTTP origin.
+				add(part.FileData.FileUri, false)
+			}
+			if part.InlineData != nil {
+				addURI(part.InlineData.Data)
+			}
+		}
+	}
+	claudePart := func(part dto.ClaudeMediaMessage) {
+		if source := part.Source; source != nil {
+			if source.Type == "url" {
+				add(source.Url, part.Type == "image")
+			} else if source := part.ToFileSource(); source != nil && isRemoteMediaURI(source.GetRawData()) {
+				add(source.GetRawData(), part.Type == "image")
+			}
+		}
+	}
+	claudeParts := func(parts []dto.ClaudeMediaMessage) {
+		for _, part := range parts {
+			claudePart(part)
+			if part.Type == "tool_result" {
+				for _, child := range part.ParseMediaContent() {
+					claudePart(child)
+				}
+			}
+		}
+	}
+	switch r := request.(type) {
+	case *dto.GeneralOpenAIRequest:
+		for i := range r.Messages {
+			for _, part := range r.Messages[i].ParseContent() {
+				if source := part.ToFileSource(); source != nil {
+					addURI(source.GetRawData())
+				}
+			}
+		}
+	case *dto.OpenAIResponsesRequest:
+		visitResponsesMedia(r.Input, addURI)
+	case *dto.OpenAIResponsesCompactionRequest:
+		visitResponsesMedia(r.Input, addURI)
+	case *dto.ClaudeRequest:
+		if r.System != nil && !r.IsStringSystem() {
+			claudeParts(r.ParseSystem())
+		}
+		for _, message := range r.Messages {
+			if !message.IsStringContent() {
+				parts, _ := message.ParseContent()
+				claudeParts(parts)
+			}
+		}
+	case *dto.GeminiChatRequest:
+		for _, content := range r.Contents {
+			geminiParts(content)
+		}
+		if r.SystemInstructions != nil {
+			geminiParts(*r.SystemInstructions)
+		}
+	case *dto.GeminiEmbeddingRequest:
+		geminiParts(r.Content)
+	case *dto.GeminiBatchEmbeddingRequest:
+		for _, req := range r.Requests {
+			if req != nil {
+				geminiParts(req.Content)
+			}
+		}
+	case *dto.ImageRequest:
+		for _, value := range []json.RawMessage{r.Image, r.Images, r.Mask} {
+			visitMediaJSON(value, addURI)
+		}
+		for _, key := range []string{"image_url", "image_urls", "image_prompt", "input_image"} {
+			visitMediaJSON(r.Extra[key], addURI)
+		}
+	case *dto.AudioRequest:
+		visitMediaJSON(r.RefAudio, addURI)
+	}
+	if count > maxRelayRemoteMedia {
+		return fmt.Errorf("requests support at most %d remote media references", maxRelayRemoteMedia)
+	}
+	if c != nil && len(claudeImages) != 0 {
+		c.Set(claudeRemoteImagesKey, claudeImages)
+	}
+	return nil
+}
+
+func isRemoteMediaURI(value string) bool {
+	scheme, _, found := strings.Cut(value, "://")
+	if !found {
+		return false
+	}
+	switch strings.ToLower(scheme) {
+	case "http", "https", "gs", "s3":
+		return true
+	}
+	return false
+}
+
+func isClaudeRemoteImage(c *gin.Context, source types.FileSource) bool {
+	if c == nil || source == nil || !source.IsURL() {
+		return false
+	}
+	images, _ := common.GetContextKeyType[map[string]struct{}](c, claudeRemoteImagesKey)
+	_, ok := images[source.GetRawData()]
+	return ok
+}
+
+func visitResponsesMedia(raw json.RawMessage, visit func(string)) {
+	type item struct {
+		Type     string          `json:"type"`
+		Content  json.RawMessage `json:"content"`
+		Output   json.RawMessage `json:"output"`
+		ImageURL json.RawMessage `json:"image_url"`
+		FileURL  json.RawMessage `json:"file_url"`
+	}
+	part := func(input item) {
+		switch input.Type {
+		case "input_image":
+			visitMediaJSON(input.ImageURL, visit)
+		case "input_file":
+			visitMediaJSON(input.FileURL, visit)
+		}
+	}
+	var inputs []json.RawMessage
+	if common.GetJsonType(raw) != "array" || common.Unmarshal(raw, &inputs) != nil {
+		return
+	}
+	for _, rawInput := range inputs {
+		var input item
+		if common.Unmarshal(rawInput, &input) != nil {
+			continue
+		}
+		part(input)
+		var nested json.RawMessage
+		switch input.Type {
+		case "", "message":
+			nested = input.Content
+		case "function_call_output", "custom_tool_call_output":
+			nested = input.Output
+		}
+		var parts []json.RawMessage
+		if common.GetJsonType(nested) == "array" && common.Unmarshal(nested, &parts) == nil {
+			for _, rawPart := range parts {
+				var content item
+				if common.Unmarshal(rawPart, &content) == nil {
+					part(content)
+				}
+			}
+		}
+	}
+}
+
+func visitMediaJSON(raw json.RawMessage, visit func(string)) {
+	switch common.GetJsonType(raw) {
+	case "string":
+		var url string
+		if common.Unmarshal(raw, &url) == nil {
+			visit(url)
+		}
+	case "object":
+		var fields map[string]json.RawMessage
+		if common.Unmarshal(raw, &fields) == nil {
+			for _, key := range []string{"url", "image_url", "file_url"} {
+				if value := fields[key]; common.GetJsonType(value) == "string" {
+					visitMediaJSON(value, visit)
+				}
+			}
+		}
+	case "array":
+		var entries []json.RawMessage
+		if common.Unmarshal(raw, &entries) == nil {
+			for _, entry := range entries {
+				if common.GetJsonType(entry) != "array" {
+					visitMediaJSON(entry, visit)
+				}
+			}
+		}
+	}
+}
+
+func getImageToken(c *gin.Context, fileMeta *types.FileMeta, model string, stream, allowRemote bool) (int, error) {
 	if fileMeta == nil || fileMeta.Source == nil {
 		return 0, fmt.Errorf("image_url_is_nil")
 	}
@@ -83,7 +292,7 @@ func getImageToken(c *gin.Context, fileMeta *types.FileMeta, model string, strea
 	}
 
 	// Whether to count image tokens at all
-	if !constant.GetMediaToken {
+	if !constant.GetMediaToken || (fileMeta.Source.IsURL() && !allowRemote) {
 		return 3 * baseTokens, nil
 	}
 
@@ -95,8 +304,18 @@ func getImageToken(c *gin.Context, fileMeta *types.FileMeta, model string, strea
 		fileMeta.Detail = "high"
 	}
 
-	// 使用统一的文件服务获取图片配置
-	config, format, err := GetImageConfig(c, fileMeta.Source)
+	// Remote image estimation must use the strict reader even on a compatibility route.
+	var cachedData *types.CachedFileData
+	var err error
+	if fileMeta.Source.IsURL() {
+		cachedData, err = loadStrictRemoteImageSource(c, fileMeta.Source, "get_image_config")
+	} else {
+		cachedData, err = LoadFileSource(c, fileMeta.Source, "get_image_config")
+	}
+	if err != nil {
+		return 0, err
+	}
+	config, format, err := imageConfigFromCache(cachedData)
 	if err != nil {
 		return 0, err
 	}
@@ -106,7 +325,7 @@ func getImageToken(c *gin.Context, fileMeta *types.FileMeta, model string, strea
 			// file type
 			return 3 * baseTokens, nil
 		}
-		return 0, errors.New(fmt.Sprintf("fail to decode image config: %s", fileMeta.GetIdentifier()))
+		return 0, errors.New("failed to decode image config")
 	}
 
 	width := config.Width
@@ -246,17 +465,14 @@ func EstimateRequestToken(c *gin.Context, meta *types.TokenCountMeta, info *rela
 		shouldFetchFiles = false
 	}
 
-	// 使用统一的文件服务获取文件类型
+	// Never pre-read a remote document, audio or native URI just to guess its type.
+	// Only OpenAI chat dimension estimation can need an actual remote image download here.
 	for _, file := range meta.Files {
-		if file.Source == nil {
+		if file == nil || file.Source == nil || file.Source.IsURL() {
 			continue
 		}
 
-		// 如果文件类型未知且需要获取，通过 MIME 类型检测
-		if file.FileType == "" || (file.Source.IsURL() && shouldFetchFiles) {
-			// 注意：这里我们直接调用 LoadFileSource 而不是 GetMimeType
-			// 因为 GetMimeType 内部可能会调用 GetFileTypeFromUrl (HEAD 请求)
-			// 而我们这里既然要计算 token，通常需要完整数据
+		if file.FileType == "" {
 			cachedData, err := LoadFileSource(c, file.Source, "token_counter")
 			if err != nil {
 				if shouldFetchFiles {
@@ -269,12 +485,15 @@ func EstimateRequestToken(c *gin.Context, meta *types.TokenCountMeta, info *rela
 	}
 
 	for i, file := range meta.Files {
+		if file == nil || file.Source == nil {
+			continue
+		}
 		switch file.FileType {
 		case types.FileTypeImage:
 			if common.IsOpenAITextModel(model) {
-				token, err := getImageToken(c, file, model, info.IsStream)
+				token, err := getImageToken(c, file, model, info.IsStream, info.RelayFormat == types.RelayFormatOpenAI)
 				if err != nil {
-					return 0, fmt.Errorf("error counting image token, media index[%d], identifier[%s], err: %v", i, file.GetIdentifier(), err)
+					return 0, fmt.Errorf("error counting image token at media index %d: %w", i, err)
 				}
 				tkm += token
 			} else {

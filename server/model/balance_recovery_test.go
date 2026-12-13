@@ -67,6 +67,9 @@ func TestDebtRecoveryDoesNotEnableManuallyDisabledUser(t *testing.T) {
 
 func TestExplicitAdminDisableOverridesDebtAutoRecovery(t *testing.T) {
 	db := setupBalanceLedgerTestDB(t)
+	if err := db.AutoMigrate(&AuthSession{}); err != nil {
+		t.Fatal(err)
+	}
 	user := createBalanceLedgerTestUser(t, db, "explicit-disable-debt", 100)
 	if _, applied, err := SettleUserBalanceDebit(user.Id, 500, "explicit-disable-settlement", "request-explicit-disable"); err != nil || !applied {
 		t.Fatalf("settle user into debt: applied=%v err=%v", applied, err)

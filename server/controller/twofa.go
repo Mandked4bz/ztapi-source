@@ -424,12 +424,18 @@ func Verify2FALogin(c *gin.Context) {
 		return
 	}
 	// 获取用户信息
-	user, err := model.GetUserById(userId, false)
+	user, err := model.GetUserWithSessionVersion(userId, false)
 	if err != nil {
 		c.JSON(http.StatusOK, gin.H{
 			"success": false,
 			"message": "用户不存在",
 		})
+		return
+	}
+	pendingVersionValue := session.Get("pending_session_version")
+	pendingVersion, versionOK := pendingVersionValue.(int64)
+	if (pendingVersionValue != nil && !versionOK) || pendingVersion != user.SessionVersion || !user.CanAccessConsoleSelfService() {
+		c.JSON(http.StatusUnauthorized, gin.H{"success": false, "code": "AUTH_REAUTH_REQUIRED", "message": "会话已过期，请重新登录"})
 		return
 	}
 
@@ -480,9 +486,10 @@ func Verify2FALogin(c *gin.Context) {
 	// 2FA验证成功，清理pending会话信息并完成登录
 	session.Delete("pending_username")
 	session.Delete("pending_user_id")
+	session.Delete("pending_session_version")
 	session.Save()
 
-	setupLogin(user, c)
+	setupLoginFromSnapshot(user, c)
 }
 
 // Admin2FAStats 管理员获取2FA统计信息

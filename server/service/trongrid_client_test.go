@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"net/http"
@@ -67,7 +68,7 @@ func TestTronGridClientReturnsOnlyValidatedIncomingUSDT(t *testing.T) {
 
 	require.NoError(t, err)
 	require.Len(t, transfers, 1)
-	require.Equal(t, "valid", transfers[0].TxID)
+	require.Equal(t, syntheticTronHash("valid"), transfers[0].TxID)
 	require.Equal(t, int64(10_370_000), transfers[0].AmountMicros)
 	require.Equal(t, testTronWallet, transfers[0].To)
 	require.Equal(t, testTronWindowMS+1000, transfers[0].BlockTimestampMS)
@@ -96,6 +97,58 @@ func TestTronGridClientFollowsBoundedFingerprintPagination(t *testing.T) {
 	require.Len(t, transfers, 2)
 }
 
+func TestTronGridClientPreservesDistinctAmountsAndFollowsDustPage(t *testing.T) {
+	const txID = "synthetic-multi-event"
+	row := func(amount string) string {
+		return tronGridTransferJSON(txID, testTronWallet, testTronUSDT, 6, amount, testTronWindowMS+1, true)
+	}
+	var calls atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls.Add(1)
+		switch r.URL.Query().Get("fingerprint") {
+		case "":
+			_, _ = fmt.Fprintf(w, `{"success":true,"data":[%s,%s],"meta":{"page_size":2,"fingerprint":"payments"}}`, row("99999"), row("0"))
+		case "payments":
+			_, _ = fmt.Fprintf(w, `{"success":true,"data":[%s,%s,%s,%s],"meta":{"page_size":4}}`, row("100000"), row("10010000"), row("10020000"), row("10010000"))
+		default:
+			t.Errorf("unexpected continuation: %s", r.URL.Query().Get("fingerprint"))
+			w.WriteHeader(http.StatusBadRequest)
+		}
+	}))
+	t.Cleanup(server.Close)
+
+	client := NewTronGridClient(server.URL, testTronGridAPIKey, server.Client())
+	transfers, err := client.ListConfirmedIncomingUSDT(context.Background(), testTronWallet, testTronUSDT, testTronWindowMS)
+	require.NoError(t, err)
+	require.Equal(t, int32(2), calls.Load())
+	require.Len(t, transfers, 3)
+	for i, amount := range []int64{100_000, 10_010_000, 10_020_000} {
+		require.Equal(t, syntheticTronHash(txID), transfers[i].TxID)
+		require.Equal(t, amount, transfers[i].AmountMicros)
+	}
+}
+
+func TestTronGridClientDoesNotTreatIncompletePageAsEmpty(t *testing.T) {
+	for name, body := range map[string]string{
+		"data absent":          `{"success":true,"meta":{}}`,
+		"data null":            `{"success":true,"data":null,"meta":{}}`,
+		"metadata absent":      `{"success":true,"data":[]}`,
+		"page size mismatch":   `{"success":true,"data":[],"meta":{"page_size":1}}`,
+		"missing continuation": `{"success":true,"data":[],"meta":{"links":{"next":"next-page"}}}`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				_, _ = w.Write([]byte(body))
+			}))
+			t.Cleanup(server.Close)
+			client := NewTronGridClient(server.URL, testTronGridAPIKey, server.Client())
+			transfers, err := client.ListConfirmedIncomingUSDT(context.Background(), testTronWallet, testTronUSDT, testTronWindowMS)
+			require.ErrorIs(t, err, ErrTronGridMalformed)
+			require.Nil(t, transfers)
+		})
+	}
+}
+
 func TestTronGridClientReturnsTypedSanitizedErrors(t *testing.T) {
 	tests := []struct {
 		name       string
@@ -105,8 +158,9 @@ func TestTronGridClientReturnsTypedSanitizedErrors(t *testing.T) {
 	}{
 		{name: "rate limited", statusCode: http.StatusTooManyRequests, body: `{"error":"quota for synthetic-secret-key"}`, want: ErrTronGridRateLimited},
 		{name: "forbidden", statusCode: http.StatusForbidden, body: `{"error":"synthetic-secret-key forbidden"}`, want: ErrTronGridForbidden},
+		{name: "partial content", statusCode: http.StatusPartialContent, body: `{"success":true,"data":[],"meta":{}}`, want: ErrTronGridUnavailable},
 		{name: "malformed json", statusCode: http.StatusOK, body: `{"data":[`, want: ErrTronGridMalformed},
-		{name: "non-integer value", statusCode: http.StatusOK, body: `{"success":true,"data":[{"transaction_id":"bad-value","block_timestamp":1787680000001,"from":"TSender","to":"T111111111111111111111111111111111","type":"Transfer","value":"10.37","confirmed":true,"token_info":{"address":"TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t","decimals":6}}],"meta":{}}`, want: ErrTronGridMalformed},
+		{name: "non-integer value", statusCode: http.StatusOK, body: fmt.Sprintf(`{"success":true,"data":[%s],"meta":{}}`, tronGridTransferJSON("bad-value", testTronWallet, testTronUSDT, 6, "10.37", testTronWindowMS+1, true)), want: ErrTronGridMalformed},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -156,5 +210,9 @@ func tronGridTransferJSON(txID, to, contract string, decimals int, value string,
       "value":%q,
       "confirmed":%t,
       "token_info":{"address":%q,"decimals":%d,"symbol":"USDT"}
-    }`, txID, timestampMS, to, value, confirmed, contract, decimals)
+    }`, syntheticTronHash(txID), timestampMS, to, value, confirmed, contract, decimals)
+}
+
+func syntheticTronHash(label string) string {
+	return fmt.Sprintf("%x", sha256.Sum256([]byte(label)))
 }

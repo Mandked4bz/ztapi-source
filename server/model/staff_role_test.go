@@ -46,13 +46,15 @@ func TestZTAPIUserDisableRollsBackWhenDisabledCacheCannotBeWritten(t *testing.T)
 		t.Fatalf("get sqlite connection: %v", err)
 	}
 	DB = db
-	if err := db.AutoMigrate(&User{}); err != nil {
+	if err := db.AutoMigrate(&User{}, &AuthSession{}); err != nil {
 		t.Fatalf("migrate user: %v", err)
 	}
 	user := User{Username: "cache-guard-user", Password: "not-used", Role: common.RoleCommonUser, Status: common.UserStatusEnabled, AffCode: "cache-guard-aff"}
+	user.SetAccessToken("local-test-management-token")
 	if err := db.Create(&user).Error; err != nil {
 		t.Fatalf("create user: %v", err)
 	}
+	createAuthResetSession(t, db, user.Id, "cache-guard")
 	wantErr := errors.New("redis write unavailable")
 	ztapiUserStatusCacheSync = func(cached User) error {
 		if cached.Id != user.Id || cached.Status != common.UserStatusDisabled {
@@ -71,11 +73,18 @@ func TestZTAPIUserDisableRollsBackWhenDisabledCacheCannotBeWritten(t *testing.T)
 	if _, err := UpdateZTAPIUserStatus(user.Id, common.RoleSupportUser, common.UserStatusDisabled, common.UserStatusEnabled); !errors.Is(err, wantErr) {
 		t.Fatalf("disable error = %v, want %v", err, wantErr)
 	}
-	var persisted User
-	if err := db.First(&persisted, user.Id).Error; err != nil {
+	persisted, err := GetUserWithSessionVersion(user.Id, false)
+	if err != nil {
 		t.Fatalf("reload user: %v", err)
 	}
 	if persisted.Status != common.UserStatusEnabled {
 		t.Fatalf("status = %d, want enabled rollback", persisted.Status)
+	}
+	if persisted.SessionVersion != user.SessionVersion || persisted.GetAccessToken() != user.GetAccessToken() {
+		t.Fatal("a rolled-back disable still revoked the management credential")
+	}
+	var live int64
+	if err := db.Model(&AuthSession{}).Where("user_id = ? AND revoked_at IS NULL", user.Id).Count(&live).Error; err != nil || live != 1 {
+		t.Fatalf("live refresh sessions after rollback = %d, err = %v", live, err)
 	}
 }

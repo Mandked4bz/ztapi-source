@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/constant"
@@ -161,6 +162,7 @@ func TestAuthRouterLegacyPublicAuthRoutesReturnNotFound(t *testing.T) {
 	}{
 		{method: http.MethodPost, path: "/api/user/login"},
 		{method: http.MethodPost, path: "/api/user/register"},
+		{method: http.MethodPost, path: "/api/user/reset"},
 		{method: http.MethodGet, path: "/api/user/logout"},
 	}
 	for _, test := range tests {
@@ -206,6 +208,112 @@ func TestAuthRouterPasswordRecoveryEndpointsExist(t *testing.T) {
 	)
 	if confirmReset.Code != http.StatusBadRequest {
 		t.Fatalf("invalid password reset confirmation status = %d, want 400; body=%s", confirmReset.Code, confirmReset.Body.String())
+	}
+}
+
+func TestAuthRouterRejectsRevokedCookieBeforeLegacyOAuthBinding(t *testing.T) {
+	db := setupZTAPIAuthRouterTestDB(t)
+	engine := newZTAPIRealRouter(t, false)
+	user := model.User{Username: "oauth-cookie-test", Password: "unused", Role: common.RoleCommonUser}
+	if err := db.Create(&user).Error; err != nil {
+		t.Fatal(err)
+	}
+	legacyCookie := issueZTAPIRealRouterLegacyCookie(t, user)
+	if _, err := model.ResetZTAPIUserPasswordByAdmin(user.Id, user.Id+1, common.RoleRootUser, "new-encoded", time.Now()); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, route := range []struct{ method, path string }{
+		{http.MethodPost, "/api/oauth/email/bind"},
+		{http.MethodPost, "/api/oauth/wechat/bind"},
+		{http.MethodGet, "/api/oauth/telegram/bind"},
+		{http.MethodGet, "/api/oauth/github"},
+	} {
+		req := httptest.NewRequest(route.method, route.path, nil)
+		req.AddCookie(legacyCookie)
+		got := httptest.NewRecorder()
+		engine.ServeHTTP(got, req)
+		if got.Code != http.StatusUnauthorized || !strings.Contains(got.Body.String(), "AUTH_REAUTH_REQUIRED") {
+			t.Fatalf("%s: status = %d, body = %s", route.path, got.Code, got.Body.String())
+		}
+	}
+}
+
+func issueZTAPIRealRouterLegacyCookie(t *testing.T, user model.User) *http.Cookie {
+	t.Helper()
+	issuer := gin.New()
+	issuer.Use(sessions.Sessions("session", cookie.NewStore([]byte("ztapi-auth-router-test"))))
+	issuer.GET("/", func(c *gin.Context) {
+		session := sessions.Default(c)
+		session.Set("id", user.Id)
+		session.Set("username", user.Username)
+		session.Set("role", user.Role)
+		session.Set("status", user.Status)
+		if err := session.Save(); err != nil {
+			t.Fatal(err)
+		}
+	})
+	issued := httptest.NewRecorder()
+	issuer.ServeHTTP(issued, httptest.NewRequest(http.MethodGet, "/", nil))
+	return issued.Result().Cookies()[0]
+}
+
+func TestAuthRouterRefreshRetryWithRevokedLegacyCookie(t *testing.T) {
+	db := setupZTAPIAuthRouterTestDB(t)
+	for _, table := range []string{"users", "auth_sessions"} {
+		if db.Migrator().HasColumn(table, "session_version") {
+			t.Fatalf("%s unexpectedly has a session_version column", table)
+		}
+	}
+	engine := newZTAPIRealRouter(t, false)
+	user := model.User{Username: "refresh-cookie-test", Password: "unused", Role: common.RoleCommonUser, Status: common.UserStatusEnabled}
+	if err := db.Create(&user).Error; err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now().UTC()
+	old, err := service.CreateZTAPISession(user.Id, user.SessionVersion, "192.0.2.11", "old", now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	legacyCookie := issueZTAPIRealRouterLegacyCookie(t, user)
+	current, err := model.ResetZTAPIUserPasswordByAdmin(user.Id, user.Id+1, common.RoleRootUser, "new-encoded", now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	requestSelf := func(token string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(http.MethodGet, "/api/user/self", nil)
+		req.Header.Set("Authorization", "Bearer "+token)
+		req.Header.Set("New-Api-User", fmt.Sprint(user.Id))
+		req.AddCookie(legacyCookie)
+		got := httptest.NewRecorder()
+		engine.ServeHTTP(got, req)
+		return got
+	}
+	refresh := func(token string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(http.MethodPost, "/api/auth/refresh", nil)
+		req.AddCookie(&http.Cookie{Name: "ztapi_refresh", Value: token})
+		req.AddCookie(legacyCookie)
+		got := httptest.NewRecorder()
+		engine.ServeHTTP(got, req)
+		return got
+	}
+	if got := requestSelf(old.AccessToken); got.Code != http.StatusUnauthorized {
+		t.Fatalf("revoked access status = %d", got.Code)
+	}
+	if got := refresh(old.RefreshToken); got.Code != http.StatusUnauthorized {
+		t.Fatalf("revoked refresh status = %d", got.Code)
+	}
+	fresh, err := service.CreateZTAPISession(user.Id, current.SessionVersion, "192.0.2.11", "current", now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rotated := refresh(fresh.RefreshToken)
+	var response ztAPIRealRouterResponse
+	if err := common.Unmarshal(rotated.Body.Bytes(), &response); err != nil || rotated.Code != http.StatusOK || response.Data.AccessToken == "" {
+		t.Fatalf("refresh with valid current session status = %d, err = %v", rotated.Code, err)
+	}
+	if got := requestSelf(response.Data.AccessToken); got.Code != http.StatusOK || !strings.Contains(got.Body.String(), `"success":true`) || got.Header().Get("Set-Cookie") == "" {
+		t.Fatalf("retry with refreshed JWT and stale legacy cookie status = %d; body=%s", got.Code, got.Body.String())
 	}
 }
 

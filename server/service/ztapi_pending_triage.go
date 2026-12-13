@@ -228,10 +228,13 @@ func reconcileZTAPIPendingXcloudZero(row model.ZTAPIRequestSettlement, now time.
 			if e.RequestID != a.UpstreamRequestID {
 				continue
 			}
-			if receipt.LogID != 0 || e.ID <= 0 || !e.ExplicitQuota || e.Quota != 0 || e.Type != ztapiXcloudLogTypeError || e.Group != group || e.ModelName != t.XcloudSource {
+			if e.ID <= 0 || !e.ExplicitQuota || e.Quota != 0 || e.Type != ztapiXcloudLogTypeError || e.Group != group || e.ModelName != t.XcloudSource ||
+				e.CreatedAt < row.CreatedAt.Add(-3*time.Second).Unix() || e.CreatedAt > a.UpdatedAt.Add(2*time.Minute).Unix() {
 				return false, nil
 			}
-			receipt = model.ZTAPIXcloudZeroReceipt{LogID: e.ID, WireID: e.RequestID, CreatedAt: e.CreatedAt, Source: e.ModelName, Group: e.Group}
+			if receipt.LogID == 0 || e.ID < receipt.LogID {
+				receipt = model.ZTAPIXcloudZeroReceipt{LogID: e.ID, WireID: e.RequestID, CreatedAt: e.CreatedAt, Source: e.ModelName, Group: e.Group}
+			}
 		}
 		if receipt.LogID == 0 {
 			return false, nil

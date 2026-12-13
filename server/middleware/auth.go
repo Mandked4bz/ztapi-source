@@ -56,6 +56,7 @@ type authenticatedIdentity struct {
 	role                    int
 	id                      int
 	status                  int
+	sessionVersion          int64
 	group                   interface{}
 	useAccessToken          bool
 	ztapiJWT                bool
@@ -64,10 +65,38 @@ type authenticatedIdentity struct {
 
 func loadAuthenticatedIdentity(c *gin.Context) (*authenticatedIdentity, bool) {
 	session := sessions.Default(c)
-	identity := &authenticatedIdentity{group: session.Get("group")}
-	usernameValue := session.Get("username")
-	if usernameValue == nil {
-		accessToken := c.Request.Header.Get("Authorization")
+	identity := &authenticatedIdentity{}
+	accessToken := c.Request.Header.Get("Authorization")
+	var user *model.User
+	if usernameValue := session.Get("username"); usernameValue != nil {
+		_, validUsername := usernameValue.(string)
+		_, validRole := session.Get("role").(int)
+		id, validID := session.Get("id").(int)
+		_, validStatus := session.Get("status").(int)
+		if !validUsername || !validRole || !validID || !validStatus {
+			c.AbortWithStatusJSON(http.StatusOK, authReauthFailure(common.TranslateMessage(c, i18n.MsgAuthUserInfoInvalid)))
+			return nil, false
+		}
+		current, err := model.GetUserWithSessionVersion(id, false)
+		if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
+			c.AbortWithStatusJSON(http.StatusInternalServerError, gin.H{
+				"success": false, "message": common.TranslateMessage(c, i18n.MsgDatabaseError),
+			})
+			return nil, false
+		}
+		if err == nil && cookieMatchesSessionVersion(session, current.SessionVersion) {
+			user = current
+		} else {
+			if accessToken == "" {
+				rejectLegacyCookie(c, session)
+				return nil, false
+			}
+			// A refreshed bearer credential must not inherit the revoked
+			// cookie's identity or step-up verification.
+			clearLegacyCookie(session)
+		}
+	}
+	if user == nil {
 		if accessToken == "" {
 			c.JSON(http.StatusUnauthorized, gin.H{
 				"success": false,
@@ -76,7 +105,6 @@ func loadAuthenticatedIdentity(c *gin.Context) (*authenticatedIdentity, bool) {
 			c.Abort()
 			return nil, false
 		}
-		var user *model.User
 		var authErr error
 		ztapiJWTParsed := false
 		parts := strings.Fields(accessToken)
@@ -85,25 +113,20 @@ func loadAuthenticatedIdentity(c *gin.Context) (*authenticatedIdentity, bool) {
 				ztapiJWTParsed = true
 				identity.ztapiJWT = true
 				if userID, parseErr := strconv.Atoi(claims.Subject); parseErr == nil {
-					user, authErr = model.GetUserById(userID, false)
+					user, authErr = model.GetUserWithSessionVersion(userID, false)
 					if errors.Is(authErr, gorm.ErrRecordNotFound) {
 						user = nil
 						authErr = nil
 					} else if authErr != nil {
 						authErr = fmt.Errorf("%w: %v", model.ErrDatabase, authErr)
+					} else if !claims.MatchesSessionVersion(user.SessionVersion) {
+						user = nil
 					}
 				}
 			}
 		}
 		if !ztapiJWTParsed {
 			user, authErr = model.ValidateAccessToken(accessToken)
-		}
-		// A bearer credential that no longer authenticates is an expired or
-		// rotated session. Saying so with 401 lets the console refresh and
-		// retry; a 200 carrying success:false reads to it as a broken page.
-		reauthStatus := http.StatusOK
-		if len(parts) == 2 && parts[0] == "Bearer" {
-			reauthStatus = http.StatusUnauthorized
 		}
 		if authErr != nil {
 			if errors.Is(authErr, model.ErrDatabase) {
@@ -113,7 +136,7 @@ func loadAuthenticatedIdentity(c *gin.Context) (*authenticatedIdentity, bool) {
 					"message": common.TranslateMessage(c, i18n.MsgDatabaseError),
 				})
 			} else {
-				c.JSON(reauthStatus, authReauthFailure(
+				c.JSON(http.StatusUnauthorized, authReauthFailure(
 					common.TranslateMessage(c, i18n.MsgAuthAccessTokenInvalid),
 				))
 			}
@@ -123,66 +146,26 @@ func loadAuthenticatedIdentity(c *gin.Context) (*authenticatedIdentity, bool) {
 		if user == nil {
 			// The credential no longer belongs to an account, so the caller is
 			// told to authenticate again rather than to read an empty success.
-			c.JSON(reauthStatus, authReauthFailure(
+			c.JSON(http.StatusUnauthorized, authReauthFailure(
 				common.TranslateMessage(c, i18n.MsgAuthUserInfoInvalid),
 			))
 			c.Abort()
 			return nil, false
 		}
-		// An account whose own record is unusable is an authorization problem,
-		// not an expired session: refreshing would change nothing.
-		if user.Username == "" || !validUserInfo(user.Username, user.Role) {
-			c.JSON(http.StatusOK, authReauthFailure(
-				common.TranslateMessage(c, i18n.MsgAuthUserInfoInvalid),
-			))
-			c.Abort()
-			return nil, false
-		}
-		identity.username = user.Username
-		identity.role = user.Role
-		identity.id = user.Id
-		identity.status = user.Status
-		identity.group = user.Group
 		identity.useAccessToken = true
-		identity.debtSuspendedCommonUser = user.IsDebtSuspendedCommonUser()
-	} else {
-		var ok bool
-		identity.username, ok = usernameValue.(string)
-		if !ok {
-			c.JSON(http.StatusOK, authReauthFailure(common.TranslateMessage(c, i18n.MsgAuthUserInfoInvalid)))
-			c.Abort()
-			return nil, false
-		}
-		identity.role, ok = session.Get("role").(int)
-		if !ok {
-			c.JSON(http.StatusOK, authReauthFailure(common.TranslateMessage(c, i18n.MsgAuthUserInfoInvalid)))
-			c.Abort()
-			return nil, false
-		}
-		identity.id, ok = session.Get("id").(int)
-		if !ok {
-			c.JSON(http.StatusOK, authReauthFailure(common.TranslateMessage(c, i18n.MsgAuthUserInfoInvalid)))
-			c.Abort()
-			return nil, false
-		}
-		identity.status, ok = session.Get("status").(int)
-		if !ok {
-			c.JSON(http.StatusOK, authReauthFailure(common.TranslateMessage(c, i18n.MsgAuthUserInfoInvalid)))
-			c.Abort()
-			return nil, false
-		}
-		currentUser, currentErr := model.GetUserById(identity.id, false)
-		if currentErr != nil || currentUser == nil {
-			c.JSON(http.StatusOK, authReauthFailure(common.TranslateMessage(c, i18n.MsgAuthUserInfoInvalid)))
-			c.Abort()
-			return nil, false
-		}
-		identity.username = currentUser.Username
-		identity.role = currentUser.Role
-		identity.status = currentUser.Status
-		identity.group = currentUser.Group
-		identity.debtSuspendedCommonUser = currentUser.IsDebtSuspendedCommonUser()
 	}
+	// The credential matches, but refreshing cannot repair the account record.
+	if !validUserInfo(user.Username, user.Role) {
+		c.AbortWithStatusJSON(http.StatusOK, authReauthFailure(common.TranslateMessage(c, i18n.MsgAuthUserInfoInvalid)))
+		return nil, false
+	}
+	identity.username = user.Username
+	identity.role = user.Role
+	identity.id = user.Id
+	identity.status = user.Status
+	identity.sessionVersion = user.SessionVersion
+	identity.group = user.Group
+	identity.debtSuspendedCommonUser = user.IsDebtSuspendedCommonUser()
 
 	apiUserIDString := c.Request.Header.Get("New-Api-User")
 	if apiUserIDString == "" {
@@ -215,11 +198,6 @@ func loadAuthenticatedIdentity(c *gin.Context) (*authenticatedIdentity, bool) {
 		c.Abort()
 		return nil, false
 	}
-	if !validUserInfo(identity.username, identity.role) {
-		c.JSON(http.StatusOK, authReauthFailure(common.TranslateMessage(c, i18n.MsgAuthUserInfoInvalid)))
-		c.Abort()
-		return nil, false
-	}
 	return identity, true
 }
 
@@ -229,6 +207,7 @@ func setAuthenticatedIdentity(c *gin.Context, identity *authenticatedIdentity) {
 	c.Set("role", identity.role)
 	c.Set("id", identity.id)
 	c.Set("status", identity.status)
+	c.Set(model.SessionVersionKey, identity.sessionVersion)
 	c.Set("group", identity.group)
 	c.Set("user_group", identity.group)
 	c.Set("use_access_token", identity.useAccessToken)
@@ -303,12 +282,61 @@ func AdminPermissionAuth(permission common.AdminPermission) func(c *gin.Context)
 
 func TryUserAuth() func(c *gin.Context) {
 	return func(c *gin.Context) {
-		session := sessions.Default(c)
-		id := session.Get("id")
-		if id != nil {
-			c.Set("id", id)
+		if user := loadVersionedCookieUser(sessions.Default(c)); user != nil && user.CanAccessConsoleSelfService() {
+			c.Set("id", user.Id)
 		}
 		c.Next()
+	}
+}
+
+func cookieMatchesSessionVersion(session sessions.Session, current int64) bool {
+	raw := session.Get(model.SessionVersionKey)
+	if raw == nil {
+		return current == 0
+	}
+	version, ok := raw.(int64)
+	return ok && version == current
+}
+
+func loadVersionedCookieUser(session sessions.Session) *model.User {
+	id, ok := session.Get("id").(int)
+	if !ok || id <= 0 {
+		return nil
+	}
+	user, err := model.GetUserWithSessionVersion(id, false)
+	if err != nil || !cookieMatchesSessionVersion(session, user.SessionVersion) {
+		return nil
+	}
+	return user
+}
+
+// LegacyCookieAuth guards OAuth handlers that use the signed cookie directly.
+// An OAuth sign-in callback may be anonymous; account binding may not.
+func LegacyCookieAuth(required bool) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		session := sessions.Default(c)
+		if !required && session.Get("id") == nil && session.Get("username") == nil {
+			c.Next()
+			return
+		}
+		user := loadVersionedCookieUser(session)
+		if user == nil || user.Status != common.UserStatusEnabled {
+			rejectLegacyCookie(c, session)
+			return
+		}
+		c.Next()
+	}
+}
+
+func rejectLegacyCookie(c *gin.Context, session sessions.Session) {
+	clearLegacyCookie(session)
+	c.AbortWithStatusJSON(http.StatusUnauthorized, authReauthFailure(common.TranslateMessage(c, i18n.MsgAuthUserInfoInvalid)))
+}
+
+func clearLegacyCookie(session sessions.Session) {
+	session.Clear()
+	if err := session.Save(); err != nil {
+		common.SysLog("failed to clear stale account cookie")
 	}
 }
 
@@ -380,13 +408,10 @@ func WssAuth(c *gin.Context) {
 func TokenOrUserAuth() func(c *gin.Context) {
 	return func(c *gin.Context) {
 		// Try session auth first (dashboard users)
-		session := sessions.Default(c)
-		if id := session.Get("id"); id != nil {
-			if status, ok := session.Get("status").(int); ok && status == common.UserStatusEnabled {
-				c.Set("id", id)
-				c.Next()
-				return
-			}
+		if user := loadVersionedCookieUser(sessions.Default(c)); user != nil && user.Status == common.UserStatusEnabled {
+			c.Set("id", user.Id)
+			c.Next()
+			return
 		}
 		// Fall back to token auth (API clients)
 		TokenAuth()(c)
@@ -739,8 +764,10 @@ func TokenAuth() func(c *gin.Context) {
 }
 
 func allowZTAPIWorkbenchImageTask(c *gin.Context, token *model.Token) bool {
-	path := c.Request.URL.Path
+	path := c.FullPath()
+	// Alias middleware may have already rewritten URL.Path.
 	return c.Request.Method == http.MethodPost && (path == "/v1/images/generations" || path == "/v1/images/edits") &&
+		c.Request.URL.Path == path && c.Request.URL.EscapedPath() == path &&
 		token.ValidZTAPIWorkbenchImageTaskScope(common.GetTimestamp())
 }
 
