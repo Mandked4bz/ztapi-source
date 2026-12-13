@@ -245,6 +245,51 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+it('renders all 36 deployed zt model names with empty owners and restores a saved allowlist in edit mode', async () => {
+  const names = [
+    'zt-claude-fable-5', 'zt-claude-fable-5-1', 'zt-claude-fable-5-2', 'zt-claude-haiku-5.5',
+    'zt-claude-opus-4.6', 'zt-claude-opus-4.7', 'zt-claude-opus-4.8', 'zt-claude-opus-5', 'zt-claude-opus-5.5',
+    'zt-claude-sonnet-4.6', 'zt-claude-sonnet-5', 'zt-claude-sonnet-5.5',
+    'zt-deepseek-v4-flash', 'zt-deepseek-v4-pro', 'zt-deepseek-v4.1-flash',
+    'zt-glm-5', 'zt-glm-5.1', 'zt-glm-5.2', 'zt-glm-5.3', 'zt-glm-5.3-flash',
+    'zt-kimi-k3', 'zt-kimi-k3.1-pro', 'zt-kimi-k3.1-pro-highspeed',
+    'zt-gp-image-2', 'zt-gpt-5.6-luna', 'zt-gpt-5.6-sol', 'zt-gpt-5.6-terra', 'zt-gpt-6-astra',
+    'zt-gpt-6-luna', 'zt-gpt-6-sol', 'zt-gpt-6.1-sol', 'zt-gpt-6.1-terra', 'zt-gpt-6.2-astra',
+    'zt-gpt-6.2-sol', 'zt-gpt-image-2.5-flare', 'zt-gpt-image-2.5-sunburst',
+  ];
+  let token = { ...enabledToken, model_limits: 'zt-gp-image-2' };
+  const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = requestUrl(input);
+    if (url.endsWith('/api/auth/refresh')) return authResponse();
+    if (url.endsWith('/api/status')) return statusResponse();
+    if (url.endsWith('/api/pricing')) return jsonResponse({ success: true, pricing_version: 'available-models-36', group_ratio: {}, usable_group: {}, data: [
+      ...names, 'zt-example-future-model',
+    ].map((model_name) => ({ ...pricing[0], model_name, owner_by: '' })) });
+    if (url.endsWith('/api/token/?model_limits_only=true')) {
+      token = { ...token, ...JSON.parse(String(init?.body)) };
+      return jsonResponse({ success: true, data: token });
+    }
+    if (url.includes('/api/token/')) return tokenPageResponse([token]);
+    return jsonResponse({ success: false }, 404);
+  });
+  vi.stubGlobal('fetch', fetchMock);
+  renderKeys();
+  fireEvent.click(await screen.findByRole('checkbox', { name: '限制可用模型' }));
+  const picker = within(screen.getByRole('group', { name: '模型权限' }));
+  for (const model of names) expect(await picker.findByRole('checkbox', { name: model })).toBeEnabled();
+  expect(picker.getAllByRole('checkbox')).toHaveLength(38);
+  expect(within(picker.getByRole('group', { name: '其他模型' })).getByRole('checkbox', { name: 'zt-example-future-model' })).toBeVisible();
+  const editName = '编辑 enabled-key 的模型权限';
+  fireEvent.click(await screen.findByRole('button', { name: editName }));
+  const editor = within(screen.getByRole('group', { name: editName }));
+  expect(editor.getByRole('checkbox', { name: 'zt-gp-image-2' })).toBeChecked();
+  fireEvent.click(editor.getByRole('checkbox', { name: 'zt-kimi-k3' }));
+  fireEvent.click(screen.getByRole('button', { name: '保存模型权限' }));
+  expect(await screen.findByText('zt-gp-image-2,zt-kimi-k3')).toBeVisible();
+  fireEvent.click(screen.getByRole('button', { name: editName }));
+  expect(within(screen.getByRole('group', { name: editName })).getByRole('checkbox', { name: 'zt-kimi-k3' })).toBeChecked();
+});
+
 describe('ZTAPI one-time API keys', () => {
   it('keeps key creation unavailable until model data has loaded', async () => {
     let resolvePricing!: (response: Response) => void;

@@ -1,7 +1,6 @@
 import {
   cleanup,
   fireEvent,
-  render,
   screen,
   waitFor,
   within,
@@ -9,6 +8,7 @@ import {
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { clearAuthSession, setAuthSession } from '../../api/client';
 import { SupportedModelsPage } from './SupportedModelsPage';
+import { render } from '../../test/render-with-router';
 
 function jsonResponse(body: unknown, status = 200) {
   return new Response(JSON.stringify(body), {
@@ -179,7 +179,7 @@ describe('SupportedModelsPage', () => {
     expect(screen.getByText('逐项查看实际售价与官网参考')).toBeVisible();
     expect(within(row).getByRole('link', { name: '测试 zt-gpt-5.4-mini' })).toHaveAttribute(
       'href',
-      '/console/test?model=zt-gpt-5.4-mini',
+      '/console/workbench/text?model=zt-gpt-5.4-mini',
     );
 
     fireEvent.click(within(row).getByRole('button', { name: '查看 zt-gpt-5.4-mini 完整价格' }));

@@ -3,7 +3,7 @@ import { RouterProvider } from 'react-router-dom';
 import { afterEach, vi } from 'vitest';
 import { clearAuthSession } from '../api/client';
 import { AppProviders } from './providers';
-import { createZTAPIRouter } from './router';
+import { createZTAPIRouter, legacyWorkbenchRedirect } from './router';
 
 const NativeRequest = globalThis.Request;
 
@@ -86,6 +86,19 @@ it('renders the models route', async () => {
   expect(screen.getAllByRole('main')).toHaveLength(1);
 });
 
+it('renders a friendly 404 with home and console links', async () => {
+  render(<RouterProvider router={createZTAPIRouter(['/unrecognized/page'])} />);
+  expect(await screen.findByRole('heading', { name: '找不到此页面' })).toBeVisible();
+  expect(screen.getByRole('link', { name: '返回首页' })).toHaveAttribute('href', '/');
+  expect(screen.getByRole('link', { name: '返回控制台' })).toHaveAttribute('href', '/console');
+});
+
+it('keeps the legacy workbench URL as a document redirect with the model query', () => {
+  const redirect = legacyWorkbenchRedirect('https://ztapi.vip/console/test?model=route-fixture');
+  expect(redirect.headers.get('Location')).toBe('/console/workbench/text?model=route-fixture');
+  expect(redirect.headers.get('X-Remix-Reload-Document')).toBe('true');
+});
+
 it.each([
   ['/docs/api', 'API 手册'],
   ['/docs/integration', '集成指南'],
@@ -117,20 +130,13 @@ it.each([
   ['/console/workbench/text', '文本工作台'],
   ['/console/workbench/image', '图像工作台'],
   ['/console/workbench/video', '视频工作台'],
-  ['/console/test', '文本工作台'],
   ['/console/guide', '使用说明'],
   ['/console/logs', '使用日志'],
   ['/console/spending', '消费预警'],
   ['/console/support', '平台客服'],
   ['/console/wallet', '余额充值'],
 ])('renders the authenticated %s route', async (path, heading) => {
-  const legacy = path === '/console/test';
-  const router = await renderWithProviders(legacy ? path + '?model=route-fixture' : path, true);
-  if (legacy) {
-    expect(router.state.location.pathname).toBe('/console/workbench/text');
-    expect(router.state.location.search).toBe('?model=route-fixture');
-    expect(router.state.historyAction).toBe('REPLACE');
-  }
+  await renderWithProviders(path, true);
 
   expect(await screen.findByRole('heading', { name: heading })).toBeInTheDocument();
 });
@@ -221,7 +227,6 @@ it.each([
   ['/console/workbench/text', true, 'Text workbench'],
   ['/console/workbench/image', true, 'Image workbench'],
   ['/console/workbench/video', true, 'Video workbench'],
-  ['/console/test', true, 'Text workbench'],
   ['/console/guide', true, 'Integration guide'],
   ['/console/logs', true, 'Usage logs'],
   ['/console/spending', true, 'Spending alerts'],

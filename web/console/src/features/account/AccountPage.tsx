@@ -1,12 +1,14 @@
-import { LoaderCircle, MailCheck, ShieldCheck } from 'lucide-react';
+import { KeyRound, LoaderCircle, MailCheck, ShieldCheck } from 'lucide-react';
 import { useEffect, useState, type FormEvent } from 'react';
 import { apiClient } from '../../api/client';
+import { useAuth } from '../../auth/session';
 import { useLocale } from '../../i18n/locale';
 
 type AccountProfile = {
   email: string;
   pendingEmail: string;
   emailVerified: boolean;
+  hasPassword: boolean | null;
 };
 
 function parseAccountProfile(value: unknown): AccountProfile {
@@ -22,10 +24,85 @@ function parseAccountProfile(value: unknown): AccountProfile {
     email,
     pendingEmail,
     emailVerified: candidate.email_verified === true && email !== '',
+    hasPassword: typeof candidate.has_password === 'boolean' ? candidate.has_password : null,
   };
 }
 
 const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+function LoginPasswordPanel({ hasPassword }: { hasPassword: boolean }) {
+  const { t } = useLocale();
+  const { finishPasswordUpdate } = useAuth();
+  const [original, setOriginal] = useState('');
+  const [password, setPassword] = useState('');
+  const [confirmation, setConfirmation] = useState('');
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState('');
+
+  async function savePassword(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (pending) return;
+    if (hasPassword && !original) {
+      setError(t('请输入原密码'));
+      return;
+    }
+    if ([...password].length < 10 || new TextEncoder().encode(password).length > 256) {
+      setError(t('密码至少 10 个字符，最多 256 字节'));
+      return;
+    }
+    if (password !== confirmation) {
+      setError(t('两次输入的密码不一致'));
+      return;
+    }
+    setPending(true);
+    setError('');
+    try {
+      await apiClient.put('/user/self', {
+        password,
+        ...(hasPassword ? { original_password: original } : {}),
+      });
+      finishPasswordUpdate();
+    } catch {
+      setError(t(hasPassword ? '密码修改失败，请检查原密码后重试。' : '密码设置失败，请重试。'));
+      setPending(false);
+    }
+  }
+
+  return (
+    <section className="console-panel" aria-labelledby="account-password-heading">
+      <div className="console-panel__heading">
+        <KeyRound aria-hidden="true" />
+        <h2 id="account-password-heading">{t('登录密码')}</h2>
+      </div>
+      <form className="key-form" onSubmit={savePassword} noValidate>
+        {hasPassword && (
+          <div className="console-field key-form__wide">
+            <label htmlFor="account-original-password">{t('原密码')}</label>
+            <input id="account-original-password" type="password" autoComplete="current-password" required
+              value={original} onChange={(event) => setOriginal(event.target.value)} disabled={pending} />
+          </div>
+        )}
+        <div className="console-field">
+          <label htmlFor="account-new-password">{t('新密码')}</label>
+          <input id="account-new-password" type="password" autoComplete="new-password" required
+            value={password} onChange={(event) => setPassword(event.target.value)} disabled={pending} />
+        </div>
+        <div className="console-field">
+          <label htmlFor="account-confirm-password">{t('确认新密码')}</label>
+          <input id="account-confirm-password" type="password" autoComplete="new-password" required
+            value={confirmation} onChange={(event) => setConfirmation(event.target.value)} disabled={pending} />
+        </div>
+        {error && <div className="console-alert key-form__wide" role="alert">{error}</div>}
+        <div className="console-actions key-form__wide">
+          <button className="console-button console-button--primary" type="submit" disabled={pending}>
+            {pending && <LoaderCircle size={16} aria-hidden="true" />}
+            {t(hasPassword ? '修改登录密码' : '设置登录密码')}
+          </button>
+        </div>
+      </form>
+    </section>
+  );
+}
 
 export function AccountPage() {
   const { t } = useLocale();
@@ -93,7 +170,10 @@ export function AccountPage() {
         '/user/self/email',
         { email: normalized, verification_code: code },
       );
-      setProfile({ email: normalized, pendingEmail: '', emailVerified: true });
+      setProfile((current) => ({
+        email: normalized, pendingEmail: '', emailVerified: true,
+        hasPassword: current?.hasPassword ?? null,
+      }));
       setCodeRequested(false);
       setVerificationCode('');
     } catch {
@@ -197,6 +277,7 @@ export function AccountPage() {
           </form>
         )}
       </section>
+      {profile?.hasPassword != null && <LoginPasswordPanel hasPassword={profile.hasPassword} />}
     </div>
   );
 }

@@ -8,7 +8,7 @@ import { InlineNotice } from './InlineNotice';
 import { PasswordField } from './PasswordField';
 import { validateRegistrationInput } from './RegisterPage';
 import { useLocale } from '../../i18n/locale';
-import { consoleReturnTo } from './return-to';
+import { consoleReturnTo, isWorkbenchDestination } from './return-to';
 
 export function LoginPage() {
   const { t } = useLocale();
@@ -75,7 +75,9 @@ export function LoginPage() {
 
     try {
       await login({ username: username.trim(), password });
-      navigate(consoleReturnTo(location.search), { replace: true });
+      const target = consoleReturnTo(location.search);
+      if (isWorkbenchDestination(target)) window.location.replace(target);
+      else navigate(target, { replace: true });
     } catch (error) {
       setServerError(authErrorMessage(error));
     } finally {
@@ -89,6 +91,9 @@ export function LoginPage() {
       title={t('登录 ZTAPI')}
       intro={t('进入控制台，管理 API Key、调用记录与用量。')}
     >
+      {location.state?.passwordUpdated === true && (
+        <p className="console-status console-status--success" role="status">{t('密码已保存，请使用新密码重新登录。')}</p>
+      )}
       <form className="auth-form" onSubmit={handleSubmit} noValidate>
         <InlineNotice message={serverError} />
         <div className="auth-field">

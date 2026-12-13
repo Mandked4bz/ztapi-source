@@ -1,8 +1,9 @@
 import {
   createBrowserRouter,
   createMemoryRouter,
+  Link,
   Navigate,
-  useLocation,
+  redirectDocument,
   type RouteObject,
 } from 'react-router-dom';
 import { ProtectedRoute, PublicOnlyRoute } from '../auth/session';
@@ -24,6 +25,8 @@ import { AccountPage } from '../features/account/AccountPage';
 import { SupportPage } from '../features/support/SupportPage';
 import { SpendingPage } from '../features/spending/SpendingPage';
 import { ReferralPage } from '../features/referrals/ReferralPage';
+import { PublicHeader } from '../components/layout/PublicHeader';
+import { useLocale } from '../i18n/locale';
 
 const routes: RouteObject[] = [
   {
@@ -113,7 +116,7 @@ const routes: RouteObject[] = [
       },
       {
         path: 'test',
-        element: <LegacyWorkbenchRedirect />,
+        loader: ({ request }) => legacyWorkbenchRedirect(request.url),
       },
       {
         path: 'guide',
@@ -171,11 +174,28 @@ const routes: RouteObject[] = [
       },
     ],
   },
+  { path: '*', element: <NotFoundPage /> },
 ];
 
-function LegacyWorkbenchRedirect() {
-  const location = useLocation();
-  return <Navigate replace to={`/console/workbench/text${location.search}`} />;
+export function legacyWorkbenchRedirect(url: string) {
+  return redirectDocument(`/console/workbench/text${new URL(url).search}`);
+}
+
+function NotFoundPage() {
+  const { t } = useLocale();
+  return (
+    <>
+      <PublicHeader />
+      <main className="public-shell" style={{ paddingBlock: '48px' }}>
+        <h1>{t('找不到此页面')}</h1>
+        <p>{t('页面可能已移动，或地址有误。')}</p>
+        <div className="console-actions">
+          <Link className="button-link button-link--secondary" to="/">{t('返回首页')}</Link>
+          <Link className="button-link button-link--primary" to="/console">{t('返回控制台')}</Link>
+        </div>
+      </main>
+    </>
+  );
 }
 
 export function createZTAPIRouter(initialEntries?: string[]) {

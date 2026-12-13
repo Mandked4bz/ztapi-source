@@ -621,3 +621,33 @@ func TestUpdateTokenNormalizesRestrictionPersistence(t *testing.T) {
 		t.Fatalf("status/expiry not preserved: status=%d expiry=%d", stored.Status, stored.ExpiredTime)
 	}
 }
+
+func TestUpdateTokenModelLimitsOnlyPreservesQuotaAndTaskKey(t *testing.T) {
+	db := setupTokenControllerTestDB(t)
+	seedEnabledPublicModel(t, db, "zt-gpt-5.5")
+	token, _ := seedToken(t, db, 44, "model-allowlist-edit")
+	if err := db.Model(token).Updates(map[string]any{"remain_quota": 234, "used_quota": 567, "status": common.TokenStatusDisabled}).Error; err != nil {
+		t.Fatal(err)
+	}
+	body := map[string]any{
+		"id": token.Id, "model_limits_enabled": true, "model_limits": "zt-gpt-5.5", "remain_quota": 999, "name": "ignored",
+	}
+	ctx, recorder := newAuthenticatedContext(t, http.MethodPut, "/api/token/?model_limits_only=true", body, 44)
+	UpdateToken(ctx)
+	if !decodeAPIResponse(t, recorder).Success {
+		t.Fatalf("model allowlist update failed: %s", recorder.Body.String())
+	}
+	stored, err := model.GetTokenByIds(token.Id, 44)
+	if err != nil || !stored.ModelLimitsEnabled || stored.ModelLimits != "zt-gpt-5.5" ||
+		stored.RemainQuota != 234 || stored.UsedQuota != 567 || stored.Status != common.TokenStatusDisabled || stored.Name != token.Name {
+		t.Fatal("model allowlist update changed fields outside the allowlist or did not save it")
+	}
+	task, _ := seedToken(t, db, 44, model.ZTAPIWorkbenchImageKeyPrefix+"test")
+	body["id"] = task.Id
+	ctx, recorder = newAuthenticatedContext(t, http.MethodPut, "/api/token/?model_limits_only=true", body, 44)
+	UpdateToken(ctx)
+	ctx.Writer.WriteHeaderNow()
+	if recorder.Code != http.StatusForbidden {
+		t.Fatalf("workbench key edit status %d, want 403", recorder.Code)
+	}
+}

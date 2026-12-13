@@ -6,6 +6,7 @@ import {
   ChevronRight,
   Copy,
   KeyRound,
+  Pencil,
   Plus,
   RefreshCw,
   Trash2,
@@ -36,6 +37,68 @@ import { localeTag, useLocale } from '../../i18n/locale';
 
 const TOKEN_STATUS_ENABLED = 1;
 const TOKEN_STATUS_DISABLED = 2;
+const modelFamilies = ['OpenAI', 'Claude', 'Gemini', 'DeepSeek', 'GLM', 'Kimi', 'Qwen', 'other'] as const;
+
+function ModelRestrictionPicker({ name, enabled, selected, models, onToggle, onModel, disabled }: {
+  name: string;
+  enabled: boolean;
+  selected: string[];
+  models: PricingModel[];
+  onToggle: (enabled: boolean) => void;
+  onModel: (model: string, checked: boolean) => void;
+  disabled?: boolean;
+}) {
+  const { t } = useLocale();
+  const groups = useMemo(() => {
+    const grouped = new Map<string, string[]>();
+    const names = new Set<string>();
+    for (const model of models) {
+      if (names.has(model.model_name)) continue;
+      names.add(model.model_name);
+      const family = getPublicModelFamily(model.model_name, model.owner_by, model.provider_family) ?? 'other';
+      const options = grouped.get(family) ?? [];
+      options.push(model.model_name);
+      grouped.set(family, options);
+    }
+    const previous = selected.filter((model) => !names.has(model));
+    if (previous.length) grouped.set('unpublished', previous);
+    return grouped;
+  }, [models, selected]);
+  return (
+    <fieldset disabled={disabled} className="key-form__fieldset key-form__wide">
+      <legend>{name}</legend>
+      <label className="console-check">
+        <input checked={enabled} type="checkbox" onChange={(event) => onToggle(event.target.checked)} />
+        {t('限制可用模型')}
+      </label>
+      {enabled && (
+        <div className="key-model-options">
+          {[...modelFamilies, 'unpublished'].map((family) => {
+            const options = groups.get(family);
+            if (!options?.length) return null;
+            const heading = family === 'other' ? t('其他模型') : family === 'unpublished' ? t('已下架的模型') : family;
+            return (
+              <div className="key-model-options__group" role="group" aria-label={heading} key={family}>
+                <strong>{heading}</strong>
+                {options.map((model) => (
+                  <label className="console-check" key={model}>
+                    <input type="checkbox" checked={selected.includes(model)} onChange={(event) => onModel(model, event.target.checked)} />
+                    {model}
+                  </label>
+                ))}
+              </div>
+            );
+          })}
+          {!groups.size && <p className="console-empty-inline">{t('暂无可限制的公开模型')}</p>}
+        </div>
+      )}
+    </fieldset>
+  );
+}
+
+function selectModel(selected: string[], model: string, checked: boolean) {
+  return checked ? [...new Set([...selected, model])] : selected.filter((name) => name !== model);
+}
 
 interface KeyForm {
   name: string;
@@ -302,18 +365,14 @@ export function KeysPage() {
   );
   const [copiedTokenID, setCopiedTokenID] = useState<number | null>(null);
   const [keyActionError, setKeyActionError] = useState<string | null>(null);
+  const [modelEditor, setModelEditor] = useState<{ id: number; name: string; enabled: boolean; selected: string[] } | null>(null);
+  const [modelEditorError, setModelEditorError] = useState('');
   const copiedTimer = useRef<number | undefined>(undefined);
   const { secretPending, showOneTimeSecret } = useOneTimeSecret();
   const blocker = useBlocker(secretPending);
 
   const publicModels = useMemo(
-    () =>
-      pricing
-        .filter(
-          (model) =>
-            getPublicModelFamily(model.model_name, model.owner_by) !== null,
-        )
-        .sort((a, b) => a.model_name.localeCompare(b.model_name)),
+    () => [...pricing].sort((a, b) => a.model_name.localeCompare(b.model_name)),
     [pricing],
   );
 
@@ -405,6 +464,40 @@ export function KeysPage() {
       revalidateTokenPage(updatedPage);
     } catch {
       setOperationError(true);
+    } finally {
+      setBusyTokenID(null);
+    }
+  }
+
+  async function saveModelLimits(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!modelEditor || busyTokenID !== null || creationStatus !== 'ready') return;
+    if (modelEditor.enabled && !modelEditor.selected.length) {
+      setModelEditorError(t('请至少选择一个模型'));
+      return;
+    }
+    if (modelEditor.enabled && modelEditor.selected.some(
+      (name) => !publicModels.some((model) => model.model_name === name),
+    )) {
+      setModelEditorError(t('请取消勾选已下架的模型后再保存。'));
+      return;
+    }
+    const updatedPage = tokenPageNumber;
+    setBusyTokenID(modelEditor.id);
+    setModelEditorError('');
+    try {
+      const updated = parseUserTokenResponse(await apiClient.put('/token/?model_limits_only=true', {
+        id: modelEditor.id,
+        model_limits_enabled: modelEditor.enabled,
+        model_limits: modelEditor.enabled ? modelEditor.selected.join(',') : '',
+      }));
+      commitTokenMutation(updatedPage, (current) => ({
+        ...current, items: current.items.map((item) => item.id === updated.id ? updated : item),
+      }));
+      revalidateTokenPage(updatedPage);
+      setModelEditor(null);
+    } catch {
+      setModelEditorError(t('模型权限更新失败，请重试。'));
     } finally {
       setBusyTokenID(null);
     }
@@ -578,51 +671,10 @@ export function KeysPage() {
             </div>
           )}
 
-          <fieldset className="key-form__fieldset key-form__wide">
-            <legend>{t('模型权限')}</legend>
-            <label className="console-check">
-              <input
-                checked={form.restrictModels}
-                type="checkbox"
-                onChange={(event) =>
-                  setForm((current) => ({
-                    ...current,
-                    restrictModels: event.target.checked,
-                  }))
-                }
-              />
-              {t('限制可用模型')}
-            </label>
-            {form.restrictModels && (
-              <div className="key-model-options">
-                {publicModels.map((model) => (
-                  <label className="console-check" key={model.model_name}>
-                    <input
-                      checked={form.selectedModels.includes(model.model_name)}
-                      type="checkbox"
-                      onChange={(event) =>
-                        setForm((current) => ({
-                          ...current,
-                          selectedModels: event.target.checked
-                            ? [...current.selectedModels, model.model_name]
-                            : current.selectedModels.filter(
-                                (name) => name !== model.model_name,
-                              ),
-                        }))
-                      }
-                    />
-                    {model.model_name}
-                  </label>
-                ))}
-                {publicModels.length === 0 && (
-                  <p className="console-empty-inline">{t('暂无可限制的公开模型')}</p>
-                )}
-              </div>
-            )}
-            {formErrors.models && (
-              <p className="console-field__error">{t(formErrors.models)}</p>
-            )}
-          </fieldset>
+          <ModelRestrictionPicker name={t('模型权限')} enabled={form.restrictModels} selected={form.selectedModels} models={publicModels}
+            onToggle={(restrictModels) => setForm((prev) => ({ ...prev, restrictModels }))}
+            onModel={(model, checked) => setForm((prev) => ({ ...prev, selectedModels: selectModel(prev.selectedModels, model, checked) }))} />
+          {formErrors.models && <p className="console-field__error key-form__wide">{t(formErrors.models)}</p>}
 
           <fieldset className="key-form__fieldset">
             <legend>{t('额度限制')}</legend>
@@ -712,6 +764,19 @@ export function KeysPage() {
             <span>{t('{{count}} 个', { count: tokenPage.total })}</span>
           )}
         </div>
+        {modelEditor && (
+          <form className="key-form" onSubmit={saveModelLimits}>
+            <ModelRestrictionPicker name={t('编辑 {{name}} 的模型权限', { name: modelEditor.name })}
+              enabled={modelEditor.enabled} selected={modelEditor.selected} models={publicModels} disabled={busyTokenID !== null}
+              onToggle={(enabled) => setModelEditor((prev) => prev && ({ ...prev, enabled }))}
+              onModel={(model, checked) => setModelEditor((prev) => prev && ({ ...prev, selected: selectModel(prev.selected, model, checked) }))} />
+            {modelEditorError && <p className="console-alert key-form__wide" role="alert">{modelEditorError}</p>}
+            <div className="console-actions key-form__wide">
+              <button className="console-button console-button--primary" type="submit" disabled={busyTokenID !== null || creationStatus !== 'ready'}>{t('保存模型权限')}</button>
+              <button className="console-button console-button--secondary" type="button" disabled={busyTokenID !== null} onClick={() => setModelEditor(null)}>{t('取消')}</button>
+            </div>
+          </form>
+        )}
         {tokenLoadStatus === 'loading' && (
           <div className="console-state" aria-live="polite" aria-busy="true">
             {t('正在加载密钥...')}
@@ -837,6 +902,17 @@ export function KeysPage() {
                       </td>
                       <td>
                         <div className="console-actions">
+                          <button className="console-icon-action" type="button" disabled={busyTokenID !== null || creationStatus !== 'ready'}
+                            aria-label={t('编辑 {{name}} 的模型权限', { name: token.name })} title={t('编辑模型权限')}
+                            onClick={() => {
+                              setModelEditorError('');
+                              setModelEditor({
+                                id: token.id, name: token.name, enabled: token.model_limits_enabled,
+                                selected: [...new Set(token.model_limits.split(',').map((value) => value.trim()).filter(Boolean))],
+                              });
+                            }}>
+                            <Pencil size={16} aria-hidden="true" />
+                          </button>
                           <button
                             className="console-icon-action"
                             disabled={busyTokenID === token.id}

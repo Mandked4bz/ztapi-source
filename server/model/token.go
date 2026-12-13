@@ -301,6 +301,32 @@ func (token *Token) Update() (err error) {
 	return err
 }
 
+func (token *Token) UpdatePublicModelLimits(enabled bool, limits string) (*Token, error) {
+	// Do not overwrite quota, status, or other settings from the old token read.
+	if err := DB.Model(&Token{}).Where("id = ? AND user_id = ? AND workbench_only = ?", token.Id, token.UserId, false).
+		Updates(map[string]any{"model_limits_enabled": enabled, "model_limits": limits}).Error; err != nil {
+		return nil, err
+	}
+	current, err := GetTokenByIds(token.Id, token.UserId)
+	if err != nil {
+		return nil, err
+	}
+	if current.WorkbenchOnly || current.IsZTAPIWorkbenchImageTask() {
+		return nil, errors.New("workbench task key cannot be edited")
+	}
+	if common.RedisEnabled {
+		if err := cacheDeleteToken(token.KeyHash); err != nil {
+			return nil, errors.New("token model limits saved but cache invalidation failed")
+		}
+		if current.KeyHash != token.KeyHash {
+			if err := cacheDeleteToken(current.KeyHash); err != nil {
+				return nil, errors.New("token model limits saved but cache invalidation failed")
+			}
+		}
+	}
+	return current, nil
+}
+
 func (token *Token) SelectUpdate() (err error) {
 	defer func() {
 		if shouldUpdateRedis(true, err) {

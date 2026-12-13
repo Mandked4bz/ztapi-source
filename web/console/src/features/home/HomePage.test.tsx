@@ -147,23 +147,23 @@ describe('ZTAPI public homepage', () => {
     renderHomePage();
     const navigation = await screen.findByRole('navigation', { name: '公共导航' });
     const expected = [
-      ['模型市场', '/models'],
+      ['模型与价格', '/models'],
       ['API 文档', '/docs/integration'],
-      ['快速接入', '/#quickstart'],
-      ['工单客服', '/console/support'],
-      ['用户交流群', 'https://t.me/ztapivip'],
-      ['登录', '/login'],
-      ['开始使用', '/register'],
+      ['客户端', '/client'],
+      ['推广返利', '/console/referrals'],
     ];
     for (const [name, href] of expected) {
       expect(within(navigation).getByRole('link', { name })).toHaveAttribute('href', href);
     }
+    const support = within(screen.getByRole('region', { name: '支持与社区' }));
+    expect(support.getByRole('link', { name: '工单客服' })).toHaveAttribute('href', '/console/support');
+    expect(support.getByRole('link', { name: '用户交流群' })).toHaveAttribute('href', 'https://t.me/ztapivip');
   });
 
   it('opens the mobile menu and restores focus when Escape closes it', async () => {
     renderHomePage();
     const menu = await screen.findByRole('button', { name: '打开导航菜单' });
-    const navigation = screen.getByRole('navigation', { name: '公共导航' });
+    const navigation = document.getElementById('public-navigation');
     menu.focus();
     fireEvent.click(menu);
     expect(navigation).toHaveAttribute('data-open', 'true');

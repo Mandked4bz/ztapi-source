@@ -404,54 +404,33 @@ svg {
   opacity: 0.5;
 }
 
-/* ---------- Segmented toggles ---------- */
+/* ---------- Compact environment controls ---------- */
 
-.language-toggle,
-.theme-toggle {
-  display: inline-flex;
-  align-items: center;
-  height: 34px;
-  padding: 3px;
-  gap: 2px;
-  border: 1px solid var(--border);
-  border-radius: var(--r-pill);
-  background: var(--surface-2);
-}
-
-.language-toggle > span {
-  color: var(--text-3);
-  font-size: var(--fs-xs);
-  padding: 0 1px;
-}
-
-.language-toggle button,
-.theme-toggle button {
+.compact-toggle {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 5px;
-  height: 26px;
-  min-width: 30px;
-  padding: 0 9px;
-  border: 0;
-  border-radius: var(--r-pill);
+  flex: 0 0 auto;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: var(--r-sm);
   background: transparent;
-  color: var(--text-3);
+  color: var(--text-2);
   font-size: var(--fs-xs);
   font-weight: 600;
   transition: background-color var(--fast) var(--ease), color var(--fast) var(--ease);
 }
 
-.language-toggle button:hover,
-.theme-toggle button:hover {
+.compact-toggle:hover {
+  background: var(--surface-2);
   color: var(--text);
 }
 
-.language-toggle button[aria-pressed='true'],
-.theme-toggle button[aria-pressed='true'] {
-  background: var(--surface);
-  color: var(--text);
-  box-shadow: var(--shadow-sm);
+.compact-toggle:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 2px;
 }
 
 /* ---------- Status pills ---------- */

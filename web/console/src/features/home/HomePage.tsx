@@ -107,7 +107,7 @@ export function HomePage() {
                     <code>{endpoint.url}</code>
                     <button
                       type="button"
-                      className="gateway-endpoint-pill__copy"
+                      className="button-link--secondary gateway-endpoint-pill__copy"
                       onClick={() => void handleCopyEndpoint(endpoint.id, endpoint.url)}
                       aria-label={t(endpoint.copyLabel)}
                       title={t(endpoint.copyLabel)}
@@ -230,8 +230,14 @@ export function HomePage() {
             <Link to="/models">{t('模型与价格')}</Link>
             <Link to="/docs/integration">{t('集成指南')}</Link>
             <Link to="/docs/resource-disclosure">{t('资源来源与价格说明')}</Link>
-            <Link to="/console/support">{t('工单客服')}</Link>
           </nav>
+          <section className="public-footer__support" aria-labelledby="footer-support-heading">
+            <h2 id="footer-support-heading">{t('支持与社区')}</h2>
+            <div className="public-footer__links">
+              <Link to="/console/support">{t('工单客服')}</Link>
+              <a href="https://t.me/ztapivip" target="_blank" rel="noopener noreferrer">{t('用户交流群')}</a>
+            </div>
+          </section>
         </div>
       </footer>
     </div>

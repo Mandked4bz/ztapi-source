@@ -9,6 +9,7 @@ import {
 } from 'react';
 import { Navigate, useLocation } from 'react-router-dom';
 import {
+  clearAuthSession,
   getAuthSession,
   getAuthSessionExpiryMs,
   login as loginRequest,
@@ -19,7 +20,7 @@ import {
 } from '../api/client';
 import type { AuthCredentials, AuthUser } from '../api/contracts';
 import { useLocale } from '../i18n/locale';
-import { consoleReturnTo } from '../features/auth/return-to';
+import { consoleReturnTo, isWorkbenchDestination } from '../features/auth/return-to';
 
 type AuthState =
   | { status: 'loading'; user: null }
@@ -27,6 +28,8 @@ type AuthState =
   | { status: 'authenticated'; user: AuthUser };
 
 type AuthContextValue = AuthState & {
+  passwordUpdated: boolean;
+  finishPasswordUpdate: () => void;
   login: (credentials: AuthCredentials) => Promise<void>;
   register: (credentials: AuthCredentials) => Promise<void>;
   logout: () => Promise<void>;
@@ -38,6 +41,7 @@ const PROACTIVE_REFRESH_LEAD_MS = 120_000;
 const MIN_PROACTIVE_REFRESH_DELAY_MS = 30_000;
 
 export function AuthProvider({ children }: PropsWithChildren) {
+  const [passwordUpdated, setPasswordUpdated] = useState(false);
   const [state, setState] = useState<AuthState>({
     status: 'loading',
     user: null,
@@ -120,24 +124,36 @@ export function AuthProvider({ children }: PropsWithChildren) {
   const value = useMemo<AuthContextValue>(
     () => ({
       ...state,
+      passwordUpdated,
+      finishPasswordUpdate: () => {
+        setPasswordUpdated(true);
+        clearAuthSession();
+      },
       login: async (credentials) => {
         await loginRequest(credentials);
+        setPasswordUpdated(false);
       },
       register: async (credentials) => {
         await registerRequest(credentials);
+        setPasswordUpdated(false);
       },
-      logout: logoutSession,
+      logout: async () => {
+        await logoutSession();
+        setPasswordUpdated(false);
+      },
     }),
-    [state],
+    [state, passwordUpdated],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }
 
-export function useAuth() {
+export function useAuth(): AuthContextValue;
+export function useAuth(optional: true): AuthContextValue | null;
+export function useAuth(optional = false) {
   const context = useContext(AuthContext);
 
-  if (context === null) {
+  if (context === null && !optional) {
     throw new Error('useAuth must be used within AuthProvider.');
   }
 
@@ -155,7 +171,7 @@ function SessionLoading() {
 }
 
 export function ProtectedRoute({ children }: { children: ReactNode }) {
-  const { status } = useAuth();
+  const { status, passwordUpdated } = useAuth();
   const location = useLocation();
 
   if (status === 'loading') {
@@ -163,7 +179,8 @@ export function ProtectedRoute({ children }: { children: ReactNode }) {
   }
 
   if (status === 'unauthenticated') {
-    return <Navigate to={`/login?redirect=${encodeURIComponent(`${location.pathname}${location.search}${location.hash}`)}`} replace />;
+    return <Navigate to={`/login?redirect=${encodeURIComponent(`${location.pathname}${location.search}${location.hash}`)}`} replace
+      state={passwordUpdated ? { passwordUpdated: true } : undefined} />;
   }
 
   return children;
@@ -178,8 +195,14 @@ export function PublicOnlyRoute({ children }: { children: ReactNode }) {
   }
 
   if (status === 'authenticated') {
-    return <Navigate to={consoleReturnTo(location.search)} replace />;
+    const target = consoleReturnTo(location.search);
+    return isWorkbenchDestination(target) ? <ReplaceDocument target={target} /> : <Navigate to={target} replace />;
   }
 
   return children;
+}
+
+function ReplaceDocument({ target }: { target: string }) {
+  useEffect(() => window.location.replace(target), [target]);
+  return <SessionLoading />;
 }

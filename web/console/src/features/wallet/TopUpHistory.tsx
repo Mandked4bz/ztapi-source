@@ -2,6 +2,7 @@ import { ChevronLeft, ChevronRight, RefreshCw } from 'lucide-react';
 import { useCallback, useState } from 'react';
 import { apiClient } from '../../api/client';
 import { parseUserTopUpPage } from '../../api/contracts';
+import type { UserTopUp } from '../../api/contracts';
 import { formatAccountUnits } from './AccountBalance';
 import { useAccountResource } from './useAccountResource';
 import { localeTag, useLocale, type Locale } from '../../i18n/locale';
@@ -14,6 +15,21 @@ const statusLabels: Record<string, string> = {
 
 export function formatTopUpTime(timestamp: number, locale: Locale = 'zh-CN') {
   return timestamp > 0 ? new Date(timestamp * 1000).toLocaleString(localeTag(locale), { hour12: false }) : '--';
+}
+
+function topUpAmount(item: UserTopUp, locale: Locale) {
+  const channel = item.payment_provider || item.payment_method;
+  if (['balance', 'manual', 'offline', 'admin', 'gift', 'grant', 'free_grant'].includes(channel)) {
+    return { amount: formatAccountUnits(item.amount), credit: item.amount };
+  }
+  const currency = channel === 'usdt_trc20' ? 'USDT'
+    : ['epay', 'alipay', 'wxpay', 'wechat', 'cny', 'cny_epay'].includes(channel) ? 'CNY'
+    : channel === 'stripe' ? 'USD' : null;
+  const amount = new Intl.NumberFormat(localeTag(locale), {
+    minimumFractionDigits: 2, maximumFractionDigits: 6,
+  }).format(item.money);
+  const credit = channel === 'stripe' ? item.money : currency || ['creem', 'waffo', 'waffo_pancake'].includes(channel) ? item.amount : undefined;
+  return { amount: currency ? `${amount} ${currency}` : amount, currencyUnknown: currency === null, credit };
 }
 
 export function TopUpHistory() {
@@ -42,15 +58,18 @@ export function TopUpHistory() {
                 <th scope="col">{t('订单号 / 创建时间')}</th><th scope="col">{t('订单金额')}</th>
                 <th scope="col">{t('已入账余额 (U)')}</th><th scope="col">{t('状态')}</th><th scope="col">{t('到账时间')}</th>
               </tr></thead>
-              <tbody>{history.data.items.map((item) => (
+              <tbody>{history.data.items.map((item) => {
+                const orderAmount = topUpAmount(item, locale);
+                return (
                 <tr key={item.id}>
                   <td><code>{item.trade_no}</code><small>{formatTopUpTime(item.create_time, locale)}</small></td>
-                  <td data-label={t('订单金额')}>{item.payment_provider === 'usdt_trc20' ? `${item.money.toFixed(2)} USDT` : '--'}</td>
-                  <td data-label={t('已入账余额 (U)')}>{item.status === 'success' && item.payment_provider === 'usdt_trc20' ? formatAccountUnits(item.amount) : '--'}</td>
+                  <td data-label={t('订单金额')}>{orderAmount.amount}{orderAmount.currencyUnknown && <small>{t('币种未记录')}</small>}</td>
+                  <td data-label={t('已入账余额 (U)')}>{item.status === 'success' && orderAmount.credit !== undefined ? formatAccountUnits(orderAmount.credit) : '--'}</td>
                   <td data-label={t('状态')}><span className={`console-status console-status--${item.status === 'success' ? 'success' : 'info'}`}>{t(statusLabels[item.status] ?? '待核验')}</span></td>
                   <td data-label={t('到账时间')}>{item.status === 'success' ? formatTopUpTime(item.complete_time, locale) : '--'}</td>
                 </tr>
-              ))}</tbody>
+                );
+              })}</tbody>
             </table>
           </div>
         )}

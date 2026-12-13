@@ -9,7 +9,7 @@ import { InlineNotice } from './InlineNotice';
 import { PasswordField } from './PasswordField';
 import { useLocale } from '../../i18n/locale';
 import { captureInvitation, clearInvitation } from '../referrals/invitation';
-import { consoleReturnTo } from './return-to';
+import { consoleReturnTo, isWorkbenchDestination } from './return-to';
 import { referralsApi } from '../../api/referrals';
 
 const USERNAME_ERROR =
@@ -194,7 +194,9 @@ export function RegisterPage() {
         ...(inviteCode === undefined ? {} : { invite_code: inviteCode }),
       });
       clearInvitation();
-      navigate(consoleReturnTo(location.search), { replace: true });
+      const target = consoleReturnTo(location.search);
+      if (isWorkbenchDestination(target)) window.location.replace(target);
+      else navigate(target, { replace: true });
     } catch (error) {
       setServerError(t(authErrorMessage(error)));
       // Every challenge is single use, so a failed attempt needs a fresh one.
