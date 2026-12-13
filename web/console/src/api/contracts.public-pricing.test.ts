@@ -63,7 +63,11 @@ describe('managed anonymous pricing projection', () => {
     expect(getPublicModelFamily('gpt-misleading', 'openai', 'anthropic')).toBe('Claude');
     expect(getPublicModelFamily('zt-gpt-public', '', 'openai')).toBe('OpenAI');
     expect(getPublicModelFamily('zt-gemini-public', '', 'google')).toBe('Gemini');
-    expect(getPublicModelFamily('gpt-misleading', 'openai', 'qwen')).toBeNull();
+    expect(getPublicModelFamily('gpt-misleading', 'openai', 'qwen')).toBe('Qwen');
+    expect(getPublicModelFamily('zt-gp-image-2', '')).toBe('OpenAI');
+    expect(getPublicModelFamily('zt-deepseek-v4', '')).toBe('DeepSeek');
+    expect(getPublicModelFamily('zt-kimi-k3', '')).toBe('Kimi');
+    expect(getPublicModelFamily('zt-glm-5', '')).toBe('GLM');
   });
 
   it.each([

@@ -149,7 +149,7 @@ func TestZTAPIAdministratorCreatedUserCanLogin(t *testing.T) {
 	loginZTAPIPasswordUser(t, engine, created.Username, password)
 }
 
-func TestLegacyPasswordEncodingRemainsBcryptCompatible(t *testing.T) {
+func TestLegacyPasswordChangeMigratesToArgon2id(t *testing.T) {
 	currentHash, err := common.Password2Hash("legacy-password")
 	if err != nil {
 		t.Fatal(err)
@@ -158,17 +158,57 @@ func TestLegacyPasswordEncodingRemainsBcryptCompatible(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !common.ValidatePasswordAndHash("legacy-replacement", updatedHash) {
-		t.Fatal("legacy password update no longer produces a bcrypt-compatible hash")
+	if !service.VerifyZTAPIPassword("legacy-replacement", updatedHash) {
+		t.Fatal("legacy password update did not generate a verifiable Argon2id hash")
 	}
-	if _, isZTAPI := service.ZTAPIPasswordHashOrDummy(updatedHash); isZTAPI {
-		t.Fatal("legacy bcrypt account was unexpectedly migrated to the ZTAPI password scheme")
+}
+
+func TestZTAPIFirstPasswordPreservesProfileAndEnablesLogin(t *testing.T) {
+	db := setupZTAPIAuthControllerTest(t)
+	engine := newZTAPIUserPasswordEngine()
+	user := model.User{Username: "first-password-username", DisplayName: "Original profile", Status: common.UserStatusEnabled, Role: common.RoleCommonUser, Group: "default", AffCode: "first-password"}
+	if err := db.Create(&user).Error; err != nil {
+		t.Fatal(err)
+	}
+	managementToken := seedUserManagementCredential(t, db, user.Id)
+	assertHasPassword := func(token string, expected bool) {
+		t.Helper()
+		res := performZTAPIUserPasswordRequest(engine, http.MethodGet, "/user/self", token, user.Id, "")
+		var body struct {
+			Success bool           `json:"success"`
+			Data    map[string]any `json:"data"`
+		}
+		if err := common.Unmarshal(res.Body.Bytes(), &body); err != nil || !body.Success || body.Data["has_password"] != expected {
+			t.Fatalf("expected has_password=%v with a successful profile response", expected)
+		}
+		if _, present := body.Data["password"]; present {
+			t.Fatal("self profile exposed password data")
+		}
+	}
+	assertHasPassword(managementToken, false)
+	short := performZTAPIUserPasswordRequest(engine, http.MethodPut, "/user/self", managementToken, user.Id, `{"password":"too short"}`)
+	if bytes.Contains(short.Body.Bytes(), []byte(`"success":true`)) {
+		t.Fatal("first password accepted a value rejected by registration")
+	}
+	assertHasPassword(managementToken, false)
+	const password = "new-sign-in-password"
+	res := performZTAPIUserPasswordRequest(engine, http.MethodPut, "/user/self", managementToken, user.Id,
+		fmt.Sprintf(`{"password":%q}`, password))
+	assertZTAPIPasswordUpdateSucceeded(t, res)
+	assertZTAPIStoredPassword(t, db, user.Id, password)
+	assertUserCredentialsRevoked(t, db, user.Id, managementToken)
+	login := loginZTAPIPasswordUser(t, engine, user.Username, password)
+	assertHasPassword(login.Data.AccessToken, true)
+	var saved model.User
+	if err := db.First(&saved, user.Id).Error; err != nil || saved.Username != user.Username || saved.DisplayName != user.DisplayName {
+		t.Fatal("password-only form modified profile fields")
 	}
 }
 
 func newZTAPIUserPasswordEngine() *gin.Engine {
 	engine := newZTAPIAuthControllerEngine()
 	engine.Use(sessions.Sessions("session", cookie.NewStore([]byte("ztapi-password-test"))))
+	engine.GET("/user/self", middleware.UserAuth(), GetSelf)
 	engine.PUT("/user/self", middleware.UserAuth(), UpdateSelf)
 	engine.PUT("/user/", middleware.AdminAuth(), UpdateUser)
 	engine.POST("/user/", middleware.AdminAuth(), CreateUser)

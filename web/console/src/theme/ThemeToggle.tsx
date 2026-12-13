@@ -5,29 +5,13 @@ import { useTheme } from './theme';
 export function ThemeToggle() {
   const { t } = useLocale();
   const { theme, setTheme } = useTheme();
+  const next = theme === 'light' ? 'dark' : 'light';
+  const Icon = next === 'light' ? Sun : Moon;
+  const label = t(next === 'light' ? '切换为亮系' : '切换为暗系');
 
   return (
-    <div className="theme-toggle" role="group" aria-label={t('主题')}>
-      <button
-        type="button"
-        aria-label={t('亮系')}
-        title={t('切换为亮系')}
-        aria-pressed={theme === 'light'}
-        onClick={() => setTheme('light')}
-      >
-        <Sun size={13} aria-hidden="true" />
-        <span>{t('亮系')}</span>
-      </button>
-      <button
-        type="button"
-        aria-label={t('暗系')}
-        title={t('切换为暗系')}
-        aria-pressed={theme === 'dark'}
-        onClick={() => setTheme('dark')}
-      >
-        <Moon size={13} aria-hidden="true" />
-        <span>{t('暗系')}</span>
-      </button>
-    </div>
+    <button className="theme-toggle compact-toggle" type="button" aria-label={label} title={label} onClick={() => setTheme(next)}>
+      <Icon size={17} aria-hidden="true" />
+    </button>
   );
 }

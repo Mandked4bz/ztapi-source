@@ -36,8 +36,8 @@ describe('ConsoleShell navigation', () => {
     const productMode = screen.getByRole('group', { name: '产品模式' });
     expect(within(productMode).getByRole('link', { name: '控制台' })).toHaveAttribute('href', '/console');
     expect(within(productMode).getByRole('link', { name: '工作台' })).toHaveAttribute('href', '/console/workbench/text');
-    expect(screen.getByRole('group', { name: '语言' })).toBeInTheDocument();
-    expect(screen.getByRole('group', { name: '主题' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '切换到英文' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '切换为亮系' })).toBeInTheDocument();
   });
 
   it('opens the separate desktop download page through document navigation', () => {

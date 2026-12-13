@@ -149,7 +149,13 @@ try {
     await expect(page).toHaveURL(`${origin}/console/referrals`);
     await expect(page.getByRole('heading', { name: text('推广返利', 'Referral Rewards'), exact: true })).toBeVisible();
     await expect(page.getByText('150.123456', { exact: true })).toBeVisible();
-    await expect(page.locator('.console-header').getByRole('link', { name: text('推广返利', 'Referral Rewards'), exact: true })).toBeInViewport();
+    const referralName = text('推广返利', 'Referral Rewards');
+    await expect(page.locator('.console-header').getByRole('link', { name: referralName, exact: true })).toHaveCount(0);
+    const referralEntry = page.locator('.console-sidebar').getByRole('link', { name: referralName, exact: true });
+    await expect(referralEntry).toHaveAttribute('href', '/console/referrals');
+    await expect(referralEntry).toHaveAttribute('aria-current', 'page');
+    await referralEntry.scrollIntoViewIfNeeded();
+    await expect(referralEntry).toBeInViewport();
     await checkLayout(page, `${locale}-${width}-ready`);
     await page.getByRole('button', { name: text('复制邀请链接', 'Copy invitation link') }).click();
     assert.equal(await page.evaluate(() => window.__referralClipboard), `${origin}/register?invite=zt-ref-abc`);

@@ -50,20 +50,11 @@ describe('theme system', () => {
       </LocaleProvider>,
     );
 
-    expect(screen.getByRole('group', { name: '主题' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: '亮系' })).toHaveAttribute(
-      'aria-pressed',
-      'false',
-    );
-
-    fireEvent.click(screen.getByRole('button', { name: '亮系' }));
+    fireEvent.click(screen.getByRole('button', { name: '切换为亮系' }));
 
     expect(document.documentElement).toHaveAttribute('data-theme', 'light');
     expect(document.documentElement.style.colorScheme).toBe('light');
     expect(localStorage.getItem('ztapi.theme')).toBe('light');
-    expect(screen.getByRole('button', { name: '亮系' })).toHaveAttribute(
-      'aria-pressed',
-      'true',
-    );
+    expect(screen.getByRole('button', { name: '切换为暗系' })).toHaveAttribute('title', '切换为暗系');
   });
 });

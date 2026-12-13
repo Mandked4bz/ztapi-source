@@ -411,11 +411,13 @@ func GetAffCode(c *gin.Context) {
 func GetSelf(c *gin.Context) {
 	id := c.GetInt("id")
 	userRole := c.GetInt("role")
-	user, err := model.GetUserById(id, false)
+	user, err := model.GetUserById(id, true)
 	if err != nil {
 		common.ApiError(c, err)
 		return
 	}
+	hasPassword := user.Password != ""
+	user.Password = ""
 	// Hide admin remarks: set to empty to trigger omitempty tag, ensuring the remark field is not included in JSON returned to regular users
 	user.Remark = ""
 
@@ -435,6 +437,7 @@ func GetSelf(c *gin.Context) {
 		"email":             user.Email,
 		"pending_email":     userSetting.PendingEmail,
 		"email_verified":    user.Email != "",
+		"has_password":      hasPassword,
 		"github_id":         user.GitHubId,
 		"discord_id":        user.DiscordId,
 		"oidc_id":           user.OidcId,
@@ -694,9 +697,32 @@ func AdminClearUserBinding(c *gin.Context) {
 
 func UpdateSelf(c *gin.Context) {
 	var requestData map[string]interface{}
-	err := json.NewDecoder(c.Request.Body).Decode(&requestData)
+	err := common.DecodeJson(c.Request.Body, &requestData)
 	if err != nil {
 		common.ApiErrorI18n(c, i18n.MsgInvalidParams)
+		return
+	}
+
+	if rawPassword, hasPassword := requestData["password"]; hasPassword &&
+		requestData["username"] == nil && requestData["display_name"] == nil &&
+		requestData["sidebar_modules"] == nil && requestData["language"] == nil {
+		password, ok := rawPassword.(string)
+		if !ok || password == "" {
+			common.ApiErrorI18n(c, i18n.MsgInvalidParams)
+			return
+		}
+		original, _ := requestData["original_password"].(string)
+		id := c.GetInt("id")
+		encoded, previous, err := prepareUpdatedPassword(original, password, id)
+		if err == nil {
+			user := model.User{Id: id}
+			err = user.UpdateOnlyEncodedPassword(encoded, previous)
+		}
+		if err != nil {
+			common.ApiError(c, err)
+			return
+		}
+		common.ApiSuccess(c, nil)
 		return
 	}
 
@@ -758,12 +784,12 @@ func UpdateSelf(c *gin.Context) {
 
 	// 原有的用户信息更新逻辑
 	var user model.User
-	requestDataBytes, err := json.Marshal(requestData)
+	requestDataBytes, err := common.Marshal(requestData)
 	if err != nil {
 		common.ApiErrorI18n(c, i18n.MsgInvalidParams)
 		return
 	}
-	err = json.Unmarshal(requestDataBytes, &user)
+	err = common.Unmarshal(requestDataBytes, &user)
 	if err != nil {
 		common.ApiErrorI18n(c, i18n.MsgInvalidParams)
 		return
@@ -829,14 +855,8 @@ func verifyStoredPassword(password string, encodedHash string) bool {
 	return common.ValidatePasswordAndHash(password, encodedHash)
 }
 
-func encodeUpdatedPassword(currentHash string, password string) (string, error) {
-	if strings.HasPrefix(currentHash, "$argon2id$") {
-		return service.HashZTAPIPassword(password)
-	}
-	if err := common.Validate.Var(password, "min=8,max=20"); err != nil {
-		return "", err
-	}
-	return common.Password2Hash(password)
+func encodeUpdatedPassword(_ string, password string) (string, error) {
+	return service.HashZTAPIPassword(password)
 }
 
 func DeleteUser(c *gin.Context) {

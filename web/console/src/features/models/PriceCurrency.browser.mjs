@@ -41,6 +41,14 @@ try {
       return route.continue();
     });
     const page = await context.newPage();
+    const switchLanguage = async (from) => {
+      const english = from === 'en';
+      if (width < 981) {
+        await page.getByRole('button', { name: english ? 'Open navigation menu' : '打开导航菜单' }).click();
+      }
+      await page.getByRole('button', { name: english ? 'Switch to Chinese' : '切换到英文' }).click();
+      if (width < 981) await page.keyboard.press('Escape');
+    };
     page.on('pageerror', (error) => report.browserErrors.push(error.message));
     page.on('console', (message) => {
       if (message.type() === 'error' && !message.text().includes('401') && !message.text().includes('503')) report.browserErrors.push(message.text());
@@ -86,11 +94,11 @@ try {
     await expect(opus.getByText('2.5045 U / 1M tokens', { exact: true }).first()).toBeVisible();
     await opus.scrollIntoViewIfNeeded(); await capture('catalog-u');
     await page.getByRole('button', { name: '人民币', exact: true }).click();
-    await page.getByRole('button', { name: '切换到英文' }).click();
+    await switchLanguage('zh-CN');
     await expect(page.getByRole('button', { name: 'CNY', exact: true })).toHaveAttribute('aria-pressed', 'true');
     await expect(opus.getByText('18.2829 CNY / 1M tokens', { exact: true }).first()).toBeVisible();
     await capture('catalog-cny-english');
-    await page.getByRole('button', { name: 'Switch to Chinese' }).click();
+    await switchLanguage('en');
     rate = 0;
     await page.reload();
     await expect(page.getByRole('tablist', { name: '厂商分类' }).getByRole('tab').first()).toHaveAttribute('aria-selected', 'true');
@@ -119,7 +127,7 @@ try {
     sourceAvailable = true;
     await page.getByRole('button', { name: '重新加载对应源码' }).click();
     await expect(page.getByRole('link', { name: '获取当前版本对应源码' })).toHaveAttribute('href', source.data.source_url);
-    await page.getByRole('button', { name: '切换到英文' }).click();
+    await switchLanguage('zh-CN');
     await expect(page.getByRole('heading', { level: 1, name: 'Open-source license', exact: true })).toBeVisible();
     await capture('license-retry-english');
     await context.close();

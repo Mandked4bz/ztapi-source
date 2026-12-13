@@ -1,8 +1,19 @@
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { RouterProvider } from 'react-router-dom';
-import { afterEach, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, expect, it, vi } from 'vitest';
 import { AppProviders } from '../../app/providers';
 import { createZTAPIRouter } from '../../app/router';
+import { getAuthSession } from '../../api/client';
+
+const NativeRequest = globalThis.Request;
+beforeAll(() => {
+  globalThis.Request = class TestRequest extends NativeRequest {
+    constructor(input: RequestInfo | URL, init?: RequestInit) {
+      super(input, init && { ...init, signal: undefined });
+    }
+  };
+});
+afterAll(() => { globalThis.Request = NativeRequest; });
 
 function response(body: unknown, status = 200) {
   return new Response(JSON.stringify(body), {
@@ -74,4 +85,36 @@ it('lets a signed-in user add and verify an email later', async () => {
     });
   });
   expect(await screen.findByText('邮箱已验证，可用于找回密码。')).toBeInTheDocument();
+});
+
+it.each([false, true])('sets or changes the password using current-password requirement %s', async (hasPassword) => {
+  const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = urlOf(input);
+    if (url.endsWith('/auth/refresh')) return response({
+      success: true,
+      data: { access_token: 'current-session', expires_in: 900, user: { id: 7, username: 'alice', role: 1, group: 'default' } },
+    });
+    if (url.endsWith('/user/self') && init?.method !== 'PUT') return response({
+      success: true, data: { has_password: hasPassword, email: '', pending_email: '', email_verified: false },
+    });
+    return response({ success: true, data: null });
+  });
+  vi.stubGlobal('fetch', fetchMock);
+  render(<AppProviders><RouterProvider router={createZTAPIRouter(['/console/account'])} /></AppProviders>);
+  const submit = await screen.findByRole('button', { name: hasPassword ? '修改登录密码' : '设置登录密码' });
+  if (hasPassword) fireEvent.change(screen.getByLabelText('原密码'), { target: { value: 'previous-password' } });
+  else expect(screen.queryByLabelText('原密码')).toBeNull();
+  fireEvent.change(screen.getByLabelText('新密码', { exact: true }), { target: { value: 'another-password' } });
+  fireEvent.change(screen.getByLabelText('确认新密码'), { target: { value: 'does-not-match' } });
+  fireEvent.click(submit);
+  expect(screen.getByRole('alert')).toHaveTextContent('两次输入的密码不一致');
+  expect(fetchMock.mock.calls.some(([, init]) => init?.method === 'PUT')).toBe(false);
+  fireEvent.change(screen.getByLabelText('确认新密码'), { target: { value: 'another-password' } });
+  fireEvent.click(submit);
+  expect(await screen.findByText('密码已保存，请使用新密码重新登录。')).toBeInTheDocument();
+  const put = fetchMock.mock.calls.find(([, init]) => init?.method === 'PUT');
+  expect(JSON.parse(String(put?.[1]?.body))).toEqual({
+    password: 'another-password', ...(hasPassword ? { original_password: 'previous-password' } : {}),
+  });
+  expect(getAuthSession()).toBeNull();
 });

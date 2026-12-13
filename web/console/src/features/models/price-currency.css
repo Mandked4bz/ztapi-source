@@ -10,7 +10,7 @@
 .price-currency__switch {
   display: inline-flex;
   flex-shrink: 0;
-  border: 1px solid var(--border, #353740);
+  border: 1px solid var(--border);
   border-radius: 6px;
   overflow: hidden;
 }
@@ -28,8 +28,8 @@
 }
 
 .price-currency__switch button[aria-pressed="true"] {
-  background: var(--accent, #4264ee);
-  color: #fff;
+  background: var(--text);
+  color: var(--surface);
 }
 
 .price-currency__switch button:disabled {
@@ -38,7 +38,7 @@
 }
 
 .price-currency__switch button:focus-visible {
-  outline: 2px solid var(--accent, #4264ee);
+  outline: 2px solid var(--brand);
   outline-offset: -3px;
 }
 
@@ -48,6 +48,6 @@
   margin: 0;
   font-size: 12px;
   line-height: 1.6;
-  color: var(--text-muted, #9a9eac);
+  color: var(--text-2);
   overflow-wrap: anywhere;
 }

@@ -502,7 +502,7 @@ export function ModelPricingMarket({
                           <a
                             className="market-icon-btn market-icon-btn--test"
                             aria-label={t('测试 {{name}}', { name: entry.modelName })}
-                            href={`/console/test?model=${encodeURIComponent(entry.modelName)}`}
+                            href={`/console/workbench/text?model=${encodeURIComponent(entry.modelName)}`}
                             title={t('立即测试')}
                           >
                             <FlaskConical aria-hidden="true" size={14} />
@@ -612,7 +612,7 @@ export function ModelPricingMarket({
                       <a
                         className="market-icon-btn market-icon-btn--test"
                         aria-label={t('测试 {{name}}', { name: entry.modelName })}
-                        href={`/console/test?model=${encodeURIComponent(entry.modelName)}`}
+                        href={`/console/workbench/text?model=${encodeURIComponent(entry.modelName)}`}
                       >
                         <FlaskConical aria-hidden="true" size={13} />
                         <span>{t('立即测试')}</span>

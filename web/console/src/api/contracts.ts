@@ -127,7 +127,7 @@ export interface UserTopUp {
   status: string;
 }
 
-export type PublicModelFamily = 'OpenAI' | 'Claude' | 'Gemini';
+export type PublicModelFamily = 'OpenAI' | 'Claude' | 'Gemini' | 'DeepSeek' | 'GLM' | 'Kimi' | 'Qwen';
 
 export type UserModelProtocol =
   | 'openai_compatible'
@@ -959,29 +959,24 @@ export function getPublicModelFamily(
   ownerBy = '',
   providerFamily?: string,
 ): PublicModelFamily | null {
-  if (providerFamily !== undefined) {
-    const families: Record<string, PublicModelFamily> = {
-      openai: 'OpenAI', anthropic: 'Claude', google: 'Gemini',
-    };
-    return families[providerFamily] ?? null;
-  }
-  const name = modelName.trim().toLowerCase();
+  const families = new Map<string, PublicModelFamily>([
+    ['openai', 'OpenAI'], ['anthropic', 'Claude'], ['claude', 'Claude'],
+    ['google', 'Gemini'], ['gemini', 'Gemini'], ['deepseek', 'DeepSeek'],
+    ['glm', 'GLM'], ['zhipu', 'GLM'], ['moonshot', 'Kimi'], ['kimi', 'Kimi'],
+    ['qwen', 'Qwen'], ['alibaba', 'Qwen'],
+  ]);
+  const publishedFamily = providerFamily?.trim().toLowerCase();
+  if (publishedFamily) return families.get(publishedFamily) ?? null;
+  const name = modelName.trim().toLowerCase().replace(/^zt-/, '');
+  if (/^(?:gpt|chatgpt|dall-e|gp-image|text-embedding)-|^o[134](?:-|$)/.test(name)) return 'OpenAI';
+  if (/^claude(?:-|$)/.test(name)) return 'Claude';
+  if (/^gemini(?:-|$)/.test(name)) return 'Gemini';
+  if (/^deepseek(?:-|$)/.test(name)) return 'DeepSeek';
+  if (/^glm(?:-|$)/.test(name)) return 'GLM';
+  if (/^(?:kimi|moonshot)(?:-|$)/.test(name)) return 'Kimi';
+  if (/^qwen(?:[0-9-]|$)/.test(name)) return 'Qwen';
   const owner = ownerBy.trim().toLowerCase();
-
-  if (
-    name.startsWith('gpt-') ||
-    name.startsWith('chatgpt-') ||
-    /^o[134](?:-|$)/.test(name) ||
-    owner === 'openai'
-  ) {
-    return 'OpenAI';
-  }
-  if (name.startsWith('claude-') || owner === 'anthropic') {
-    return 'Claude';
-  }
-  if (name.startsWith('gemini-') || owner === 'google') {
-    return 'Gemini';
-  }
+  if (families.has(owner)) return families.get(owner) ?? null;
   return null;
 }
 

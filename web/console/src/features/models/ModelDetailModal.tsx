@@ -209,7 +209,7 @@ export function ModelDetailModal({
           {mode === 'console' && entry.canTestInConsole ? (
             <a
               className="market-btn market-btn--primary"
-              href={`/console/test?model=${encodeURIComponent(entry.modelName)}`}
+              href={`/console/workbench/text?model=${encodeURIComponent(entry.modelName)}`}
             >
               <FlaskConical aria-hidden="true" size={14} />
               <span>{t('立即测试')}</span>
@@ -220,10 +220,10 @@ export function ModelDetailModal({
               <ExternalLink aria-hidden="true" size={13} />
             </Link>
           ) : (
-            <a className="market-btn market-btn--secondary" href="/console/guide">
+            <Link className="market-btn market-btn--secondary" to="/console/guide">
               <span>{t('客户端接入配置')}</span>
               <ExternalLink aria-hidden="true" size={13} />
-            </a>
+            </Link>
           )}
         </div>
 

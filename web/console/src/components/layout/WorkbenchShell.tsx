@@ -37,7 +37,7 @@ export function WorkbenchShell() {
             ))}
           </div>
           <div className="console-nav-group" role="group" aria-label={t('平台支持')}>
-            <NavLink className="console-nav__link" to="/console/support">
+            <NavLink className="console-nav__link" to="/console/support" reloadDocument>
               <LifeBuoy size={18} aria-hidden="true" />
               <span>{t('平台客服')}</span>
             </NavLink>

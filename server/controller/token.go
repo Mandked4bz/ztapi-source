@@ -455,6 +455,10 @@ func DeleteToken(c *gin.Context) {
 func UpdateToken(c *gin.Context) {
 	userId := c.GetInt("id")
 	statusOnly := c.Query("status_only")
+	if c.Query("model_limits_only") == "true" {
+		updateTokenModelLimits(c, userId)
+		return
+	}
 	token := model.Token{}
 	err := c.ShouldBindJSON(&token)
 	if err != nil {
@@ -526,6 +530,36 @@ func UpdateToken(c *gin.Context) {
 		"message": "",
 		"data":    buildMaskedTokenResponse(cleanToken),
 	})
+}
+
+func updateTokenModelLimits(c *gin.Context, userID int) {
+	var request struct {
+		ID      int    `json:"id"`
+		Enabled *bool  `json:"model_limits_enabled"`
+		Limits  string `json:"model_limits"`
+	}
+	if err := c.ShouldBindJSON(&request); err != nil || request.ID <= 0 || request.Enabled == nil {
+		common.ApiErrorI18n(c, i18n.MsgInvalidParams)
+		return
+	}
+	token, err := model.GetTokenByIds(request.ID, userID)
+	if err != nil {
+		common.ApiError(c, err)
+		return
+	}
+	if token.WorkbenchOnly || token.IsZTAPIWorkbenchImageTask() {
+		c.Status(http.StatusForbidden)
+		return
+	}
+	limits, err := normalizeTokenModelLimits(request.Limits, *request.Enabled)
+	if err == nil {
+		token, err = token.UpdatePublicModelLimits(*request.Enabled, limits)
+	}
+	if err != nil {
+		common.ApiError(c, err)
+		return
+	}
+	common.ApiSuccess(c, buildMaskedTokenResponse(token))
 }
 
 type TokenBatch struct {

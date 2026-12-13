@@ -14,8 +14,8 @@ import { useLocale } from '../../i18n/locale';
 import { formatUnitPrice, modelPrices, type PriceDisplay } from '../models/pricing';
 import { PriceCurrencyControl, usePriceDisplay } from '../models/PriceCurrencyControl';
 
-const families: PublicModelFamily[] = ['OpenAI', 'Claude', 'Gemini'];
-const preferredModels: Record<PublicModelFamily, string> = {
+const families = ['OpenAI', 'Claude', 'Gemini'] as const satisfies readonly PublicModelFamily[];
+const preferredModels: Record<(typeof families)[number], string> = {
   OpenAI: 'zt-gpt-5.6-sol',
   Claude: 'zt-claude-sonnet-5',
   Gemini: 'zt-gemini-3.5-flash',

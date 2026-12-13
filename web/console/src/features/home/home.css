@@ -168,10 +168,10 @@
   gap: 5px;
   min-height: 30px;
   padding: 0 10px;
-  border: 1px solid var(--brand-line);
+  border: 1px solid var(--border);
   border-radius: var(--r-sm);
-  background: var(--brand-soft);
-  color: var(--brand);
+  background: transparent;
+  color: var(--text-2);
   font-size: var(--fs-xs);
   font-weight: 600;
   cursor: pointer;
@@ -179,8 +179,8 @@
 }
 
 .gateway-endpoint-pill__copy:hover {
-  background: var(--action);
-  color: var(--action-ink);
+  background: var(--surface-2);
+  color: var(--text);
 }
 
 .home-disclosure-wrap {
@@ -203,6 +203,17 @@
 
 .public-footer__links a:hover {
   color: var(--brand);
+}
+
+.public-footer__support {
+  padding-block: 14px;
+}
+
+.public-footer__support h2 {
+  margin: 0 0 8px;
+  color: var(--text);
+  font-size: var(--fs-sm);
+  font-weight: 600;
 }
 
 .gateway-hero__actions {

@@ -9,3 +9,7 @@ export function consoleReturnTo(search: string): string {
     return '/console';
   }
 }
+
+export function isWorkbenchDestination(path: string): boolean {
+  return /^\/console\/workbench(?:[/?#]|$)/.test(path);
+}
