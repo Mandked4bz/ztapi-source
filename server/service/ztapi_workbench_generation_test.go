@@ -371,11 +371,39 @@ func TestZTAPIWorkbenchGenerationNativeMessagesPolicyAndWire(t *testing.T) {
 		out, err := ZTAPIWorkbenchPinnedMessagesWireOutput(c, []byte(wire(public, adaptive, 8192)), price)
 		require.NoError(t, err, effort)
 		require.Equal(t, 8192, out)
+
+		// Outbound text check with adaptive control:
+		session.workbenchGeneration = workbenchGenerationControl{mode: "adaptive", effort: effort}
+		session.workbenchImage = nil
+		require.NoError(t, check(adaptive, 8192), effort)
+		require.Error(t, check("", 8192), effort)
+		otherEffort := "low"
+		if effort == "low" {
+			otherEffort = "high"
+		}
+		require.Error(t, check(fmt.Sprintf(`,"thinking":{"type":"adaptive"},"output_config":{"effort":%q}`, otherEffort), 8192), effort)
+
+		// Image authorization + outbound image check with adaptive control:
 		adaptiveImg := bytes.Replace(workbenchVisionWire(format, workbenchVisionBlock(format, "image/webp", workbenchVisionWebP)),
 			[]byte(workbenchVisionPublic), []byte(public), 1)
 		adaptiveImg = bytes.Replace(adaptiveImg, []byte(`"max_tokens":64`), []byte(`"max_tokens":8192`+adaptive), 1)
-		_, err = ZTAPIWorkbenchAuthorizeImageWire(adaptiveImg, price, format, cap)
+		authImg, totals, err := authorizeWorkbenchImageWire(adaptiveImg, price, format, cap)
 		require.NoError(t, err, effort)
+		require.Equal(t, workbenchGenerationControl{mode: "adaptive", effort: effort}, authImg.generation)
+		session.row.ReservedQuota = authImg.ReservedQuota
+		session.row.WorkbenchOutboundMax = len(adaptiveImg) + 512
+		session.workbenchImage = &workbenchImageDispatch{
+			authorized:   authImg,
+			parts:        totals.parts,
+			upstream:     source,
+			protocol:     format,
+			nonImageSize: len(adaptiveImg) - totals.encodedBytes,
+		}
+		outImg := bytes.Replace(adaptiveImg, []byte(public), []byte(source), 1)
+		imgReq := httptest.NewRequest(http.MethodPost, info.ChannelBaseUrl+model.ZTAPIWorkbenchMessagesPath, bytes.NewReader(outImg))
+		imgReq.Header.Set("Content-Type", "application/json")
+		require.NoError(t, CheckZTAPIWorkbenchOutbound(info, imgReq), effort)
+		session.workbenchImage = nil
 	}
 	_, err = ZTAPIWorkbenchPinnedMessagesWireOutput(c, []byte(wire(public, `,"thinking":{"type":"disabled"}`, 8192)), price)
 	require.ErrorIs(t, err, model.ErrZTAPISettlementInvalid)

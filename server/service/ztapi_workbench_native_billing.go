@@ -400,7 +400,11 @@ func adoptZTAPIWorkbenchHold(c *gin.Context, amount int, info *relaycommon.Relay
 		}
 	} else {
 		control := image.authorized.generation
-		if control.effort != "" && !slices.Contains(generation.efforts, control.effort) ||
+		allowedEfforts := generation.efforts
+		if control.mode != "" {
+			allowedEfforts = generation.adaptiveEfforts
+		}
+		if control.effort != "" && !slices.Contains(allowedEfforts, control.effort) ||
 			control.budget != 0 && !generation.allowsBudget(control.budget) {
 			return workbenchRelayError(http.StatusConflict)
 		}
@@ -550,8 +554,8 @@ func CheckZTAPIWorkbenchOutbound(info *relaycommon.RelayInfo, req *http.Request)
 			strings.TrimSuffix(info.ChannelBaseUrl, "/"), e)
 		if e.PinnedChannelID <= 0 || !approvedPin || info.ChannelType != constant.ChannelTypeOpenAI ||
 			snapshot.PublicName != s.row.PublicModel || upstream != e.UpstreamModel ||
-			(s.workbenchGeneration.budget != 0 && (!messages || chatMode || e.UpstreamProtocol != "messages" || info.RelayFormat != types.RelayFormatClaude)) ||
-			(s.workbenchGeneration.effort != "" && (messages || info.RelayFormat != types.RelayFormatOpenAIResponses ||
+			((s.workbenchGeneration.budget != 0 || s.workbenchGeneration.mode != "") && (!messages || chatMode || e.UpstreamProtocol != "messages" || info.RelayFormat != types.RelayFormatClaude)) ||
+			(s.workbenchGeneration.mode == "" && s.workbenchGeneration.effort != "" && (messages || info.RelayFormat != types.RelayFormatOpenAIResponses ||
 				chatMode && e.UpstreamProtocol != "chat-completions" || !chatMode && e.UpstreamProtocol != "responses")) {
 			return model.ErrZTAPISettlementConflict
 		}
