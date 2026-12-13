@@ -391,13 +391,12 @@ func TestZTAPIWorkbenchGenerationNativeMessagesPolicyAndWire(t *testing.T) {
 		require.NoError(t, err, effort)
 		require.Equal(t, workbenchGenerationControl{mode: "adaptive", effort: effort}, authImg.generation)
 		session.row.ReservedQuota = authImg.ReservedQuota
-		session.row.WorkbenchOutboundMax = len(adaptiveImg) + 512
+		session.row.WorkbenchOutboundMax = len(adaptiveImg)
 		session.workbenchImage = &workbenchImageDispatch{
-			authorized:   authImg,
-			parts:        totals.parts,
-			upstream:     source,
-			protocol:     format,
-			nonImageSize: len(adaptiveImg) - totals.encodedBytes,
+			authorized: authImg,
+			parts:      totals.parts,
+			upstream:   source,
+			protocol:   format,
 		}
 		outImg := bytes.Replace(adaptiveImg, []byte(public), []byte(source), 1)
 		imgReq := httptest.NewRequest(http.MethodPost, info.ChannelBaseUrl+model.ZTAPIWorkbenchMessagesPath, bytes.NewReader(outImg))

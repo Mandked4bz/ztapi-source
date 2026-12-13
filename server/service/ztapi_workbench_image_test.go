@@ -99,7 +99,9 @@ func TestZTAPIWorkbenchImageWireAuthorization(t *testing.T) {
 			require.Equal(t, 3, got.ImageCount)
 			require.Equal(t, 30000, got.ImageInputTokens)
 			nonImage := len(wire) - len(png64) - len(jpg64) - len(workbenchVisionWebP)
-			require.EqualValues(t, (max(nonImage+256, common.PreConsumedQuota)+30000)*5+64*8, got.ReservedQuota)
+			require.EqualValues(t, (max(nonImage+256, common.PreConsumedQuota)+30000)*5+64*8, got.entryQuota)
+			require.Equal(t, nonImage+256, got.outboundNonImageMax)
+			require.EqualValues(t, (max(nonImage+512, common.PreConsumedQuota)+30000)*5+64*8, got.ReservedQuota)
 
 			changed := append(bytes.Clone(wire), ' ')
 			other, err := ZTAPIWorkbenchAuthorizeImageWire(changed, snapshot, format, capability)

@@ -65,7 +65,6 @@ type workbenchImageDispatch struct {
 	parts          [ZTAPIWorkbenchMaxImageCount]workbenchImagePart
 	upstream       string
 	protocol       types.RelayFormat
-	nonImageSize   int
 	approvedPath   string
 	dispatchedPath string
 }
@@ -249,14 +248,16 @@ func PreflightZTAPIWorkbenchRelay(c *gin.Context, format types.RelayFormat) *typ
 		auth.HasMessagesThinking && !ZTAPIWorkbenchMessagesThinkingAllowed(c, price) {
 		return workbenchRelayError(http.StatusBadRequest)
 	}
-	if auth.ReservedQuota > row.ReservedQuota {
+	// A blue-side hold can predate the new serialization allowance. It can
+	// still be adopted, but the final outbound quote must fit the frozen hold.
+	if auth.entryQuota > row.ReservedQuota {
 		return workbenchRelayError(http.StatusPaymentRequired)
 	}
 	if execution.ImageProbeBodySHA256 != "" && (auth.ImageCount != 1 || !execution.IsRC39VisionHD() && auth.ImageDecodedBytes > 4096) {
 		return workbenchRelayError(http.StatusBadRequest)
 	}
 	c.Set(workbenchImagePreflightKey, &workbenchImageDispatch{bound: bound, authorized: auth, parts: images.parts,
-		upstream: execution.UpstreamModel, protocol: format, nonImageSize: len(body) - images.encodedBytes})
+		upstream: execution.UpstreamModel, protocol: format})
 	return nil
 }
 
@@ -339,7 +340,7 @@ func adoptZTAPIWorkbenchHold(c *gin.Context, amount int, info *relaycommon.Relay
 		if bound.messages && !nativeSonnet && !bridgedClaude || image.bound != bound || opusBeta || pilot.BatchID != "" && !pilot.Native || info.RelayFormat != image.protocol ||
 			(row.WorkbenchStage != "main" && row.WorkbenchStage != "child") || image.authorized.BodySHA256 != row.WorkbenchBodySHA256 ||
 			image.authorized.OutboundBytes != row.WorkbenchOutboundMax || image.authorized.MaxOutput != row.WorkbenchOutputMax ||
-			image.authorized.ReservedQuota > row.ReservedQuota {
+			image.authorized.entryQuota > row.ReservedQuota {
 			return workbenchRelayError(http.StatusConflict)
 		}
 		limit = ZTAPIWorkbenchMaxImageWire
@@ -586,10 +587,16 @@ func CheckZTAPIWorkbenchOutbound(info *relaycommon.RelayInfo, req *http.Request)
 		}
 	}
 	limit := int64(s.row.WorkbenchOutboundMax)
-	if image != nil && chatMode {
-		// Only wire framing may grow, within the padding already charged for
-		// in the original quote. The hold and media limits are not increased.
-		limit = min(limit+workbenchInputQuotePadding, ZTAPIWorkbenchMaxImageWire)
+	if image != nil {
+		limit = int64(image.authorized.encodedImageBytes + image.authorized.outboundNonImageMax)
+		if rc39Vision {
+			// Keep the fixed metering fixtures on their existing wire limits.
+			fixed := int64(s.row.WorkbenchOutboundMax)
+			if chatMode {
+				fixed += workbenchInputQuotePadding
+			}
+			limit = min(limit, fixed)
+		}
 	}
 	if s.pilot.IsRC39VisionHD() {
 		limit = min(limit, model.ZTAPIWorkbenchRC39VisionHDMaxWire)
@@ -620,13 +627,7 @@ func CheckZTAPIWorkbenchOutbound(info *relaycommon.RelayInfo, req *http.Request)
 			images.decodedBytes != image.authorized.ImageDecodedBytes {
 			return model.ErrZTAPISettlementConflict
 		}
-		quota, quoteErr := workbenchQuote(info.ZTAPIPublicationSnapshot, len(data)-images.encodedBytes, maxOutput, image.authorized.ImageInputTokens)
-		if quoteErr != nil {
-			return quoteErr
-		}
-		if quota > s.row.ReservedQuota {
-			return model.ErrZTAPIWorkbenchBudget
-		}
+		nonImageSize -= images.encodedBytes
 		output = maxOutput
 		thinking = images.messagesThinking
 	} else if messages && !chatMode {
@@ -709,9 +710,6 @@ func CheckZTAPIWorkbenchOutbound(info *relaycommon.RelayInfo, req *http.Request)
 				}
 			}
 			nonImageSize -= images.encodedBytes
-			if nonImageSize > ZTAPIWorkbenchMaxWire || nonImageSize > image.nonImageSize+workbenchInputQuotePadding {
-				return model.ErrZTAPIWorkbenchBudget
-			}
 		}
 	} else {
 		if openaicompat.ShouldResponsesUseChatCompletions(source) {
@@ -738,6 +736,18 @@ func CheckZTAPIWorkbenchOutbound(info *relaycommon.RelayInfo, req *http.Request)
 	}
 	if output < 1 {
 		return fmt.Errorf("workbench outbound controls rejected: %w", model.ErrZTAPISettlementInvalid)
+	}
+	if image != nil {
+		if nonImageSize > image.authorized.outboundNonImageMax {
+			return model.ErrZTAPIWorkbenchBudget
+		}
+		quota, err := workbenchQuote(snapshot, nonImageSize, output, image.authorized.ImageInputTokens)
+		if err != nil {
+			return err
+		}
+		if quota > s.row.ReservedQuota {
+			return model.ErrZTAPIWorkbenchBudget
+		}
 	}
 	if s.pilot.BatchID != "" {
 		if s.pilot.UserID != s.row.UserID || s.pilot.ChannelID != info.ChannelId || s.pilot.Native &&

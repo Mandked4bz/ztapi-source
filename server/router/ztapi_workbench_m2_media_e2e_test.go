@@ -78,6 +78,22 @@ func TestZTAPIWorkbenchM2MediaE2E(t *testing.T) {
 	}
 }
 
+func TestZTAPIWorkbenchM2ReencodedHistoryE2E(t *testing.T) {
+	for _, route := range []m2MediaRoute{
+		{"zt-claude-sonnet-5.5", "claude-sonnet-5-5", "claude-sonnet-5-5", model.ZTAPIProviderAnthropic,
+			"messages", "messages", m2XcloudOrigin, "/v1/messages", 4, 6656},
+		{"zt-gpt-6-sol", "gpt-6-sol", "gpt-6-sol-hc", model.ZTAPIProviderOpenAI,
+			"responses", "responses", m2YunxinOrigin, "/v1/responses", 2, 12288},
+		{"zt-claude-sonnet-5.5", "claude-sonnet-5-5", "claude-sonnet-5-5-hc", model.ZTAPIProviderAnthropic,
+			"messages", "chat-completions", m2YunxinOrigin, "/v1/chat/completions", 2, 6656},
+	} {
+		t.Run(route.protocol, func(t *testing.T) {
+			f := newM2MediaFixture(t, route)
+			f.runWire(t, f.current, nil, true)
+		})
+	}
+}
+
 func TestZTAPIWorkbenchGenerationMediaE2E(t *testing.T) {
 	kimi := m2MediaRoute{"zt-kimi-k2.5", "kimi-k2.5", "kimi-k2.5", model.ZTAPIProviderMoonshot,
 		"responses", "chat-completions", m2YunxinOrigin, "/v1/chat/completions", 2, 8192}
@@ -459,6 +475,11 @@ func m2MediaWire(t *testing.T, route m2MediaRoute) (string, []string) {
 
 func (f m2MediaFixture) run(t *testing.T, want *model.ZTAPIRuntimePublication, afterReserve func(), effort ...string) model.ZTAPIRequestSettlement {
 	t.Helper()
+	return f.runWire(t, want, afterReserve, false, effort...)
+}
+
+func (f m2MediaFixture) runWire(t *testing.T, want *model.ZTAPIRuntimePublication, afterReserve func(), reencodedHistory bool, effort ...string) model.ZTAPIRequestSettlement {
+	t.Helper()
 	v := f.route
 	var user model.User
 	require.NoError(t, f.db.First(&user, f.userID).Error)
@@ -480,6 +501,15 @@ func (f m2MediaFixture) run(t *testing.T, want *model.ZTAPIRuntimePublication, a
 	require.True(t, common.IsValidZTAPIWorkbenchKey(minted.Data.Key))
 
 	wire, images := m2MediaWire(t, v)
+	if reencodedHistory {
+		wire = strings.Replace(wire, "I see the first image.", "I see the first image. "+
+			strings.Repeat(`<div class=\"x\">& > && </div> `, 1200)+"\u2028\u2029", 1)
+		require.Contains(t, wire, "<div ")
+		if v.protocol == "messages" {
+			wire = strings.Replace(wire, `"max_tokens":1024`, `"max_tokens":1024,"thinking":{"type":"adaptive"},"output_config":{"effort":"low"}`, 1)
+			require.Contains(t, wire, `"type":"adaptive"`)
+		}
+	}
 	maxOutput := m2OutputLimit
 	if len(effort) != 0 {
 		maxOutput = 128
@@ -608,6 +638,11 @@ func (f m2MediaFixture) run(t *testing.T, want *model.ZTAPIRuntimePublication, a
 		require.GreaterOrEqual(t, changed.Code, 400)
 		require.Empty(t, seen)
 	}
+	if reencodedHistory {
+		changed := post("/"+v.client, hold, strings.Replace(wire, "first image. <", "first image.!<", 1))
+		require.GreaterOrEqual(t, changed.Code, 400)
+		require.Empty(t, seen)
+	}
 	rec = post("/"+v.client, hold, wire)
 	require.Len(t, seen, 1, "dispatch must reach the exact offline upstream: %d %s", rec.Code, rec.Body.String())
 	require.Empty(t, seen[0].header.Get("X-ZTAPI-Hold"))
@@ -618,6 +653,13 @@ func (f m2MediaFixture) run(t *testing.T, want *model.ZTAPIRuntimePublication, a
 		require.Equal(t, "Bearer "+m2MediaCredential(v.channel), seen[0].header.Get("Authorization"))
 	}
 	checkM2MediaOutbound(t, v, seen[0].body, images, maxOutput)
+	if reencodedHistory {
+		require.Greater(t, len(seen[0].body), len(wire)+256)
+		require.Contains(t, string(seen[0].body), `\u003cdiv`)
+		if v.protocol == "messages" {
+			require.Contains(t, string(seen[0].body), `"type":"adaptive"`)
+		}
+	}
 	if len(effort) != 0 {
 		if v.protocol == "responses" {
 			require.Contains(t, string(seen[0].body), `"reasoning":{"effort":"medium"}`)

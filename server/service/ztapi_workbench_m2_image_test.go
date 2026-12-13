@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/base64"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -75,12 +76,26 @@ func TestZTAPIWorkbenchM2MultiTurnImageOutbound(t *testing.T) {
 			capability, ok := ZTAPIWorkbenchImageCapabilityForContext(model.WithZTAPIWorkbenchExecution(ctx, e), snapshot, tc.format)
 			require.True(t, ok)
 
-			png := base64.StdEncoding.EncodeToString(workbenchVisionPNG(t, 1, 1))
+			png := base64.StdEncoding.EncodeToString(workbenchVisionPNG(t, 640, 480))
 			raw := bytes.Replace(m2ImageHistory(tc.format, workbenchVisionBlock(tc.format, "image/png", png),
 				workbenchVisionBlock(tc.format, "image/webp", workbenchVisionWebP)), []byte(workbenchVisionPublic), []byte(tc.public), 1)
+			history := strings.Repeat("<div class=\"x\">& PowerShell > && </div>\n", 1200) + "\u2028\u2029"
+			historyJSON, err := common.Marshal(history)
+			require.NoError(t, err)
+			unescaped := strings.NewReplacer(`\u003c`, "<", `\u003e`, ">", `\u0026`, "&", `\u2028`, "\u2028", `\u2029`, "\u2029")
+			raw = bytes.Replace(raw, []byte(`"prior answer"`), []byte(unescaped.Replace(string(historyJSON))), 1)
+			nativeSonnet := tc.wire == "messages"
+			if nativeSonnet {
+				raw = bytes.Replace(raw, []byte(`"max_tokens":64`),
+					[]byte(`"max_tokens":8192,"thinking":{"type":"adaptive"},"output_config":{"effort":"medium"}`), 1)
+				text := []byte(unescaped.Replace(string(historyJSON)))
+				raw = bytes.Replace(raw, text, []byte(`[{"type":"thinking","thinking":"fixture","signature":"signed-fixture"},{"type":"text","text":`+
+					string(text)+`}]`), 1)
+			}
 			if tc.client == "messages" && tc.wire == "chat-completions" {
 				raw = bytes.Replace(raw, []byte(`"messages":`), []byte(`"system":"test","tools":[{"name":"mcp__ztapi_project__read_file","input_schema":{"type":"object"}}],"messages":`), 1)
-				raw = bytes.Replace(raw, []byte(`"prior answer"`), []byte(`[{"type":"tool_use","id":"toolu_fixture","name":"mcp__ztapi_project__read_file","input":{}}]`), 1)
+				raw = bytes.Replace(raw, []byte(unescaped.Replace(string(historyJSON))), []byte(`[{"type":"text","text":`+
+					unescaped.Replace(string(historyJSON))+`},{"type":"tool_use","id":"toolu_fixture","name":"mcp__ztapi_project__read_file","input":{}}]`), 1)
 				raw = bytes.Replace(raw, []byte(`[{"type":"image","source":{"type":"base64","media_type":"image/webp"`),
 					[]byte(`[{"type":"tool_result","tool_use_id":"toolu_fixture","content":"result"},{"type":"image","source":{"type":"base64","media_type":"image/webp"`), 1)
 			}
@@ -90,18 +105,30 @@ func TestZTAPIWorkbenchM2MultiTurnImageOutbound(t *testing.T) {
 			raw = append(raw, bytes.Repeat([]byte(" "), 32)...)
 			auth, images, err := authorizeWorkbenchImageWire(raw, snapshot, tc.format, capability)
 			require.NoError(t, err)
+			require.Equal(t, len(raw), auth.OutboundBytes)
+			require.Equal(t, common.HashZTAPIKey(string(raw)), auth.BodySHA256)
+			require.Greater(t, auth.ReservedQuota, auth.entryQuota)
+			require.LessOrEqual(t, auth.outboundNonImageMax, ZTAPIWorkbenchMaxWire)
 			frozen, err := common.Marshal(snapshot)
 			require.NoError(t, err)
 			info := &relaycommon.RelayInfo{RelayFormat: tc.format, OriginModelName: tc.public, ZTAPIPublicationSnapshot: snapshot,
 				ChannelMeta: &relaycommon.ChannelMeta{ChannelId: tc.channel, ChannelType: constant.ChannelTypeOpenAI,
 					ChannelBaseUrl: tc.origin, UpstreamModelName: tc.upstream}}
+			replay, err := workbenchMessagesReplayDigest(raw, auth.HasMessagesThinking)
+			require.NoError(t, err)
+			if nativeSonnet {
+				require.True(t, auth.HasMessagesThinking)
+				info.ApiType = constant.APITypeAnthropic
+			}
 			billing := &ztapiDurableBilling{row: &model.ZTAPIRequestSettlement{
 				WorkbenchTaskID: "local-fixture", PublicModel: tc.public, PriceSnapshotJSON: string(frozen),
 				WorkbenchOutputMax: auth.MaxOutput, WorkbenchOutboundMax: auth.OutboundBytes, ReservedQuota: auth.ReservedQuota,
-			}, workbenchExecution: e, workbenchNativeSonnet: tc.wire == "messages",
-				workbenchBridgedClaude: tc.client == "messages" && tc.wire == "chat-completions",
+			}, workbenchExecution: e, workbenchNativeSonnet: nativeSonnet,
+				workbenchBridgedClaude:  tc.client == "messages" && tc.wire == "chat-completions",
+				workbenchGeneration:     auth.generation,
+				workbenchMessagesReplay: replay,
 				workbenchImage: &workbenchImageDispatch{authorized: auth, parts: images.parts, upstream: tc.upstream,
-					protocol: tc.format, nonImageSize: len(raw) - images.encodedBytes}}
+					protocol: tc.format}}
 			info.Billing = billing
 			outbound := bytes.Replace(raw, []byte(tc.public), []byte(tc.upstream), 1)
 			path := "/v1/" + tc.wire
@@ -123,13 +150,26 @@ func TestZTAPIWorkbenchM2MultiTurnImageOutbound(t *testing.T) {
 				chat.StreamOptions = &dto.StreamOptions{IncludeUsage: true}
 				outbound, err = common.Marshal(chat)
 				require.NoError(t, err)
+			} else {
+				outbound, err = common.Marshal(json.RawMessage(outbound))
+				require.NoError(t, err)
 			}
+			require.Greater(t, len(outbound), len(raw)+workbenchInputQuotePadding)
+			require.Contains(t, string(outbound), `\u003cdiv`)
+			require.Contains(t, string(outbound), `\u2028\u2029`)
 			check := func(data []byte) error {
 				req := httptest.NewRequest(http.MethodPost, tc.origin+path, bytes.NewReader(data))
 				req.Header.Set("Content-Type", "application/json")
 				return CheckZTAPIWorkbenchOutbound(info, req)
 			}
 			require.NoError(t, check(outbound))
+			billing.row.ReservedQuota = auth.entryQuota
+			require.ErrorIs(t, check(outbound), model.ErrZTAPIWorkbenchBudget, "old smaller hold cannot fund the expanded body")
+			billing.row.ReservedQuota = auth.ReservedQuota
+			if nativeSonnet {
+				changed := bytes.Replace(outbound, []byte("PowerShell"), []byte("PowerShell!"), 1)
+				require.ErrorIs(t, check(changed), model.ErrZTAPISettlementConflict, "replay digest still binds text within the size budget")
+			}
 			if chat != nil {
 				// Same image digests and global order, but the second attachment
 				// no longer belongs to the follow-up question.

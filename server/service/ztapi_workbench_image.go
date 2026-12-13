@@ -53,7 +53,7 @@ type ZTAPIWorkbenchImageCapability struct {
 
 // ZTAPIWorkbenchImageAuthorization describes the exact validated request. Its
 // native bounds are for a hash-bound hold, never an unbound continuation.
-// OutboundBytes describes this wire only; it is not an allowance for rewrites.
+// OutboundBytes remains the exact input length, not an allowance for rewrites.
 type ZTAPIWorkbenchImageAuthorization struct {
 	model.ZTAPIWorkbenchNativeBounds
 	ReservedQuota       int64
@@ -61,6 +61,9 @@ type ZTAPIWorkbenchImageAuthorization struct {
 	ImageDecodedBytes   int
 	HasMessagesThinking bool
 	generation          workbenchGenerationControl
+	entryQuota          int64
+	outboundNonImageMax int
+	encodedImageBytes   int
 }
 
 func ZTAPIWorkbenchNativeClaudeMessages(ctx context.Context, snapshot *relaycommon.ZTAPIPublicationSnapshot) bool {
@@ -170,7 +173,17 @@ func authorizeWorkbenchImageWire(data []byte, snapshot *relaycommon.ZTAPIPublica
 		}
 	}
 	imageTokens := images.count * capability.MaxInputTokensPerImage
-	quota, err := workbenchQuote(snapshot, len(data)-images.encodedBytes, output, imageTokens)
+	nonImage := len(data) - images.encodedBytes
+	// Base64 cannot contain these characters. The same bound is used for
+	// Messages, Responses and Chat; the latter can also change framing.
+	maxNonImage := workbenchImageNonImageLimit(protocol)
+	outboundNonImage := min(nonImage+workbenchImageJSONEscapeGrowth(data)+workbenchInputQuotePadding,
+		maxNonImage, ZTAPIWorkbenchMaxImageWire-images.encodedBytes)
+	entryQuota, err := workbenchQuote(snapshot, nonImage, output, imageTokens)
+	if err != nil {
+		return result, images, err
+	}
+	quota, err := workbenchQuote(snapshot, outboundNonImage, output, imageTokens)
 	if err != nil {
 		return result, images, err
 	}
@@ -183,7 +196,34 @@ func authorizeWorkbenchImageWire(data []byte, snapshot *relaycommon.ZTAPIPublica
 		ImageDecodedBytes:   images.decodedBytes,
 		HasMessagesThinking: images.messagesThinking,
 		generation:          generation.control,
+		entryQuota:          entryQuota,
+		outboundNonImageMax: outboundNonImage,
+		encodedImageBytes:   images.encodedBytes,
 	}, images, nil
+}
+
+func workbenchImageNonImageLimit(protocol types.RelayFormat) int {
+	if protocol == types.RelayFormatClaude {
+		return ztapiWorkbenchMessagesWireLimit
+	}
+	return ZTAPIWorkbenchMaxWire
+}
+
+// Count the incremental bytes of Go JSON's HTML/line-separator escapes in
+// validated JSON. Already escaped sequences do not contribute to growth.
+func workbenchImageJSONEscapeGrowth(data []byte) int {
+	growth := 0
+	for i, b := range data {
+		switch b {
+		case '<', '>', '&':
+			growth += 5
+		case 0xe2:
+			if i+2 < len(data) && data[i+1] == 0x80 && (data[i+2] == 0xa8 || data[i+2] == 0xa9) {
+				growth += 3
+			}
+		}
+	}
+	return growth
 }
 
 func inspectWorkbenchImageWire(data []byte, expectedModel string, protocol types.RelayFormat, generation *workbenchGenerationWire) (workbenchImageTotals, int, error) {
@@ -200,12 +240,8 @@ func inspectWorkbenchImageWire(data []byte, expectedModel string, protocol types
 	}
 	messages := protocol == types.RelayFormatClaude
 	projected, projectionErr := images.project(data, messages, nil)
-	maxNonImage := ZTAPIWorkbenchMaxWire
-	if messages {
-		maxNonImage = ztapiWorkbenchMessagesWireLimit
-	}
 	nonImage := len(data) - images.encodedBytes
-	if projectionErr != nil || images.count == 0 || nonImage > maxNonImage {
+	if projectionErr != nil || images.count == 0 || nonImage > workbenchImageNonImageLimit(protocol) {
 		return images, 0, invalid
 	}
 	if messages {

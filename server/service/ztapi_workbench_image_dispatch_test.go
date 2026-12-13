@@ -141,6 +141,7 @@ func testWorkbenchImageDispatch(t *testing.T, format types.RelayFormat, bridge b
 	}
 	for name, body := range map[string][]byte{
 		"different original bytes": bytes.TrimSpace(raw),
+		"changed conversation":     bytes.Replace(raw, []byte("prior answer"), []byte("prior answer!"), 1),
 		"remote URL":               wire(`{"type":"image","source":{"type":"url","url":"https://provider.invalid/image"}}`),
 		"oversized body":           make([]byte, ZTAPIWorkbenchMaxImageWire+1),
 	} {
