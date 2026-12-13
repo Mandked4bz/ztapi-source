@@ -99,6 +99,7 @@ func TestZTAPIReferralWorkerSharesReadyStateWithWeb(t *testing.T) {
 	}
 	now = time.Now().UTC()
 	require.True(t, ZTAPIReferralWorkerReady(now))
+	require.Equal(t, 3, GetEffectiveZTAPIReferralWorkerStatus().LastScanned)
 	require.False(t, ZTAPIReferralWorkerReady(now.Add(3*time.Minute)))
 	require.NoError(t, writeZTAPIReferralHeartbeat(ctx, db, ztapiCNYReferralHeartbeat, ztapiReferralHeartbeat{
 		ZTAPIReferralWorkerStatus: ZTAPIReferralWorkerStatus{Enabled: true, Running: true, LastHeartbeat: now.Unix(), LastSuccess: now.Unix()},
@@ -110,6 +111,10 @@ func TestZTAPIReferralWorkerSharesReadyStateWithWeb(t *testing.T) {
 		Enabled: true, Running: true, LastHeartbeat: now.Unix(), LastSuccess: now.Unix(), LastError: "reconciliation_unavailable",
 	}, CNYActiveAt: now.Unix()}))
 	require.False(t, ZTAPICNYReferralActive(now))
+	localFailure := ZTAPIReferralWorkerStatus{Enabled: true, Running: true, LastHeartbeat: now.Unix(), LastError: "reconciliation_unavailable"}
+	ztapiReferralProductionWorker.Store(&ZTAPIReferralWorker{status: localFailure})
+	require.Equal(t, localFailure, GetEffectiveZTAPIReferralWorkerStatus())
+	require.False(t, ZTAPIReferralWorkerReady(now), "an enabled local worker must not hide failure behind shared state")
 }
 
 func TestZTAPIReferralWorkerReadinessRequiresRecentSuccessfulScan(t *testing.T) {

@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
-  "release_commit": "1acac7bf1f46a747c57d460f1ef01dc48803bcdf",
+  "release_commit": "a9920f08e5480fdadf55942fb492606b5cce236f",
   "source_repository": "https://github.com/ffff582/ztapi-source",
-  "source_tag": "production-1acac7bf1f46a747c57d460f1ef01dc48803bcdf",
+  "source_tag": "production-a9920f08e5480fdadf55942fb492606b5cce236f",
   "files": [
     {
       "path": ".dockerignore",
@@ -51,7 +51,7 @@
     },
     {
       "path": "MODIFICATIONS.md",
-      "sha256": "0cbac03478a74167c2732ad3204d0ab2bd47c259583b779018c0d765110a9255",
+      "sha256": "892c865fc79946f8c472109527b2fcec2b72a66ae1853f68d3d9869ecbfdaa38",
       "size": 695
     },
     {
@@ -66,7 +66,7 @@
     },
     {
       "path": "SOURCE-OFFER.md",
-      "sha256": "358fa0bfb1da42d6cfb9d748942fcd947311e2a23fb557fcc45878202bd89414",
+      "sha256": "be438bcadc990a906dca811bfadd120633e9ee1222dc1da8bd4ee32d4c06861b",
       "size": 942
     },
     {
@@ -2336,8 +2336,8 @@
     },
     {
       "path": "server/controller/ztapi_referral.go",
-      "sha256": "9eda69423d6644d765fd38dec3cfcf50915386407e5f17f5ef7767e18435e584",
-      "size": 17937
+      "sha256": "446f16749f8ca34778cfccb662e6288a51f78e21d31e2f34bfac027b486c964a",
+      "size": 17833
     },
     {
       "path": "server/controller/ztapi_referral_floor_20261107.go",
@@ -2356,8 +2356,8 @@
     },
     {
       "path": "server/controller/ztapi_referral_test.go",
-      "sha256": "1ecfe1c8513164c1a1140e1b8bf584cd756c83a198aecd0c61219426c1f5dab8",
-      "size": 5646
+      "sha256": "71e8e43639893224073bc74e48c974feee7bce75df0d84f7442f1fea62a9b44b",
+      "size": 13582
     },
     {
       "path": "server/controller/ztapi_repricing_test.go",
@@ -7851,13 +7851,13 @@
     },
     {
       "path": "server/service/ztapi_referral_worker.go",
-      "sha256": "904272b36b985a0fe3fa88f660573d56f8677dd31cd8ca9b04cc9db7541c5019",
-      "size": 7864
+      "sha256": "03eaca4cdd21cb8c548541306b40831630aa744fb4b35f9d3ef054d72bec5a4d",
+      "size": 8162
     },
     {
       "path": "server/service/ztapi_referral_worker_test.go",
-      "sha256": "0c5ca30d7643cd6c833195cf06dd7a51bd16ee875c76d821d2f38290e881f615",
-      "size": 5254
+      "sha256": "222be80ccaf17d2c59cd387fe5077a4635161fb93787ba7ef9a947cd153d7030",
+      "size": 5741
     },
     {
       "path": "server/service/ztapi_supplier_balance_monitor.go",

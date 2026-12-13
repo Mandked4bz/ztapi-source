@@ -35,11 +35,17 @@ func (s ZTAPIReferralWorkerStatus) Ready(at time.Time) bool {
 }
 
 func ZTAPIReferralWorkerReady(at time.Time) bool {
+	return GetEffectiveZTAPIReferralWorkerStatus().Ready(at)
+}
+
+// GetEffectiveZTAPIReferralWorkerStatus uses shared state on Web-only nodes.
+// An enabled local worker stays authoritative, even when its last scan failed.
+func GetEffectiveZTAPIReferralWorkerStatus() ZTAPIReferralWorkerStatus {
 	if s := GetZTAPIReferralWorkerStatus(); s.Enabled {
-		return s.Ready(at)
+		return s
 	}
 	s, _ := readZTAPIReferralHeartbeat(model.DB, ztapiUSDTReferralHeartbeat)
-	return s.Ready(at)
+	return s.ZTAPIReferralWorkerStatus
 }
 
 type ztapiReferralHeartbeat struct {

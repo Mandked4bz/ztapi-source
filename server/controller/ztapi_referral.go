@@ -21,7 +21,8 @@ func ztapiReferralSummaryProjection(s model.ZTAPIReferralSummary) gin.H {
 }
 
 func ztapiReferralReadiness(c *gin.Context) (model.ZTAPIReferralReadinessInput, model.ZTAPIReferralReadinessReport, error) {
-	input, extra, err := model.ProductionZTAPIReferralReadiness(c.Request.Context(), model.DB, time.Now().UTC())
+	at := time.Now().UTC()
+	input, extra, err := model.ProductionZTAPIReferralReadiness(c.Request.Context(), model.DB, at)
 	if err != nil {
 		if c.Request.Context().Err() != nil {
 			return input, model.ZTAPIReferralReadinessReport{}, c.Request.Context().Err()
@@ -29,8 +30,6 @@ func ztapiReferralReadiness(c *gin.Context) (model.ZTAPIReferralReadinessInput, 
 		// Catalog admission can fail closed without blocking existing cash obligations.
 		return input, model.ZTAPIReferralReadinessReport{BlockedReasons: []string{"catalog_evidence_unavailable"}}, nil
 	}
-	worker := service.GetZTAPIReferralWorkerStatus()
-	input.WorkerReady = input.WorkerReady && worker.Ready(time.Now().UTC())
 	report, err := model.CheckZTAPIReferralReadiness(c.Request.Context(), input)
 	if err != nil {
 		return input, report, err
@@ -322,7 +321,7 @@ func GetAdminZTAPIReferralReadiness(c *gin.Context) {
 		ztapiReferralHTTPError(c, err)
 		return
 	}
-	common.ApiSuccess(c, gin.H{"readiness": report, "catalog_sha256": fingerprint, "required_dimension_keys": keys, "worker": service.GetZTAPIReferralWorkerStatus()})
+	common.ApiSuccess(c, gin.H{"readiness": report, "catalog_sha256": fingerprint, "required_dimension_keys": keys, "worker": service.GetEffectiveZTAPIReferralWorkerStatus()})
 }
 
 func UpdateZTAPIReferralCampaign(c *gin.Context) {
