@@ -1411,11 +1411,22 @@
 
 .key-model-options {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
-  gap: 8px 16px;
+  gap: 12px;
   max-height: 228px;
   padding: 10px 2px 2px;
   overflow-y: auto;
+}
+
+.key-model-options__group {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(185px, 100%), 1fr));
+  gap: 6px 12px;
+}
+
+.key-model-options__group > strong {
+  grid-column: 1 / -1;
+  color: var(--text-2);
+  font-size: var(--fs-xs);
 }
 
 .key-model-options .console-check {
@@ -2740,14 +2751,8 @@
     gap: 8px;
   }
 
-  .console-header .theme-toggle span,
   .console-logout span {
     display: none;
-  }
-
-  .console-header .theme-toggle button {
-    min-width: 30px;
-    padding: 0 8px;
   }
 
   .console-logout {

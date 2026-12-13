@@ -1,4 +1,5 @@
 import { getAuthSession, getAuthSessionLifecycle, refreshSession } from './client';
+import { isImageBase64, safeImageURL } from '../utils/image-url';
 
 export type PlaygroundErrorKind =
   | 'unauthorized'
@@ -231,8 +232,8 @@ function parseImageResult(body: unknown, requestID: string): PlaygroundImageResu
     if (!record(value)) {
       throw new PlaygroundClientError('invalid_response');
     }
-    const url = typeof value.url === 'string' && value.url.trim() !== '' ? value.url : undefined;
-    const b64JSON = typeof value.b64_json === 'string' && value.b64_json.trim() !== '' ? value.b64_json : undefined;
+    const url = safeImageURL(value.url);
+    const b64JSON = isImageBase64(value.b64_json) ? value.b64_json : undefined;
     if (url === undefined && b64JSON === undefined) {
       throw new PlaygroundClientError('invalid_response');
     }

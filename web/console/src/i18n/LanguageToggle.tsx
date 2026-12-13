@@ -1,31 +1,13 @@
 import { useLocale } from './locale';
 
-type LanguageToggleProps = {
-  tone?: 'dark' | 'light';
-};
-
-export function LanguageToggle({ tone = 'light' }: LanguageToggleProps) {
+export function LanguageToggle() {
   const { locale, setLocale, t } = useLocale();
+  const next = locale === 'zh-CN' ? 'en' : 'zh-CN';
+  const label = t(next === 'en' ? '切换到英文' : '切换到中文');
 
   return (
-    <div className={`language-toggle language-toggle--${tone}`} role="group" aria-label={t('语言')}>
-      <button
-        aria-label={t('切换到中文')}
-        aria-pressed={locale === 'zh-CN'}
-        type="button"
-        onClick={() => setLocale('zh-CN')}
-      >
-        中
-      </button>
-      <span aria-hidden="true">/</span>
-      <button
-        aria-label={t('切换到英文')}
-        aria-pressed={locale === 'en'}
-        type="button"
-        onClick={() => setLocale('en')}
-      >
-        EN
-      </button>
-    </div>
+    <button className="language-toggle compact-toggle" type="button" aria-label={label} title={label} onClick={() => setLocale(next)}>
+      {next === 'en' ? 'EN' : '中'}
+    </button>
   );
 }

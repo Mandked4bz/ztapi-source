@@ -1,5 +1,7 @@
 import { Download, Image as ImageIcon, Square } from 'lucide-react';
 import { useState } from 'react';
+import { safeImageURL } from '../../utils/image-url';
+import { useLocale } from '../../i18n/locale';
 import { cropNativeImage, type ImageCrop, type ImageScenario } from './native-image-tools';
 
 export type ImageBatchProgress = {
@@ -48,11 +50,14 @@ export function ImageWorkbenchResult({ source, scenario, number, caption, workbe
   caption?: string;
   workbench: boolean;
 }) {
+  const { t } = useLocale();
   const [crop, setCrop] = useState<ImageCrop | null>(null);
   const [original, setOriginal] = useState(false);
-  const target = scenario && 'crop' in scenario && source.startsWith('data:image/png;base64,') ? scenario.crop : undefined;
-  const cropped = crop?.status === 'cropped';
-  const displayed = cropped && !original ? crop.url : source;
+  const safeSource = safeImageURL(source);
+  const cropURL = crop?.status === 'cropped' ? safeImageURL(crop.url) : undefined;
+  const target = scenario && 'crop' in scenario && safeSource?.startsWith('data:image/png;base64,') ? scenario.crop : undefined;
+  const displayed = !original && cropURL ? cropURL : safeSource;
+  if (!safeSource) return <p className="console-state console-state--error" role="status">{t('图片地址不可用。')}</p>;
   return (
     <figure className={workbench ? 'zt-workbench__gallery-card' : 'playground-media-card'}>
       <img alt={`生成结果 ${number}`} src={displayed} onLoad={(event) => {
@@ -60,19 +65,19 @@ export function ImageWorkbenchResult({ source, scenario, number, caption, workbe
       }} />
       {crop?.status === 'direction-mismatch' && <p className="zt-image-result__note">上游返回的方向与所选比例不符，已保留原图。精绘（超清）通常更稳定，但不保证方向。</p>}
       {crop?.status === 'unavailable' && <p className="zt-image-result__note">未能在浏览器裁切，已保留原图。</p>}
-      <figcaption className={cropped ? 'zt-image-result__caption' : undefined}>
+      <figcaption className={cropURL ? 'zt-image-result__caption' : undefined}>
         <span>{caption || '生成结果'}</span>
-        {cropped ? (
+        {cropURL ? (
           <div className="zt-image-result__actions">
-            <a download={`image-${number}-${scenario?.ratio.replace(':', 'x')}.png`} href={crop.url}>
+            <a download={`image-${number}-${scenario?.ratio.replace(':', 'x')}.png`} href={cropURL}>
               <Download aria-hidden="true" size={14} />下载 {scenario?.ratio} 图
             </a>
             <button className="console-icon-action" type="button" onClick={() => setOriginal(!original)}>
               <ImageIcon aria-hidden="true" size={14} />{original ? '查看裁切图' : '查看原图'}
             </button>
-            <a download={`image-${number}-original.png`} href={source}><Download aria-hidden="true" size={14} />下载原图</a>
+            <a download={`image-${number}-original.png`} href={safeSource}><Download aria-hidden="true" size={14} />下载原图</a>
           </div>
-        ) : <a download href={source} rel="noreferrer" target="_blank"><Download aria-hidden="true" size={14} />{workbench ? '下载' : `下载图片 ${number}`}</a>}
+        ) : <a download href={safeSource} rel="noreferrer" target="_blank"><Download aria-hidden="true" size={14} />{workbench ? '下载' : `下载图片 ${number}`}</a>}
       </figcaption>
     </figure>
   );

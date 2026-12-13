@@ -1,5 +1,6 @@
 import { Activity, Check, Circle, Gauge, ListChecks, RefreshCw } from 'lucide-react';
 import { useEffect, useState, useSyncExternalStore } from 'react';
+import { Link } from 'react-router-dom';
 import { apiClient, getAuthSession, subscribeAuthSession } from '../../api/client';
 import { loadUsageStatistics, usageRangeTimestamps, type UsageRange, type UsageStatistics } from '../../api/usage-statistics';
 import { AccountBalance } from '../wallet/AccountBalance';
@@ -203,8 +204,8 @@ export function DashboardPage() {
             });
             const steps = [
               { complete: progress.hasKey, label: '创建 API Key', href: '/console/keys' },
-              { complete: progress.selectedModel, label: '选择并测试模型', href: '/console/test' },
-              { complete: progress.sentRequest, label: '发送首个请求', href: '/console/test' },
+              { complete: progress.selectedModel, label: '选择并测试模型', href: '/console/workbench/text', reloadDocument: true },
+              { complete: progress.sentRequest, label: '发送首个请求', href: '/console/workbench/text', reloadDocument: true },
               { complete: progress.reviewedLogs, label: '查看费用日志', href: '/console/logs' },
             ];
             return (
@@ -226,7 +227,7 @@ export function DashboardPage() {
                         <small>{String(index + 1).padStart(2, '0')}</small>
                         <strong>{t(step.label)}</strong>
                       </div>
-                      <a href={step.href}>{step.complete ? t('查看') : t('去完成')}</a>
+                      <Link to={step.href} reloadDocument={step.reloadDocument}>{step.complete ? t('查看') : t('去完成')}</Link>
                     </li>
                   ))}
                 </ol>

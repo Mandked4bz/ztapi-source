@@ -1,14 +1,16 @@
-import { LogOut, Users } from 'lucide-react';
-import { Link, NavLink, useNavigate } from 'react-router-dom';
+import { LogOut } from 'lucide-react';
+import { NavLink, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../../auth/session';
 import { LanguageToggle } from '../../i18n/LanguageToggle';
 import { useLocale } from '../../i18n/locale';
 import { ThemeToggle } from '../../theme/ThemeToggle';
 import { SpendingBell } from '../../features/spending/SpendingBell';
-import './console-referral-entry.css';
+import { isWorkbenchDestination } from '../../features/auth/return-to';
 
 export function ConsoleHeader() {
   const navigate = useNavigate();
+  const { pathname } = useLocation();
+  const inWorkbench = isWorkbenchDestination(pathname);
   const { user, logout } = useAuth();
   const { t } = useLocale();
 
@@ -24,22 +26,18 @@ export function ConsoleHeader() {
           className={({ isActive }) => isActive ? 'console-mode-switch__link is-active' : 'console-mode-switch__link'}
           end
           to="/console"
+          reloadDocument={inWorkbench}
         >
           {t('控制台')}
         </NavLink>
         <NavLink
           className={({ isActive }) => isActive ? 'console-mode-switch__link is-active' : 'console-mode-switch__link'}
           to="/console/workbench/text"
+          reloadDocument={!inWorkbench}
         >
           {t('工作台')}
         </NavLink>
       </div>
-      <Link className="console-header__market" to="/models">
-        {t('查看公开模型市场')} <span aria-hidden="true">↗</span>
-      </Link>
-      <Link className="console-header__referrals" to="/console/referrals" title={t('推广返利')}>
-        <Users size={16} aria-hidden="true" /><span>{t('推广返利')}</span>
-      </Link>
       <LanguageToggle />
       <ThemeToggle />
       <SpendingBell />

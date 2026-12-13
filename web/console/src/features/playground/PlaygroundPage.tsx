@@ -16,6 +16,7 @@ import {
 } from '../../api/playground';
 import { useLocale } from '../../i18n/locale';
 import { copyTextToClipboard } from '../../utils/clipboard';
+import { isImageBase64, safeImageURL } from '../../utils/image-url';
 import { markModelSelected } from '../onboarding/onboarding';
 import { useWorkbenchKeys } from './useWorkbenchKeys';
 import { useVideoTask } from './useVideoTask';
@@ -236,8 +237,7 @@ function videoStatusLabel(status: PlaygroundVideoTask['status']) {
 }
 
 function imageSource(image: PlaygroundImageResult['images'][number]) {
-  if (image.url) return image.url;
-  return image.b64_json ? `data:image/png;base64,${image.b64_json}` : '';
+  return safeImageURL(image.url) ?? (isImageBase64(image.b64_json) ? `data:image/png;base64,${image.b64_json}` : '');
 }
 
 function formatBytes(value: number) {

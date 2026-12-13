@@ -1,4 +1,5 @@
 import { useRef, useState, type FormEvent } from 'react';
+import { Link } from 'react-router-dom';
 import { LoaderCircle, Send } from 'lucide-react';
 import { referralMoneyMicros, type ReferralOverview, type ReferralWithdrawalInput } from '../../api/contracts';
 import { isTronAddress, normalizeReferralAmount } from '../../api/referrals';
@@ -39,7 +40,7 @@ export function WithdrawalForm({ data, enabled, busy, submit }: { data: Referral
     } finally { lock.current = false; }
   }
   return <form className="referral-form" onSubmit={(event) => void handleSubmit(event)} noValidate autoComplete="off">
-    {data?.summary.withdrawal_reauth_available === false && <p className="referral-warning">{t('请先在账号安全设置密码，再申请提现。')} <a href="/console/account">{t('账号安全设置')}</a></p>}
+    {data?.summary.withdrawal_reauth_available === false && <p className="referral-warning">{t('请先在账号安全设置密码，再申请提现。')} <Link to="/console/account">{t('账号安全设置')}</Link></p>}
     {data && !enoughAvailable && !attempt && <p className="referral-muted">{t('可提佣金达到 20 USDT 后可申请提现。')}</p>}
     {error && <p className="referral-error" role="alert">{t(error)}</p>}
     {attempt && <p className="referral-warning">{t('上次申请结果尚未确认。核对记录后，可重新验证并重试同一申请，不会生成新的申请编号。')}</p>}

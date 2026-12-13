@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
-  "release_commit": "e2f739de091ca4a315596ccd3d56781791a074ca",
+  "release_commit": "7fdbb27aef3a57040d4a841c1a2e9f97f8bdd1de",
   "source_repository": "https://github.com/ffff582/ztapi-source",
-  "source_tag": "production-e2f739de091ca4a315596ccd3d56781791a074ca",
+  "source_tag": "production-7fdbb27aef3a57040d4a841c1a2e9f97f8bdd1de",
   "files": [
     {
       "path": ".dockerignore",
@@ -51,7 +51,7 @@
     },
     {
       "path": "MODIFICATIONS.md",
-      "sha256": "0c428a655a50eebea4ef3e2ea42a9080a78b5c53e4519fbcb7c0f970787bdf23",
+      "sha256": "fa7a28a05f84ad0247848c7013d06e50694700d59d2ea7614ea1d2a6edebb677",
       "size": 695
     },
     {
@@ -66,7 +66,7 @@
     },
     {
       "path": "SOURCE-OFFER.md",
-      "sha256": "0cedd824f154aed11d27cbd47dac0a577f9189f6ffcda59ca5d7dd473e1f2a92",
+      "sha256": "a44be46d4345197f75b3da410b77114d24a12baa515c7fd8ad4df4f3de1e99b3",
       "size": 942
     },
     {
@@ -1916,8 +1916,8 @@
     },
     {
       "path": "server/controller/token.go",
-      "sha256": "d2a7ceafd0c1b2e5a4b138e7572137715ed1dcd5890596ab3168fac6cb9eee33",
-      "size": 15295
+      "sha256": "c86ce4031c1bca368c53907ea0ab4ae49948a14307c618d351f36d3355112b11",
+      "size": 16241
     },
     {
       "path": "server/controller/token_create_contract_test.go",
@@ -1931,8 +1931,8 @@
     },
     {
       "path": "server/controller/token_test.go",
-      "sha256": "3d0862e6d3970ebdaf42c6680c8bcd757839725d238f75fa92e8a449659108ba",
-      "size": 19679
+      "sha256": "e1ea0616d51400921e6641c28524ff3bacb710d9ed41d25040896741939cacdc",
+      "size": 21191
     },
     {
       "path": "server/controller/topup.go",
@@ -2006,8 +2006,8 @@
     },
     {
       "path": "server/controller/user.go",
-      "sha256": "12a38b7c13dda64cb8849eef046e4d99542303e4b34cd9167ebe11ac18996fcb",
-      "size": 35763
+      "sha256": "05ab42bfdd1001353e9d364b0e993bd40465854f9be5c4ab51db6cea5b1c59fa",
+      "size": 36379
     },
     {
       "path": "server/controller/user_log.go",
@@ -2026,8 +2026,8 @@
     },
     {
       "path": "server/controller/user_password_ztapi_test.go",
-      "sha256": "cc9e3a19b944a95e1b4fc6df0d6a049db12e0dfeb17f7c0336070fef35b39015",
-      "size": 12073
+      "sha256": "6cac6378e804bb9cf432a9da4da06b6f5b8afd19e032bbcccb0f0408e43517a4",
+      "size": 14080
     },
     {
       "path": "server/controller/user_registration_test.go",
@@ -3711,8 +3711,8 @@
     },
     {
       "path": "server/model/token.go",
-      "sha256": "cd8a7062569ba01f0d72a482c8d30bed0deba548a88cd453a734cdf3ee1f3ecf",
-      "size": 15471
+      "sha256": "2f8b11ce6f2c059c5c514f05b94d89ef2c6477eb726f4ee013c7c3b0d8d91fae",
+      "size": 16503
     },
     {
       "path": "server/model/token_cache.go",
@@ -3811,8 +3811,8 @@
     },
     {
       "path": "server/model/user.go",
-      "sha256": "1010185312305ec21a5cbd912e4198c46f0a9b63752934683c7c77f273d43b33",
-      "size": 41530
+      "sha256": "f35ff8f7ada906f2071e708557b0ae41d396d7955d48f3a34978368cc7b1a6e5",
+      "size": 41715
     },
     {
       "path": "server/model/user_cache.go",
@@ -14026,8 +14026,8 @@
     },
     {
       "path": "web/console/src/api/contracts.public-pricing.test.ts",
-      "sha256": "3f8600046bde9fb4a7a471fa759a87a502d60bcdf7d99437ae26d203cf23d626",
-      "size": 6335
+      "sha256": "310ac36e306568fe7512d66fb349dbb5c7cd975754fcae3fe3bd602c96a7036d",
+      "size": 6607
     },
     {
       "path": "web/console/src/api/contracts.referrals.test.ts",
@@ -14046,8 +14046,8 @@
     },
     {
       "path": "web/console/src/api/contracts.ts",
-      "sha256": "a7a77e0270a138d3736d342cf1d6e81050ef6b86d570b9c6a6bf97b46164aff9",
-      "size": 52380
+      "sha256": "d4926b2ecf826a635229c29b615791c2621ebba3edde69e89194a551a1e38643",
+      "size": 52839
     },
     {
       "path": "web/console/src/api/playground.test.ts",
@@ -14056,8 +14056,8 @@
     },
     {
       "path": "web/console/src/api/playground.ts",
-      "sha256": "1956a073a637ab726e632e844810f5cb99e65d1ff06455fbab5ddac4eeb1cace",
-      "size": 14365
+      "sha256": "3f988c0ba343c7816b3a824354e7d124c847f4ad15a477bc124200d9ee0a05c4",
+      "size": 14337
     },
     {
       "path": "web/console/src/api/referral-contracts.ts",
@@ -14141,28 +14141,28 @@
     },
     {
       "path": "web/console/src/app/router.test.tsx",
-      "sha256": "ca2080242f681ccbe7c88e6952570e20f24448aeb2a90fafb911577937581599",
-      "size": 9191
+      "sha256": "2f35def6590430b17e2e361c58109ec43298dcf10088948a55537053cb240bda",
+      "size": 9610
     },
     {
       "path": "web/console/src/app/router.tsx",
-      "sha256": "646e0c73bad289b77c36ac8c9ff5e024ef3fdb12b12a36829b900d5b497d2aaa",
-      "size": 4508
+      "sha256": "c9a3c17770cd19edc73b87ad291ee3c6dd4b75a754ab2d1fd49c96f3eff18cec",
+      "size": 5244
     },
     {
       "path": "web/console/src/auth/session.tsx",
-      "sha256": "68673979bcb233b0b3e3571781cc6ad10c6a12e4e847f2855f68dab31b482722",
-      "size": 4963
+      "sha256": "0ceeff34b71e378e3e6ab3e7ec33a849b08b45e53e75b9bf0ba7322491449c7c",
+      "size": 5905
     },
     {
       "path": "web/console/src/brand/theme.css",
-      "sha256": "33f5536156f704ed1f6df1bcaebb728e7943f19b089318b669703b532dfc78a9",
-      "size": 76285
+      "sha256": "493130e8e3875c17d5d83a51dc450069d4aaa97d4a951ec1861b006725d66918",
+      "size": 76346
     },
     {
       "path": "web/console/src/brand/tokens.css",
-      "sha256": "581887deb2409da437b82680fc21371643800c63f32cffcf23d35c8218dbb88f",
-      "size": 10797
+      "sha256": "419bd8718fceb3d59d19dd249c5f387989a55a39832750b01e3fb2980a0e3dee",
+      "size": 10383
     },
     {
       "path": "web/console/src/components/ResourceDisclosureNotice.tsx",
@@ -14176,18 +14176,18 @@
     },
     {
       "path": "web/console/src/components/layout/ConsoleHeader.test.tsx",
-      "sha256": "c6c97ad26ed8416e13f1a084c20842d5948a0276c6498f028a73a7bea6f64cef",
-      "size": 3635
+      "sha256": "745daa78e62c4286228c86a97cd8d3367083661fd374891a3f92c74aafbb6942",
+      "size": 3681
     },
     {
       "path": "web/console/src/components/layout/ConsoleHeader.tsx",
-      "sha256": "39bb9da44c71a422358e2dc8b1b6a2171fcb95ef6452a3bceb01772ce0ec4024",
-      "size": 2089
+      "sha256": "263015d2b694bb1761bca809919b7c66ed176ca3f7a5867400290ee23a19308b",
+      "size": 1950
     },
     {
       "path": "web/console/src/components/layout/ConsoleShell.test.tsx",
-      "sha256": "02785c40a39452c794bcd7b86cf875380d2d5a67ac263b0e9b8718e4172d250a",
-      "size": 3487
+      "sha256": "942dfef7a3dda2b6fc4f617093f43578c25794826c1ff3342f6291b54aed8358",
+      "size": 3507
     },
     {
       "path": "web/console/src/components/layout/ConsoleShell.tsx",
@@ -14196,13 +14196,13 @@
     },
     {
       "path": "web/console/src/components/layout/PublicHeader.test.tsx",
-      "sha256": "d9874052124e9b887fe175b3c92a46c91bbaaeee3974c94c5d805587e92d8fdb",
-      "size": 2744
+      "sha256": "5d4842f72e1876ce256bfc9e31d52c08e0b9d2b9fb050dbf7326ff1224de4c93",
+      "size": 3622
     },
     {
       "path": "web/console/src/components/layout/PublicHeader.tsx",
-      "sha256": "0f390e7e8e0d4a41a653683201e6807159f92b352fcad7c9ea4d34d2d4a2fb99",
-      "size": 3909
+      "sha256": "f3babd1cabb5992620cc5234e9588803e68cbc921f9390ca8d7b36cf61d611c3",
+      "size": 3931
     },
     {
       "path": "web/console/src/components/layout/WorkbenchShell.test.tsx",
@@ -14211,8 +14211,8 @@
     },
     {
       "path": "web/console/src/components/layout/WorkbenchShell.tsx",
-      "sha256": "d6a17bcd4f406c524f6c8f9ce260422774e6aae1d7f0eda486bd632597676e86",
-      "size": 2309
+      "sha256": "ae6f29988ee5db2a939644da4181118f17e952d2547c670ad92e73c13ca0a1f5",
+      "size": 2324
     },
     {
       "path": "web/console/src/components/layout/console-referral-entry.css",
@@ -14221,8 +14221,8 @@
     },
     {
       "path": "web/console/src/components/layout/public-header.css",
-      "sha256": "104e8d6dcb528196a4e5e44d8a954d9d853fe7514a2f0480e6ab553629356baf",
-      "size": 3329
+      "sha256": "7f4c257e80881af1d0a68f4a02a96f8b6812831776fc70f040791ea252023b24",
+      "size": 3485
     },
     {
       "path": "web/console/src/components/resource-disclosure.css",
@@ -14231,18 +14231,18 @@
     },
     {
       "path": "web/console/src/features/account/AccountPage.test.tsx",
-      "sha256": "371987edbfa1efd6367ee8a810d277af7a51c9be9b43bb0dac1af678c206f78a",
-      "size": 2688
+      "sha256": "32b91f0bc75a12c50e3042a4ba8ea505f3756a9fa9afb835e2465dd0e7f40cd5",
+      "size": 5183
     },
     {
       "path": "web/console/src/features/account/AccountPage.tsx",
-      "sha256": "2c2fd7119557705297ffd7ac872274ea167a94018f8832dfc0d2c6b22bf33562",
-      "size": 6972
+      "sha256": "d813d43568ed537ff58be2ead1d02906775abe7736e6fb8fd12ce810a22970a4",
+      "size": 10502
     },
     {
       "path": "web/console/src/features/auth/AuthShell.tsx",
-      "sha256": "dd493c08e596b1ef705c5e0d915cebd9a24b1e3eb73d70bc84c03eca9fcf1372",
-      "size": 1904
+      "sha256": "ea037cd5c361766a1e3b073c9207cb7c8758e3e5e8a1bb29e792543eb3dbd819",
+      "size": 1920
     },
     {
       "path": "web/console/src/features/auth/AuthTopology.tsx",
@@ -14261,8 +14261,8 @@
     },
     {
       "path": "web/console/src/features/auth/LoginPage.tsx",
-      "sha256": "ddd6ae7452c66d22adef931dae0e684cfe5280b1dc38602afdd58593070e9b59",
-      "size": 5054
+      "sha256": "e95e7226dda3ae5c2093a76ecd579e272e59b9ae150b3157045c52162249f38d",
+      "size": 5388
     },
     {
       "path": "web/console/src/features/auth/PasswordField.tsx",
@@ -14276,8 +14276,8 @@
     },
     {
       "path": "web/console/src/features/auth/RegisterPage.tsx",
-      "sha256": "5e48106695160856a0355f4c177ae34637dde66360055e91f941e064af5ec9fb",
-      "size": 12345
+      "sha256": "2aacb5a947535421c78ce90ecccc9191c9eea28907f9dad78b4abb9ae0426ac1",
+      "size": 12478
     },
     {
       "path": "web/console/src/features/auth/ResetPasswordPage.tsx",
@@ -14306,23 +14306,23 @@
     },
     {
       "path": "web/console/src/features/auth/return-to.ts",
-      "sha256": "7d2d707d630b6e06eb278b4456dd15cb8ac8c6e9a1a321bbc7524e33905b5db9",
-      "size": 598
+      "sha256": "f9aaf62d6f43829c42738597e57fd6afeb7344136c3dc33014e8b10b7c58b78b",
+      "size": 721
     },
     {
       "path": "web/console/src/features/dashboard/DashboardPage.test.tsx",
-      "sha256": "9ed08c0c3673a36105d4b1b72a41c12b6ef8a95e296f9c92a72e73e51c2635c9",
-      "size": 7453
+      "sha256": "62c81e146d9f989daa9b48d17adad3aeaa4f0bc3227c55dc714b9e59856bc3e4",
+      "size": 7501
     },
     {
       "path": "web/console/src/features/dashboard/DashboardPage.tsx",
-      "sha256": "d72927c05387be155deabbdf054334f9215699d9d657591fe401afadb2f6ddc5",
-      "size": 16203
+      "sha256": "cacc4ad92e99c6ce4dfd8aea76459e13453db72ac3830ac27ab5f87ba5dbc146",
+      "size": 16349
     },
     {
       "path": "web/console/src/features/dashboard/period-statistics.test.tsx",
-      "sha256": "83ebb7e0da9d18a18ac3de7e09ae7ea76fe8e72e044096f27fed080b1c13a7dc",
-      "size": 8435
+      "sha256": "5d8a140ea9c0b1ecf9d1d42de1862a77959935251830f770133a37910fdbeae0",
+      "size": 8483
     },
     {
       "path": "web/console/src/features/docs/PublicDocsPage.test.tsx",
@@ -14406,13 +14406,13 @@
     },
     {
       "path": "web/console/src/features/home/HomePage.test.tsx",
-      "sha256": "07cdca026e05b8d4942bbacd25582ca7e378c90273116c3afc1c4a0aff46dd86",
-      "size": 11030
+      "sha256": "abb65b19847808616bc0a728f3d5dcd50bff30ae1681d6663e8a787e3bb175df",
+      "size": 11209
     },
     {
       "path": "web/console/src/features/home/HomePage.tsx",
-      "sha256": "37dbe026ba8dd2e8ff067f509260e2b03b06f641c5b3fd8f0a3a10b99f4f27ef",
-      "size": 10132
+      "sha256": "90cd4355a8b675ebc64a4d3a0a73ee40967e4761ac95710e6ab013c270c6a22f",
+      "size": 10531
     },
     {
       "path": "web/console/src/features/home/IntegrationWorkbench.tsx",
@@ -14431,13 +14431,13 @@
     },
     {
       "path": "web/console/src/features/home/PublicModelProof.tsx",
-      "sha256": "5e475412dc885f7dcac413a9a2489287b6d0b6a80591883be07368b1952c4174",
-      "size": 8743
+      "sha256": "7e3eb24e8b9ec8b624f19e7014ad3cf671a4f48838f099c8e34a7742ec278b17",
+      "size": 8778
     },
     {
       "path": "web/console/src/features/home/home.css",
-      "sha256": "9687f99c6fcb41c26b92fd45d0be6dc59ffada586f6112d459367337af095cf2",
-      "size": 29260
+      "sha256": "f1139c9ff9b36d4b4e115dc7363e2b62fbf3fe0210cac6ee763db2500f37e6c1",
+      "size": 29420
     },
     {
       "path": "web/console/src/features/home/homeContent.ts",
@@ -14456,8 +14456,8 @@
     },
     {
       "path": "web/console/src/features/keys/KeysPage.tsx",
-      "sha256": "7941c74f844447f0a54dbfd388d3f49c455abeccc3f11a78e4312e9afb9acae2",
-      "size": 32484
+      "sha256": "4471f378692cce6eeff242916ade40c96c122caf31691640d986653c0b2503fa",
+      "size": 37149
     },
     {
       "path": "web/console/src/features/keys/OneTimeSecretProvider.tsx",
@@ -14466,8 +14466,8 @@
     },
     {
       "path": "web/console/src/features/keys/keys.test.tsx",
-      "sha256": "a86061b696788a53fb46ad471e58df20d046ee97bb7c1c9f4e744417c3658204",
-      "size": 64084
+      "sha256": "1eeb51c46e2f96048535c6631bdb905d66b6e8ca0271211e2de48883e3e0e0e2",
+      "size": 67145
     },
     {
       "path": "web/console/src/features/keys/useTokenPageCoordinator.ts",
@@ -14501,13 +14501,13 @@
     },
     {
       "path": "web/console/src/features/models/ModelDetailModal.tsx",
-      "sha256": "29bf777d1c1437369060db98a85c9874e0448cb6c9395966fd469583f5ab2136",
-      "size": 13657
+      "sha256": "8f27642a2c0982ebefa65add91c1d44f3f6bdc95ec948f6820fef0458dea5c16",
+      "size": 13671
     },
     {
       "path": "web/console/src/features/models/ModelPricingMarket.tsx",
-      "sha256": "211e995b779bdf4bd36d94a80054a86cca89bc3e6d57813bc22114d7d049a288",
-      "size": 25359
+      "sha256": "6cabe0de56c05ad6b851c23ebb6c9388b36fc81ef59b791e50dc76c39ceac0e2",
+      "size": 25379
     },
     {
       "path": "web/console/src/features/models/ModelVisionBadge.tsx",
@@ -14566,8 +14566,8 @@
     },
     {
       "path": "web/console/src/features/models/SupportedModelsPage.test.tsx",
-      "sha256": "86c8a82946f01f70b9954c57413cef20240331d34d3b272c352e3dea401268cc",
-      "size": 26331
+      "sha256": "13989fd61c71ba8cbb18240889271ae43305c79ffb2987ec363ed3d02164decd",
+      "size": 26387
     },
     {
       "path": "web/console/src/features/models/SupportedModelsPage.tsx",
@@ -14666,8 +14666,8 @@
     },
     {
       "path": "web/console/src/features/models/price-currency.css",
-      "sha256": "629a094146d4b6f074fc39b8724dd6893e5c416c36033992810505f5b7dbbde3",
-      "size": 984
+      "sha256": "95d7d7a567c356fe0fd68069ea52ec719f6be6e4c575864f11a962fa70886a61",
+      "size": 951
     },
     {
       "path": "web/console/src/features/models/pricing.currency.test.ts",
@@ -14710,9 +14710,14 @@
       "size": 1262
     },
     {
+      "path": "web/console/src/features/playground/ImageWorkbenchResult.test.tsx",
+      "sha256": "fcca48b88ea5efe31f14cc6ed41615c6ce80ddf0cd88b52bb4ede0a2e66d92a4",
+      "size": 1094
+    },
+    {
       "path": "web/console/src/features/playground/ImageWorkbenchResult.tsx",
-      "sha256": "aee6849b5bb1dc477239be8170ae67ebf92358d2e7c15689f0139830f554d311",
-      "size": 4152
+      "sha256": "a7d05634fff85b030dd15a1becb817f936275c7129db6de5ad082e002cdaf656",
+      "size": 4504
     },
     {
       "path": "web/console/src/features/playground/PlaygroundPage.test.tsx",
@@ -14721,8 +14726,8 @@
     },
     {
       "path": "web/console/src/features/playground/PlaygroundPage.tsx",
-      "sha256": "1d2c82be5abb9fcd93875a3af39c90ef83e3ef30f146e51c7eafa6d31ef08d65",
-      "size": 96382
+      "sha256": "b8e6abfe54bbf8663851201f51fca4e2b9b449ecf18813f3a60a132b7d943d36",
+      "size": 96460
     },
     {
       "path": "web/console/src/features/playground/image-sale-policy.test.ts",
@@ -14776,8 +14781,8 @@
     },
     {
       "path": "web/console/src/features/referrals/ReferralPage.test.tsx",
-      "sha256": "c13141e36e543e4054cb8d565d01e2c720fd298f5daf6ebd6b033b89e9970423",
-      "size": 17301
+      "sha256": "5d27d3f18f376a1b68ec6e8cb62dc9acf4093140e7fcd3815b09b92dafab5462",
+      "size": 17349
     },
     {
       "path": "web/console/src/features/referrals/ReferralPage.tsx",
@@ -14791,8 +14796,8 @@
     },
     {
       "path": "web/console/src/features/referrals/WithdrawalForm.tsx",
-      "sha256": "98849dc89b98f4d220b261cba589f1bd4c54c5c4e98c333c31782938d92e7849",
-      "size": 5122
+      "sha256": "23be9f1dd87e856ac829702f7954ddb2946fcb41a1bd8501964a0ba79083e7c0",
+      "size": 5167
     },
     {
       "path": "web/console/src/features/referrals/WithdrawalRecords.tsx",
@@ -14965,14 +14970,19 @@
       "size": 6639
     },
     {
+      "path": "web/console/src/features/wallet/TopUpHistory.test.tsx",
+      "sha256": "2924ea63baecfa2dc0f136163a42aa9ed853d15417be8c5b21accb3641725a11",
+      "size": 1074
+    },
+    {
       "path": "web/console/src/features/wallet/TopUpHistory.tsx",
-      "sha256": "a330def8a3fd8cf4418d6354b80dd7bf81ce6b8ef86ed4debb5270bc0fc6685f",
-      "size": 4404
+      "sha256": "1cfe315395b6ebd760aafbb44a6aa16634b88da03e91cce5df24ee5a589f4521",
+      "size": 5461
     },
     {
       "path": "web/console/src/features/wallet/WalletBalance.test.tsx",
-      "sha256": "b80dca58c9ad7e28b0fc5c6814f9ba95633c3f60ca73693b1007a03e69d3d419",
-      "size": 10753
+      "sha256": "f669cf292fe7facff635a92a38efd3d8633976b7bedb488b3a140bfe1a27ab5e",
+      "size": 10873
     },
     {
       "path": "web/console/src/features/wallet/WalletPage.test.tsx",
@@ -14996,8 +15006,8 @@
     },
     {
       "path": "web/console/src/i18n/LanguageToggle.tsx",
-      "sha256": "154303039b5405b664151300f34a87199211fce7ce4ac8256d96ad84b3ff19fc",
-      "size": 785
+      "sha256": "ba39b4c01958a42996887d215cbe23f55fbc3fc32378fcef6ef7d80cdd730e13",
+      "size": 453
     },
     {
       "path": "web/console/src/i18n/locale.default.test.tsx",
@@ -15006,13 +15016,18 @@
     },
     {
       "path": "web/console/src/i18n/locale.tsx",
-      "sha256": "074b38b001a9bde03ec0f0f47d26b83303ee0f3ff4eecdeda8e5b545e7922543",
-      "size": 104625
+      "sha256": "452d9f822fd6de4067d2b0345cbc2cc91cb051238d0500e578c22394879bb8c7",
+      "size": 106102
     },
     {
       "path": "web/console/src/main.tsx",
       "sha256": "72a4c10b6782a31566644330a7b1011a29f4d2d3051963bf7cba581a58e9a08a",
       "size": 581
+    },
+    {
+      "path": "web/console/src/test/render-with-router.tsx",
+      "sha256": "10e51fc2d0d7728791fbc74f434a6473d4ef9747875f8d09eabcce5e4a6f79d0",
+      "size": 364
     },
     {
       "path": "web/console/src/test/setup.ts",
@@ -15021,13 +15036,13 @@
     },
     {
       "path": "web/console/src/theme/ThemeToggle.tsx",
-      "sha256": "bd98a9abc24f1bda4fd61185085a961a9dfe7b3c3b76e9d4d37d39e7bc22e4e1",
-      "size": 914
+      "sha256": "94022b3f123aa44fea7040656711e2d6fe20ab19b242aa84bd84dc93c994bacf",
+      "size": 610
     },
     {
       "path": "web/console/src/theme/theme.test.tsx",
-      "sha256": "ca38b85c09fdd4a8f265eb379b23c6fdc703cb2ae4b8c4179d343a315d5b94c2",
-      "size": 2240
+      "sha256": "798f25a1b7ff8366f83d4d5a23501a8dccb5c247c9392f0c00eb1fa9e3e194fa",
+      "size": 2043
     },
     {
       "path": "web/console/src/theme/theme.tsx",
@@ -15045,6 +15060,11 @@
       "size": 1544
     },
     {
+      "path": "web/console/src/utils/image-url.ts",
+      "sha256": "fdca0cbb826f13dce99a5e53f8de9d9bedc730508d0d83c9bf5367229b08f045",
+      "size": 1238
+    },
+    {
       "path": "web/console/src/utils/pageMeta.ts",
       "sha256": "efa996f8221b9e202ac72989d60c201ab738fbc8e04fcef755993ce127bf3425",
       "size": 1568
@@ -15056,8 +15076,8 @@
     },
     {
       "path": "web/console/tests/public-header-css.test.mjs",
-      "sha256": "cba115a65dc80041e59c7658382619e2abc410dda14d5f920335d616d4d3078c",
-      "size": 765
+      "sha256": "eeb03abc97dae354739aef83a08adde6f9ff56591a2a820a67c7d0f781f7dc3f",
+      "size": 820
     },
     {
       "path": "web/console/tests/responses-browser.mjs",

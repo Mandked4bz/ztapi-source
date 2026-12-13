@@ -757,6 +757,10 @@ func (user *User) UpdateWithEncodedPassword(encodedPassword string, previous *Us
 	})
 }
 
+func (user *User) UpdateOnlyEncodedPassword(encodedPassword string, previous *User) error {
+	return user.updateEncodedPassword(previous, map[string]any{"password": encodedPassword})
+}
+
 func (user *User) Edit(updatePassword bool) error {
 	if updatePassword {
 		return errors.New("password updates require credential revocation")

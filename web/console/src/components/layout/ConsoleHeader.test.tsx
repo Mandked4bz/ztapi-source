@@ -14,10 +14,11 @@ beforeEach(() => {
 });
 afterEach(() => { cleanup(); clearAuthSession(); vi.clearAllMocks(); });
 
-it('keeps a direct referral entry in the shared user header', async () => {
+it('leaves model and referral navigation to the console sidebar', async () => {
   render(<MemoryRouter><ConsoleHeader /></MemoryRouter>);
   await screen.findByRole('button', { name: '消费通知' });
-  expect(screen.getByRole('link', { name: '推广返利' })).toHaveAttribute('href', '/console/referrals');
+  expect(screen.queryByRole('link', { name: '推广返利' })).toBeNull();
+  expect(screen.queryByRole('link', { name: /模型市场/ })).toBeNull();
 });
 
 it.each(['/console', '/console/workbench/text'])('offers the shared bell in %s with keyboard close and focus restoration', async (path) => {

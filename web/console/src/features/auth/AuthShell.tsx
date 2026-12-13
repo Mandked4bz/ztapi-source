@@ -21,7 +21,7 @@ export function AuthShell({
 
   return (
     <div className="auth-page">
-      <PublicHeader />
+      <PublicHeader hideAuthActions />
       <div className="auth-shell">
       <aside className="auth-context" aria-label={t('ZTAPI 网关信息')}>
         <Link className="auth-context__brand" to="/" aria-label={t('ZTAPI 首页')}>

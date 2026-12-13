@@ -1,4 +1,5 @@
-import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, screen, within } from '@testing-library/react';
+import { render } from '../../test/render-with-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { clearAuthSession, setAuthSession } from '../../api/client';
 import { DashboardPage } from '../dashboard/DashboardPage';
@@ -185,6 +186,7 @@ describe('recharge balance visibility', () => {
     expect(within(history).getByRole('button', { name: '上一页充值记录' })).toBeDisabled();
     fireEvent.click(within(history).getByRole('button', { name: '下一页充值记录' }));
     expect(await within(history).findByText('LEGACY-ORDER')).toBeVisible();
+    expect(within(history).getByText('币种未记录')).toBeVisible();
     expect(within(history).queryByText('10.00 U')).toBeNull();
     expect(within(history).queryByText('10.57 USDT')).toBeNull();
     expect(within(history).getByRole('button', { name: '下一页充值记录' })).toBeDisabled();
