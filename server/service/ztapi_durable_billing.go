@@ -463,6 +463,22 @@ func RecordZTAPIAttemptDelivery(c *gin.Context, info *relaycommon.RelayInfo, ela
 	}
 }
 
+// Native responses may persist pending usage inside the adaptor return path,
+// before the controller records delivery. Capture the safe subset there too.
+func RecordZTAPIResponsesFailureDelivery(c *gin.Context, info *relaycommon.RelayInfo, elapsed time.Duration) {
+	if elapsed < 0 || elapsed >= 3*time.Second || info == nil || info.ZTAPIMetering == nil ||
+		info.ZTAPIMetering.UpstreamTerminal != "response.failed" || !info.ZTAPIMetering.ResponsesFailedBeforeOutput ||
+		c.Request.Context().Err() != nil {
+		return
+	}
+	var ch model.Channel
+	if model.DB == nil || model.DB.WithContext(c.Request.Context()).
+		Select("id", "type", "base_url", "ztapi_family", "tag", "other_info").First(&ch, info.ChannelId).Error != nil {
+		return
+	}
+	RecordZTAPIAttemptDelivery(c, info, elapsed, model.IsZTAPIXcloudChannel(ch))
+}
+
 func captureZTAPIPendingDelivery(c *gin.Context, info *relaycommon.RelayInfo) {
 	if c == nil || c.Request == nil || c.Writer == nil || info == nil || info.ZTAPIMetering == nil {
 		return

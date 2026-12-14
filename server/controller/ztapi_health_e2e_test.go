@@ -35,7 +35,12 @@ type ztapiE2EReply struct {
 	status int
 	body   string
 	stream bool
+	tail   func(http.ResponseWriter, *http.Request)
 }
+
+type ztapiFixtureTransport func(*http.Request) (*http.Response, error)
+
+func (f ztapiFixtureTransport) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
 
 type ztapiE2EFixture struct {
 	db                           *gorm.DB
@@ -90,6 +95,11 @@ func newZTAPIHealthE2EFixtureForModel(t *testing.T, publicName, sourceModel stri
 	service.InitTokenEncoders() // Embedded codecs only, no downloads.
 	f := &ztapiE2EFixture{db: setupTokenControllerTestDB(t), publicName: publicName}
 	f.sourceModel = sourceModel
+	astra := sourceModel == "gpt-6.2-astra"
+	physicalModel := sourceModel
+	if astra {
+		physicalModel += "-hc"
+	}
 	require.NoError(t, f.db.AutoMigrate(&model.User{}, &model.Channel{}, &model.BalanceLedger{}, &model.BillingRefundPending{}, &model.Log{}, &model.ZTAPIAuditEvent{}, &model.ZTAPICatalogLock{}))
 	require.NoError(t, f.db.AutoMigrate(
 		&model.ZTAPIRequestSettlement{}, &model.ZTAPIRequestAttempt{}, &model.ZTAPIPendingResolution{},
@@ -120,10 +130,10 @@ func newZTAPIHealthE2EFixtureForModel(t *testing.T, publicName, sourceModel stri
 		f.upstreamPaths = append(f.upstreamPaths, r.URL.Path)
 		f.upstreamBodies = append(f.upstreamBodies, raw)
 		f.mu.Unlock()
-		if body.Model != f.sourceModel {
+		if body.Model != physicalModel {
 			t.Errorf("publication did not map outbound model: %q", body.Model)
 		}
-		if r.URL.Path != "/v1/chat/completions" && r.URL.Path != "/v1/responses" && r.URL.Path != "/v1/messages" {
+		if r.URL.Path != "/v1/chat/completions" && r.URL.Path != "/v1/responses" && r.URL.Path != "/v1/messages" && !(astra && r.URL.Path == "/hub/v1/responses") {
 			t.Errorf("unexpected upstream path: %s", r.URL.Path)
 		}
 		credentialValid := r.Header.Get("Authorization") == "Bearer local-e2e-upstream-key"
@@ -177,15 +187,33 @@ func newZTAPIHealthE2EFixtureForModel(t *testing.T, publicName, sourceModel stri
 		if reply.stream {
 			w.(http.Flusher).Flush()
 		}
+		if reply.tail != nil {
+			reply.tail(w, r)
+		}
 	}))
 	t.Cleanup(upstream.Close)
 	channel := model.Channel{Id: 1, Name: "health-e2e-loopback", Type: constant.ChannelTypeOpenAI, Status: common.ChannelStatusEnabled, Key: "local-e2e-upstream-key", BaseURL: &upstream.URL, Models: f.sourceModel, Group: "default", AutoBan: common.GetPointer(0), ZTAPIManaged: true}
+	if astra {
+		channel.Id = 2
+		channel.BaseURL = common.GetPointer("https://ai.yunxinapi.com/hub")
+		channel.ModelMapping = common.GetPointer(`{"gpt-6.2-astra":"gpt-6.2-astra-hc"}`)
+	}
 	require.NoError(t, f.db.Create(&channel).Error)
-	require.NoError(t, f.db.Create(&model.Ability{ChannelId: 1, Model: f.sourceModel, Group: "default", Enabled: true, Weight: 100}).Error)
-	seedEnabledPublicModel(t, f.db, f.publicName)
+	require.NoError(t, f.db.Create(&model.Ability{ChannelId: channel.Id, Model: f.sourceModel, Group: "default", Enabled: true, Weight: 100}).Error)
+	if astra {
+		seedZTAPIAstraReceiptFixture(t, f.db, publicName, sourceModel)
+	} else {
+		seedEnabledPublicModel(t, f.db, f.publicName)
+	}
 	require.NoError(t, f.db.First(&f.config, "public_name = ?", f.publicName).Error)
-	require.NoError(t, f.db.Model(&model.ZTAPIModelPriceSource{}).Where("model_config_id = ?", f.config.ID).Update("resource_type", "enterprise").Error)
-	f.assertPublishedPrice(t)
+	if astra {
+		publication, err := model.GetZTAPIRuntimePublication(publicName)
+		require.NoError(t, err)
+		require.Equal(t, []int{2}, publication.AllowedChannelIDs)
+	} else {
+		require.NoError(t, f.db.Model(&model.ZTAPIModelPriceSource{}).Where("model_config_id = ?", f.config.ID).Update("resource_type", "enterprise").Error)
+		f.assertPublishedPrice(t)
+	}
 	model.InitChannelCache()
 	model.InvalidatePricingCache()
 	// Observe actual SQL mutations, including precharge followed by a refund.
@@ -208,6 +236,16 @@ func newZTAPIHealthE2EFixtureForModel(t *testing.T, publicName, sourceModel stri
 		return (&net.Dialer{Timeout: 2 * time.Second}).DialContext(ctx, network, address)
 	}}
 	*client = http.Client{Transport: transport, Timeout: 4 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	if astra {
+		client.Transport = ztapiFixtureTransport(func(r *http.Request) (*http.Response, error) {
+			if r.URL.Scheme != "https" || r.URL.Host != "ai.yunxinapi.com" || r.URL.Path != "/hub/v1/responses" {
+				return nil, fmt.Errorf("unexpected Astra fixture route: %s", r.URL)
+			}
+			r = r.Clone(r.Context())
+			r.URL.Scheme, r.URL.Host = "http", upstream.Listener.Addr().String()
+			return transport.RoundTrip(r)
+		})
+	}
 	t.Cleanup(func() { transport.CloseIdleConnections(); *client = oldClient })
 	f.router = gin.New()
 	f.router.Use(gin.Recovery(), middleware.RequestId(), middleware.BodyStorageCleanup(), middleware.TokenAuth(), middleware.Distribute())

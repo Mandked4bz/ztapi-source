@@ -554,8 +554,6 @@ func doRequest(c *gin.Context, req *http.Request, info *common.RelayInfo) (*http
 	if info != nil {
 		info.ZTAPIResponsesReceiptDrain = nil
 		if info.IsStream && info.RelayMode == constant.RelayModeResponses &&
-			info.ChannelMeta != nil && info.ChannelId == 2 &&
-			info.ZTAPIPublicationSnapshot != nil && info.ZTAPIPublicationSnapshot.SourceModel == "gpt-6.1-sol" &&
 			strings.HasSuffix(req.URL.Path, "/responses") &&
 			common2.GetEnvOrDefaultBool("ZTAPI_YUNXIN_RESPONSES_RECEIPT_DRAIN", true) {
 			info.ZTAPIResponsesReceiptDrain = &common.ZTAPIResponsesReceiptDrain{}
@@ -566,13 +564,22 @@ func doRequest(c *gin.Context, req *http.Request, info *common.RelayInfo) (*http
 		return nil, admissionErr
 	}
 	bodyOwnsLease := false
+	var cancelReceiptTransport context.CancelFunc
+	bodyOwnsReceiptTransport := false
 	defer func() {
 		if !bodyOwnsLease {
 			lease.release()
 		}
+		if cancelReceiptTransport != nil && !bodyOwnsReceiptTransport {
+			cancelReceiptTransport()
+		}
 	}()
 	if lease != nil {
 		req = req.WithContext(lease.ctx)
+	} else if info != nil && info.ZTAPIResponsesReceiptDrain != nil {
+		var transportCtx context.Context
+		transportCtx, cancelReceiptTransport = info.ZTAPIResponsesReceiptDrain.TransportContext(c.Request.Context())
+		req = req.WithContext(transportCtx)
 	}
 	healthAttempt, healthErr := common.BeginZTAPIHealthUpstream(c, c.GetInt("channel_id"), req.URL.Path, ztapiHealthCredentialMaterial(info, req.Header))
 	if healthErr != nil {
@@ -657,6 +664,9 @@ func doRequest(c *gin.Context, req *http.Request, info *common.RelayInfo) (*http
 	if lease != nil {
 		resp.Body = &ztapiAdmittedResponseBody{ReadCloser: resp.Body, lease: lease}
 		bodyOwnsLease = true
+	} else if cancelReceiptTransport != nil {
+		resp.Body = &ztapiReceiptResponseBody{ReadCloser: resp.Body, cancel: cancelReceiptTransport}
+		bodyOwnsReceiptTransport = true
 	}
 
 	if upID := resp.Header.Get(common2.RequestIdKey); upID != "" {
@@ -670,6 +680,21 @@ func doRequest(c *gin.Context, req *http.Request, info *common.RelayInfo) (*http
 		_ = c.Request.Body.Close()
 	}
 	return resp, nil
+}
+
+type ztapiReceiptResponseBody struct {
+	io.ReadCloser
+	cancel    context.CancelFunc
+	closeOnce sync.Once
+	closeErr  error
+}
+
+func (body *ztapiReceiptResponseBody) Close() error {
+	body.closeOnce.Do(func() {
+		body.cancel()
+		body.closeErr = body.ReadCloser.Close()
+	})
+	return body.closeErr
 }
 
 func DoTaskApiRequest(a TaskAdaptor, c *gin.Context, info *common.RelayInfo, requestBody io.Reader) (*http.Response, error) {

@@ -132,7 +132,7 @@ func (r *GeminiChatRequest) EstimatePreConsumeTokens(defaultOutput int) (extraIn
 		return 0, 0, err
 	}
 	if raw := bytes.TrimSpace(r.Tools); len(raw) > 0 && !bytes.Equal(raw, []byte("null")) {
-		extraInput = len(raw)
+		extraInput = addPreConsumeBytes(extraInput, len(raw))
 	}
 	countParts := func(content GeminiChatContent, system bool) error {
 		for _, part := range content.Parts {

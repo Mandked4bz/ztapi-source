@@ -35,12 +35,12 @@ func (d *ZTAPIResponsesReceiptDrain) LimitReader(client context.Context, input i
 }
 
 const (
-	ZTAPIResponsesReceiptWindow = 750 * time.Millisecond
-	ZTAPIResponsesReceiptBytes  = 64 << 10
+	ZTAPIResponsesReceiptWindow = 2 * time.Second
+	ZTAPIResponsesReceiptBytes  = 2 << 20
 )
 
-// ZTAPIResponsesReceiptDrain only extends an existing transport after text
-// completion. The first observation of cancellation freezes eligibility.
+// ZTAPIResponsesReceiptDrain extends an existing transport only after an
+// output boundary has been observed. Cancellation freezes eligibility.
 type ZTAPIResponsesReceiptDrain struct {
 	mu       sync.Mutex
 	armed    bool

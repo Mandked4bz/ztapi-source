@@ -3,6 +3,7 @@ package dto
 import (
 	"encoding/json"
 	"math"
+	"strings"
 	"testing"
 
 	"github.com/QuantumNous/new-api/common"
@@ -19,7 +20,7 @@ func TestChatPreConsumeCountsToolCallsAndReasoningWithoutContent(t *testing.T) {
 	]}`, &request))
 	extra, output, err := request.EstimatePreConsumeTokens(4096)
 	require.NoError(t, err)
-	require.Equal(t, len(calls)+len("\u4f60")+len("continue"), extra)
+	require.Equal(t, 32, extra)
 	require.Equal(t, 64000, output)
 	meta := request.GetTokenCountMeta()
 	require.Contains(t, meta.CombineText, "already counted")
@@ -38,7 +39,7 @@ func TestResponsesPreConsumeCountsHistoryAndInlineFilesOnce(t *testing.T) {
 	]`)}
 	extra, output, err := request.EstimatePreConsumeTokens(4096)
 	require.NoError(t, err)
-	require.Equal(t, len(call)+len(result)+len("YQ==")+len("\u4f60")+len("answer"), extra)
+	require.Equal(t, 64, extra)
 	require.Equal(t, 4096, output)
 	meta := request.GetTokenCountMeta()
 	require.Contains(t, meta.CombineText, "question")
@@ -61,7 +62,7 @@ func TestGeminiPreConsumeCountsSystemAndToolContext(t *testing.T) {
 	}`, &request))
 	extra, output, err := request.EstimatePreConsumeTokens(4096)
 	require.NoError(t, err)
-	require.Equal(t, len(tools)+len(call)+len(response)+len("\u4f60"), extra)
+	require.Equal(t, 46, extra)
 	require.Equal(t, 64000, output)
 	require.Equal(t, "question", request.GetTokenCountMeta().CombineText)
 }
@@ -102,5 +103,24 @@ func TestPreConsumeTokenEstimateNumericBoundaries(t *testing.T) {
 	require.Equal(t, 64000, output)
 	_, err = preConsumeOutputLimit(uint(math.MaxInt)+1, 4096)
 	require.Error(t, err)
-	require.Equal(t, math.MaxInt, addPreConsumeBytes(math.MaxInt-1, 2))
+	require.Equal(t, math.MaxInt, addPreConsumeBytes(math.MaxInt-1, 4))
+	require.Equal(t, math.MaxInt/3+1, addPreConsumeBytes(0, math.MaxInt))
+}
+
+func TestResponsesPreConsumeIgnoresLargeEncryptedReasoningButCountsPlainReplay(t *testing.T) {
+	call := `{"type":"function_call","name":"lookup","arguments":"{}"}`
+	result := `{"type":"function_call_output","output":"` + strings.Repeat("x", 100<<10) + `"}`
+	plain := `,"summary":[{"type":"summary_text","text":"brief summary"}],"content":[{"type":"reasoning_text","text":"plain reasoning"}]}`
+	withEnvelope := OpenAIResponsesRequest{Input: json.RawMessage(`[{"type":"reasoning","encrypted_content":"` +
+		strings.Repeat("A", 800<<10) + `"` + plain + `,` + call + `,` + result + `]`)}
+	withoutEnvelope := OpenAIResponsesRequest{Input: json.RawMessage(`[{"type":"reasoning"` + plain + `,` + call + `,` + result + `]`)}
+	extra, output, err := withEnvelope.EstimatePreConsumeTokens(4096)
+	require.NoError(t, err)
+	without, _, err := withoutEnvelope.EstimatePreConsumeTokens(4096)
+	require.NoError(t, err)
+	require.Equal(t, without, extra)
+	require.Equal(t, 4096, output)
+	require.Greater(t, extra, (100<<10)/3)
+	require.Less(t, extra, 35<<10)
+	require.Empty(t, withEnvelope.GetTokenCountMeta().CombineText)
 }

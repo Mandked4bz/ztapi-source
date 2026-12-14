@@ -252,7 +252,16 @@ func preConsumeOutputLimit(limit uint, defaultOutput int) (int, error) {
 }
 
 func addPreConsumeBytes(total, size int) int {
-	return total + min(size, math.MaxInt-total)
+	if size <= 0 {
+		return total
+	}
+	// Estimate only material omitted by the tokenizer. Divide before rounding
+	// so both the conversion and the accumulated reservation can saturate.
+	tokens := size / 3
+	if size%3 != 0 {
+		tokens++
+	}
+	return total + min(tokens, math.MaxInt-total)
 }
 
 func (r *GeneralOpenAIRequest) IsStream(c *gin.Context) bool {
@@ -1022,6 +1031,17 @@ func (r *OpenAIResponsesRequest) EstimatePreConsumeTokens(defaultOutput int) (ex
 		switch item.Type {
 		case "additional_tools":
 			// ParseInput already includes these declarations in CombineText.
+		case "reasoning":
+			var replay struct {
+				Summary json.RawMessage `json:"summary"`
+				Content json.RawMessage `json:"content"`
+			}
+			if err := common.Unmarshal(raw, &replay); err != nil {
+				return 0, 0, err
+			}
+			// The opaque replay envelope is not ordinary prompt text.
+			extraInput = addPreConsumeBytes(extraInput, len(replay.Summary))
+			extraInput = addPreConsumeBytes(extraInput, len(replay.Content))
 		case "", "message":
 			if common.GetJsonType(item.Content) != "array" {
 				continue
@@ -1122,6 +1142,10 @@ func (r *OpenAIResponsesRequest) ParseInput() []MediaInput {
 		var inputs []Input
 		_ = common.Unmarshal(r.Input, &inputs)
 		for _, input := range inputs {
+			if input.Type == "reasoning" {
+				// EstimatePreConsumeTokens accounts for its plaintext fields.
+				continue
+			}
 			if input.Type == "additional_tools" && len(input.Tools) > 0 {
 				mediaInputs = append(mediaInputs, MediaInput{Type: "input_text", Text: string(input.Tools)})
 				continue

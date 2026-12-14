@@ -219,7 +219,8 @@ func OaiResponsesStreamHandler(c *gin.Context, info *relaycommon.RelayInfo, resp
 	var reportedUsage, completed bool
 	clientCtx := c.Request.Context()
 	drain := info.ZTAPIResponsesReceiptDrain
-	var textStarted bool
+	var seenFrame bool
+	var failedBeforeOutput bool
 	seenHosted := make(map[string]string)
 	terminal := "missing"
 	defer func() {
@@ -232,6 +233,9 @@ func OaiResponsesStreamHandler(c *gin.Context, info *relaycommon.RelayInfo, resp
 			writeState = "complete"
 		}
 		relaycommon.CaptureZTAPIResponseCompletion(info, terminal, writeState)
+		if info.ZTAPIMetering != nil {
+			info.ZTAPIMetering.ResponsesFailedBeforeOutput = failedBeforeOutput
+		}
 		if info.ZTAPIMetering != nil && streamErr != nil && streamErr.StatusCode == http.StatusTooManyRequests {
 			info.ZTAPIMetering.UpstreamFailure = "rate_limit"
 		}
@@ -250,37 +254,9 @@ func OaiResponsesStreamHandler(c *gin.Context, info *relaycommon.RelayInfo, resp
 		if event.Type == "response.metadata" {
 			return
 		}
-		if drain != nil {
-			if clientCtx.Err() == nil {
-				switch event.Type {
-				case "response.output_text.delta":
-					textStarted = true
-					drain.SetArmed(false)
-				case "response.output_text.done":
-					drain.SetArmed(textStarted)
-				case "response.output_item.added", "response.content_part.added":
-					textStarted = false
-					drain.SetArmed(false)
-				}
-			} else {
-				switch event.Type {
-				case "response.completed", "response.failed", "response.incomplete", "response.error", "error":
-				case "response.content_part.done":
-					return
-				case "response.output_item.done":
-					var item struct {
-						Item struct{ Type string } `json:"item"`
-					}
-					if common.UnmarshalJsonStr(data, &item) == nil && item.Item.Type == "message" {
-						return
-					}
-					sr.Stop(clientCtx.Err())
-					return
-				default:
-					sr.Stop(clientCtx.Err())
-					return
-				}
-			}
+		if drain != nil && clientCtx.Err() != nil && drain.Remaining(clientCtx) <= 0 {
+			sr.Stop(clientCtx.Err())
+			return
 		}
 		if observed := relaycommon.ObserveZTAPIOpenAIUsage(c, info, []byte(data)); observed != nil {
 			usage, reportedUsage = observed, true
@@ -293,6 +269,17 @@ func OaiResponsesStreamHandler(c *gin.Context, info *relaycommon.RelayInfo, resp
 			sr.Error(err)
 			return
 		}
+		if drain != nil && clientCtx.Err() == nil {
+			switch streamResponse.Type {
+			case "response.output_text.done", "response.function_call_arguments.done",
+				"response.custom_tool_call_input.done", "response.reasoning_summary_text.done",
+				"response.reasoning_text.done", "response.content_part.done", "response.output_item.done":
+				drain.SetArmed(true)
+			}
+		}
+		failedBeforeOutput = !seenFrame && streamResponse.Type == "response.failed" &&
+			streamResponse.Response != nil && len(streamResponse.Response.Output) == 0
+		seenFrame = true
 		if streamResponse.Response != nil {
 			captureNativeHostedCalls(info, streamResponse.Response.Output, seenHosted)
 		}
@@ -357,7 +344,9 @@ func OaiResponsesStreamHandler(c *gin.Context, info *relaycommon.RelayInfo, resp
 			sr.Stop(streamErr)
 		case "response.output_text.delta":
 			// 处理输出文本
-			responseTextBuilder.WriteString(streamResponse.Delta)
+			if info.ZTAPIPublicationSnapshot == nil && clientCtx.Err() == nil {
+				responseTextBuilder.WriteString(streamResponse.Delta)
+			}
 		case dto.ResponsesOutputTypeItemDone:
 			// 函数调用处理
 			if streamResponse.Item != nil {

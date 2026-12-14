@@ -1,6 +1,7 @@
 package model
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -130,11 +131,67 @@ func ztapiPendingCompleted(e *types.ZTAPIMeteringEvidence) bool {
 }
 
 func ztapiPendingFastNoDelivery(e *types.ZTAPIMeteringEvidence, a ZTAPIRequestAttempt) bool {
-	if e == nil || e.DownstreamBytesWritten == nil || *e.DownstreamBytesWritten != 0 || e.DownstreamWriteState == "disconnected" ||
+	return ztapiPendingFastNoUsage(e, a) && *e.DownstreamBytesWritten == 0
+}
+
+func ztapiPendingFastNoUsage(e *types.ZTAPIMeteringEvidence, a ZTAPIRequestAttempt) bool {
+	if e == nil || e.DownstreamBytesWritten == nil || *e.DownstreamBytesWritten < 0 || e.DownstreamWriteState == "disconnected" ||
 		e.UpstreamAttemptMS == nil || *e.UpstreamAttemptMS < 0 || *e.UpstreamAttemptMS >= 3000 || e.NeedsSupplierStatement == nil ||
 		ztapiPendingCompleted(e) || e.UnverifiedUsage != nil || e.RawUsageOmitted || len(e.RawUsage) > 0 ||
 		e.UsageObservations != 0 || len(e.UsageIntegrityReasons) != 0 || e.UsageSource == "upstream_reported" || a.SafetyOutcome {
 		return false
+	}
+	return true
+}
+
+func ztapiPendingFastResponsesFailure(row ZTAPIRequestSettlement, e *types.ZTAPIMeteringEvidence, a ZTAPIRequestAttempt) bool {
+	if !ztapiPendingFastNoUsage(e, a) || e.UpstreamTerminal != "response.failed" ||
+		a.HTTPStatus != http.StatusOK || !strings.HasSuffix(a.Protocol, "/responses") ||
+		(e.DownstreamWriteState != "not_completed" && e.DownstreamWriteState != "failed") ||
+		(*e.DownstreamBytesWritten != 0 && !e.ResponsesFailedBeforeOutput) {
+		return false
+	}
+	var fields map[string]json.RawMessage
+	if common.UnmarshalJsonStr(row.UsageJSON, &fields) != nil {
+		return false
+	}
+	for name, value := range fields {
+		switch name {
+		case "ztapi_metering_evidence", "usage_source", "usage_semantic":
+			continue
+		case "ztapi_billing_dimension_evidence":
+			var dimensions struct {
+				Dimensions        []json.RawMessage `json:"dimensions"`
+				OmittedDimensions int               `json:"omitted_dimensions"`
+			}
+			if common.Unmarshal(value, &dimensions) != nil || len(dimensions.Dimensions) != 0 || dimensions.OmittedDimensions != 0 {
+				return false
+			}
+			continue
+		}
+		if !ztapiPendingZeroQuantity(value, 2) {
+			return false
+		}
+	}
+	return true
+}
+
+func ztapiPendingZeroQuantity(raw json.RawMessage, depth int) bool {
+	var count int64
+	if common.Unmarshal(raw, &count) == nil {
+		return count == 0
+	}
+	if depth == 0 {
+		return false
+	}
+	var fields map[string]json.RawMessage
+	if common.Unmarshal(raw, &fields) != nil || fields == nil {
+		return false
+	}
+	for _, value := range fields {
+		if !ztapiPendingZeroQuantity(value, depth-1) {
+			return false
+		}
 	}
 	return true
 }
@@ -324,15 +381,17 @@ func inspectZTAPIPendingTriage(tx *gorm.DB, row ZTAPIRequestSettlement, now time
 		t.Tier, t.Reason = "B", "observed_usage"
 		return t, nil
 	}
-	if t.BillCount != 0 || t.CashMicroU != 0 || !ztapiPendingFastNoDelivery(t.Evidence, a) {
+	if t.BillCount != 0 || t.CashMicroU != 0 {
 		return t, nil
 	}
-	fastRejection := ztapiPendingFastRejection(a)
+	fastResponsesFailure := !t.Xcloud && ztapiPendingFastResponsesFailure(row, t.Evidence, a)
+	noDelivery := ztapiPendingFastNoDelivery(t.Evidence, a)
+	fastRejection := noDelivery && ztapiPendingFastRejection(a)
 	// A short upstream gateway failure is not itself proof of non-billing.
 	// A monitored route may finish review with its separate authenticated
 	// zero-charge statement, never via generic A-tier release.
-	sampledGateway := t.XcloudSampleVerified && (a.HTTPStatus == 502 || a.HTTPStatus == 503)
-	if !fastRejection && !sampledGateway {
+	sampledGateway := noDelivery && t.XcloudSampleVerified && (a.HTTPStatus == 502 || a.HTTPStatus == 503)
+	if !fastRejection && !sampledGateway && !fastResponsesFailure {
 		return t, nil
 	}
 	if row.CreatedAt.IsZero() {

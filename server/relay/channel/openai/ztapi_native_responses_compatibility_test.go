@@ -537,7 +537,7 @@ func TestZTAPINativeResponsesRateLimitIsNotSuccessOrFreeUsage(t *testing.T) {
 	}
 }
 
-func TestZTAPINativeResponsesDisconnectDrainsOnlyAfterTextDone(t *testing.T) {
+func TestZTAPINativeResponsesDisconnectBoundedAfterOutputDone(t *testing.T) {
 	for _, tc := range []struct {
 		name                  string
 		textDone, sendReceipt bool
@@ -546,8 +546,8 @@ func TestZTAPINativeResponsesDisconnectDrainsOnlyAfterTextDone(t *testing.T) {
 		{"receipt", true, true, ""},
 		{"bounded_without_receipt", true, false, ""},
 		{"before_text_done", false, false, ""},
-		{"no_continuation", true, false, `{"type":"response.output_item.added","item":{"type":"function_call"}}`},
-		{"oversized_tail", true, false, `{"type":"response.content_part.done","padding":"` + strings.Repeat("x", 70<<10) + `"}`},
+		{"transition_without_receipt", true, false, `{"type":"response.output_item.added","item":{"type":"function_call"}}`},
+		{"oversized_tail", true, false, `{"type":"response.content_part.done","padding":"` + strings.Repeat("x", relaycommon.ZTAPIResponsesReceiptBytes) + `"}`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			c, recorder, info := nativeResponsesContext(true, true)
@@ -605,7 +605,7 @@ func TestZTAPINativeResponsesDisconnectDrainsOnlyAfterTextDone(t *testing.T) {
 				if !tc.textDone {
 					require.Less(t, time.Since(start), 500*time.Millisecond)
 				}
-			case <-time.After(2 * time.Second):
+			case <-time.After(relaycommon.ZTAPIResponsesReceiptWindow + time.Second):
 				t.Fatal("stream did not release after disconnect")
 			}
 		})
