@@ -17,10 +17,10 @@ import (
 )
 
 const (
-	ZTAPIYunxinBTierWorkbook20261210SHA256          = "11f6468740a32d65d68240ce703efdc1a516707539db895860a6772e42529e53"
-	ZTAPIYunxinBTierObservedAt20261210        int64 = 1796895600
-	ztapiYunxinBTierPublishAction20261210           = "model.yunxin_b_tier_20261210_published"
-	ztapiYunxinBTierOffSheetDelistAction20261210    = "model.yunxin_b_tier_20261210_delisted"
+	ZTAPIYunxinBTierWorkbook20261210SHA256             = "11f6468740a32d65d68240ce703efdc1a516707539db895860a6772e42529e53"
+	ZTAPIYunxinBTierObservedAt20261210           int64 = 1796895600
+	ztapiYunxinBTierPublishAction20261210              = "model.yunxin_b_tier_20261210_published"
+	ztapiYunxinBTierOffSheetDelistAction20261210       = "model.yunxin_b_tier_20261210_delisted"
 )
 
 type ztapiYunxinBTierTierSpec struct {
@@ -629,7 +629,9 @@ func ztapiValidateYunxinBTierSnapshot20261210(source *ZTAPIModelPriceSource, sna
 		return errors.New("Yunxin B-tier snapshot config_id mismatch")
 	}
 	channels := snapshot.ChannelIDs()
-	if len(channels) != 1 || channels[0] != 2 ||
+	ordinary := len(channels) == 1 && channels[0] == 2 && snapshot.XcloudCostSourceID == 0
+	alternate := ZTAPIUsesXcloudAlternateCost(source.SourceModel, channels) && snapshot.XcloudCostSourceID > 0
+	if (!ordinary && !alternate) ||
 		snapshot.ModelConfigID != source.ModelConfigID ||
 		snapshot.PriceSourceID != source.ID ||
 		snapshot.SourceModel != spec.sourceModel ||
@@ -670,9 +672,9 @@ type ZTAPIYunxinBTierDelistResult20261210 struct {
 }
 
 type ZTAPIYunxinBTierSyncResult20261210 struct {
-	Delisted       []ZTAPIYunxinBTierDelistResult20261210    `json:"delisted"`
-	Published      []ZTAPIYunxinRebalanceItemResult20261210  `json:"published"`
-	TotalPublished int                                       `json:"total_published"`
+	Delisted       []ZTAPIYunxinBTierDelistResult20261210   `json:"delisted"`
+	Published      []ZTAPIYunxinRebalanceItemResult20261210 `json:"published"`
+	TotalPublished int                                      `json:"total_published"`
 }
 
 func ztapiSyncChannel2ModelsAndMappingTx20261210(tx *gorm.DB) error {
@@ -783,9 +785,9 @@ func ztapiDelistOffSheetYunxinModelsTx20261210(tx *gorm.DB, operatorID int, now 
 			Version:       nextVer,
 			OperatorID:    operatorID,
 			Payload: common.MapToJsonStr(map[string]any{
-				"reason":                   "removed_from_yunxin_b_tier_20261210_workbook",
-				"previous_snapshot_id":     current.PublicationSnapshotID,
-				"workbook_sha256":          ZTAPIYunxinBTierWorkbook20261210SHA256,
+				"reason":               "removed_from_yunxin_b_tier_20261210_workbook",
+				"previous_snapshot_id": current.PublicationSnapshotID,
+				"workbook_sha256":      ZTAPIYunxinBTierWorkbook20261210SHA256,
 			}),
 			CreatedAt: now,
 		}).Error; err != nil {

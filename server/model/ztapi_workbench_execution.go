@@ -97,25 +97,28 @@ type workbenchAlternateRouteKey struct {
 
 // Additional joint-platform pins are never considered by the RC39 probe selector.
 var approvedAlternateJointWorkbenchRoutes = map[workbenchAlternateRouteKey]approvedWorkbenchRouteSpec{
-	{"zt-claude-sonnet-5.5", 2, "claude-sonnet-5-5-hc"}:             {2, ZTAPIWorkbenchOpusBetaOrigin, "messages", "chat-completions", "claude-sonnet-5-5", "claude-sonnet-5-5-hc", ZTAPIProviderAnthropic, true, false},
-	{"zt-claude-fable-5-1", 2, "claude-fable-5-1-hc"}:               {2, ZTAPIWorkbenchOpusBetaOrigin, "messages", "chat-completions", "claude-fable-5-1", "claude-fable-5-1-hc", ZTAPIProviderAnthropic, false, false},
-	{"zt-claude-haiku-5.5", 2, "claude-haiku-5-5-hc"}:               {2, ZTAPIWorkbenchOpusBetaOrigin, "messages", "chat-completions", "claude-haiku-5-5", "claude-haiku-5-5-hc", ZTAPIProviderAnthropic, false, false},
-	{"zt-deepseek-v4-flash", 2, "deepseek-v4-flash-prime"}:          {2, ZTAPIWorkbenchOpusBetaOrigin, "responses", "chat-completions", "deepseek-v4-flash", "deepseek-v4-flash-prime", ZTAPIProviderDeepSeek, false, false},
-	{"zt-deepseek-v4-pro", 2, "deepseek-v4-pro-prime"}:              {2, ZTAPIWorkbenchOpusBetaOrigin, "responses", "chat-completions", "deepseek-v4-pro", "deepseek-v4-pro-prime", ZTAPIProviderDeepSeek, false, false},
-	{"zt-glm-5.2", 2, "glm-5.2"}:                                    {2, ZTAPIWorkbenchOpusBetaOrigin, "responses", "chat-completions", "glm-5.2", "glm-5.2", ZTAPIProviderGLM, false, false},
-	{"zt-glm-5.3-flash", 2, "glm-5.3-flash"}:                        {2, ZTAPIWorkbenchOpusBetaOrigin, "responses", "chat-completions", "glm-5.3-flash", "glm-5.3-flash", ZTAPIProviderGLM, false, false},
-	{"zt-gpt-5.6-sol", 2, "gpt-5.6-sol-hc"}:                         {2, ZTAPIWorkbenchOpusBetaOrigin, "responses", "responses", "gpt-5.6-sol", "gpt-5.6-sol-hc", ZTAPIProviderOpenAI, true, false},
-	{"zt-gpt-5.6-terra", 2, "gpt-5.6-terra-hc"}:                     {2, ZTAPIWorkbenchOpusBetaOrigin, "responses", "responses", "gpt-5.6-terra", "gpt-5.6-terra-hc", ZTAPIProviderOpenAI, true, false},
-	{"zt-gpt-6-luna", 2, "gpt-6-luna-hc"}:                           {2, ZTAPIWorkbenchOpusBetaOrigin, "responses", "responses", "gpt-6-luna", "gpt-6-luna-hc", ZTAPIProviderOpenAI, true, false},
-	{"zt-gpt-6.1-terra", 2, "gpt-6.1-terra-hc"}:                     {2, ZTAPIWorkbenchOpusBetaOrigin, "responses", "responses", "gpt-6.1-terra", "gpt-6.1-terra-hc", ZTAPIProviderOpenAI, true, false},
-	{"zt-gpt-6.2-astra", 2, "gpt-6.2-astra-hc"}:                     {2, ZTAPIWorkbenchOpusBetaOrigin, "responses", "responses", "gpt-6.2-astra", "gpt-6.2-astra-hc", ZTAPIProviderOpenAI, true, false},
-	{"zt-gpt-6.2-sol", 2, "gpt-6.2-sol-hc"}:                         {2, ZTAPIWorkbenchOpusBetaOrigin, "responses", "responses", "gpt-6.2-sol", "gpt-6.2-sol-hc", ZTAPIProviderOpenAI, true, false},
-	{"zt-kimi-k3", 2, "kimi-k3-prime"}:                              {2, ZTAPIWorkbenchOpusBetaOrigin, "responses", "chat-completions", "kimi-k3", "kimi-k3-prime", ZTAPIProviderMoonshot, false, false},
-	{"zt-kimi-k3.1-pro", 2, "kimi-k3.1-pro-prime"}:                  {2, ZTAPIWorkbenchOpusBetaOrigin, "responses", "chat-completions", "kimi-k3.1-pro", "kimi-k3.1-pro-prime", ZTAPIProviderMoonshot, false, false},
+	{"zt-claude-sonnet-5.5", 2, "claude-sonnet-5-5-hc"}:                {2, ZTAPIWorkbenchOpusBetaOrigin, "messages", "chat-completions", "claude-sonnet-5-5", "claude-sonnet-5-5-hc", ZTAPIProviderAnthropic, true, false},
+	{"zt-claude-fable-5-1", 2, "claude-fable-5-1-hc"}:                  {2, ZTAPIWorkbenchOpusBetaOrigin, "messages", "chat-completions", "claude-fable-5-1", "claude-fable-5-1-hc", ZTAPIProviderAnthropic, false, false},
+	{"zt-claude-haiku-5.5", 2, "claude-haiku-5-5-hc"}:                  {2, ZTAPIWorkbenchOpusBetaOrigin, "messages", "chat-completions", "claude-haiku-5-5", "claude-haiku-5-5-hc", ZTAPIProviderAnthropic, false, false},
+	{"zt-deepseek-v4-flash", 2, "deepseek-v4-flash-prime"}:             {2, ZTAPIWorkbenchOpusBetaOrigin, "responses", "chat-completions", "deepseek-v4-flash", "deepseek-v4-flash-prime", ZTAPIProviderDeepSeek, false, false},
+	{"zt-deepseek-v4-pro", 2, "deepseek-v4-pro-prime"}:                 {2, ZTAPIWorkbenchOpusBetaOrigin, "responses", "chat-completions", "deepseek-v4-pro", "deepseek-v4-pro-prime", ZTAPIProviderDeepSeek, false, false},
+	{"zt-glm-5.2", 2, "glm-5.2"}:                                       {2, ZTAPIWorkbenchOpusBetaOrigin, "responses", "chat-completions", "glm-5.2", "glm-5.2", ZTAPIProviderGLM, false, false},
+	{"zt-glm-5.3-flash", 2, "glm-5.3-flash"}:                           {2, ZTAPIWorkbenchOpusBetaOrigin, "responses", "chat-completions", "glm-5.3-flash", "glm-5.3-flash", ZTAPIProviderGLM, false, false},
+	{"zt-gpt-5.6-sol", 2, "gpt-5.6-sol-hc"}:                            {2, ZTAPIWorkbenchOpusBetaOrigin, "responses", "responses", "gpt-5.6-sol", "gpt-5.6-sol-hc", ZTAPIProviderOpenAI, true, false},
+	{"zt-gpt-5.6-terra", 2, "gpt-5.6-terra-hc"}:                        {2, ZTAPIWorkbenchOpusBetaOrigin, "responses", "responses", "gpt-5.6-terra", "gpt-5.6-terra-hc", ZTAPIProviderOpenAI, true, false},
+	{"zt-gpt-6-luna", 2, "gpt-6-luna-hc"}:                              {2, ZTAPIWorkbenchOpusBetaOrigin, "responses", "responses", "gpt-6-luna", "gpt-6-luna-hc", ZTAPIProviderOpenAI, true, false},
+	{"zt-gpt-6.1-terra", 2, "gpt-6.1-terra-hc"}:                        {2, ZTAPIWorkbenchOpusBetaOrigin, "responses", "responses", "gpt-6.1-terra", "gpt-6.1-terra-hc", ZTAPIProviderOpenAI, true, false},
+	{"zt-gpt-6.2-astra", 2, "gpt-6.2-astra-hc"}:                        {2, ZTAPIWorkbenchOpusBetaOrigin, "responses", "responses", "gpt-6.2-astra", "gpt-6.2-astra-hc", ZTAPIProviderOpenAI, true, false},
+	{"zt-gpt-6.2-sol", 2, "gpt-6.2-sol-hc"}:                            {2, ZTAPIWorkbenchOpusBetaOrigin, "responses", "responses", "gpt-6.2-sol", "gpt-6.2-sol-hc", ZTAPIProviderOpenAI, true, false},
+	{"zt-kimi-k3", 2, "kimi-k3-prime"}:                                 {2, ZTAPIWorkbenchOpusBetaOrigin, "responses", "chat-completions", "kimi-k3", "kimi-k3-prime", ZTAPIProviderMoonshot, false, false},
+	{"zt-kimi-k3.1-pro", 2, "kimi-k3.1-pro-prime"}:                     {2, ZTAPIWorkbenchOpusBetaOrigin, "responses", "chat-completions", "kimi-k3.1-pro", "kimi-k3.1-pro-prime", ZTAPIProviderMoonshot, false, false},
 	{"zt-kimi-k3.1-pro-highspeed", 2, "kimi-k3.1-pro-highspeed-prime"}: {2, ZTAPIWorkbenchOpusBetaOrigin, "responses", "chat-completions", "kimi-k3.1-pro-highspeed", "kimi-k3.1-pro-highspeed-prime", ZTAPIProviderMoonshot, false, false},
 }
 
 func ApprovedJointPlatformPin(publicModel string, channelID int, origin, clientProto, upstreamProto, sourceModel, upstreamModel string, inlineImages bool) (string, bool) {
+	if origin == ztapiWorkbenchQianxingOrigin {
+		return approvedQianxingWorkbenchRoute(publicModel, channelID, origin, clientProto, upstreamProto, sourceModel, upstreamModel)
+	}
 	spec, ok := approvedJointWorkbenchRoutes[publicModel]
 	if !ok || spec.ChannelID != channelID || spec.UpstreamModel != upstreamModel || spec.UpstreamProtocol != upstreamProto {
 		spec, ok = approvedAlternateJointWorkbenchRoutes[workbenchAlternateRouteKey{publicModel, channelID, upstreamModel}]
@@ -161,6 +164,7 @@ type ZTAPIWorkbenchExecution struct {
 	ImageReceiptSHA256     string `json:"image_receipt_sha256,omitempty"`
 	ImageProbeBodySHA256   string `json:"image_probe_body_sha256,omitempty"`
 	PinnedChannelID        int    `json:"-"`
+	PinnedUpstreamOrigin   string `json:"-"`
 	rc39VisionBatchID      string
 }
 
@@ -182,7 +186,7 @@ func (e ZTAPIWorkbenchExecution) MatchesAllowedChannels(ids []int) bool {
 
 func (e ZTAPIWorkbenchExecution) UsesNativeClaudeMessages() bool {
 	return e.Role == "project" && e.ClientProtocol == "messages" && e.UpstreamProtocol == "messages" &&
-		(e.SourceModel == ZTAPIWorkbenchNativeSonnetSource || e.SourceModel == "claude-haiku-5-5" || e.SourceModel == "claude-fable-5-2") &&
+		(e.SourceModel == ZTAPIWorkbenchNativeSonnetSource || e.SourceModel == "claude-haiku-5-5" || e.SourceModel == "claude-fable-5-2" || e.usesQianxingNativeMessages()) &&
 		e.UpstreamModel == e.SourceModel
 }
 
@@ -240,16 +244,28 @@ func ZTAPIWorkbenchCurrentDirectChannel(ctx context.Context, pub *ZTAPIRuntimePu
 	if DB == nil || pub == nil || group == "" || group == "auto" || !slices.Contains(pub.AllowedChannelIDs, channelID) {
 		return nil, ErrZTAPIModelNotPublic
 	}
-	db := DB.WithContext(ctx)
+	db := workbenchCatalogDB(ctx)
 	var snapshot ZTAPIModelPublicationSnapshot
 	err := db.Table("ztapi_model_publication_snapshots AS s").Select("s.*").
 		Joins(`JOIN ztapi_model_configs AS c ON c.publication_snapshot_id = s.id
 			AND c.id = s.model_config_id AND c.version = s.model_version AND c.public_name = s.public_name
 			AND c.source_model = s.source_model AND c.protocol = s.protocol AND c.provider_family = s.provider_family`).
-		Joins("JOIN ztapi_model_price_sources AS p ON p.id = s.price_source_id AND p.model_config_id = s.model_config_id").
+		Joins("JOIN ztapi_model_price_sources AS p ON p.id = s.price_source_id").
 		Where("s.id = ? AND c.published = ? AND p.version = ?", pub.SnapshotID, true, pub.PriceSourceVersion).Take(&snapshot).Error
 	if err != nil {
 		return nil, err
+	}
+	retail, err := ztapiQianxingRetailSnapshot(db, &snapshot)
+	if err != nil {
+		return nil, err
+	}
+	var price ZTAPIModelPriceSource
+	if err := db.Select("model_config_id", "source_model", "version").First(&price, retail.PriceSourceID).Error; err != nil {
+		return nil, err
+	}
+	if price.ModelConfigID != retail.ModelConfigID || price.SourceModel != retail.SourceModel || price.Version != pub.PriceSourceVersion ||
+		snapshot.QianxingCostSourceID != pub.QianxingCostSourceID || snapshot.XcloudCostSourceID != pub.XcloudCostSourceID {
+		return nil, ErrZTAPIModelNotPublic
 	}
 	if snapshot.ModelConfigID != pub.ModelConfigID || snapshot.ModelVersion != pub.Version ||
 		snapshot.PublicName != pub.PublicName || snapshot.SourceModel != pub.SourceModel ||

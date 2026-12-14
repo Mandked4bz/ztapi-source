@@ -38,6 +38,8 @@ type ZTAPIPublicationSnapshot struct {
 	SourceModel            string
 	Modality               string
 	PriceSourceID          int64
+	QianxingCostSourceID   int64 `json:"qianxing_cost_source_id,omitempty"`
+	XcloudCostSourceID     int64 `json:"xcloud_cost_source_id,omitempty"`
 	PriceSourceVersion     uint64
 	SaleMultiplier         string `json:"sale_multiplier,omitempty"`
 	BillingDimensions      []string

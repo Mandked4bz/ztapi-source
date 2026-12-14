@@ -27,28 +27,37 @@ func ZTAPIWorkbenchMarket(ctx context.Context) ([]ZTAPIWorkbenchMarketItem, erro
 	}
 	ctx, cancel := context.WithTimeout(ctx, 750*time.Millisecond)
 	defer cancel()
+	if _, ok := ctx.Value(workbenchCatalogReadKey{}).(*gorm.DB); ok {
+		return workbenchMarketSnapshot(workbenchCatalogDB(ctx), time.Now())
+	}
 	return workbenchMarket(ctx, DB, time.Now())
 }
 
 func workbenchMarket(ctx context.Context, db *gorm.DB, now time.Time) ([]ZTAPIWorkbenchMarketItem, error) {
 	var rows []ZTAPIWorkbenchMarketItem
 	err := db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		pubs, err := workbenchMarketPublications(tx)
-		if err != nil {
-			return err
-		}
-		signals, err := workbenchModelSignals(tx, pubs, now)
-		if err != nil {
-			return err
-		}
-		rows = make([]ZTAPIWorkbenchMarketItem, 0, len(pubs))
-		for _, pub := range pubs {
-			rows = append(rows, ZTAPIWorkbenchMarketItem{ModelName: pub.PublicName, Modality: pub.Modality, Signal: signals[pub.PublicName]})
-		}
-		return nil
+		var err error
+		rows, err = workbenchMarketSnapshot(tx, now)
+		return err
 	}, &sql.TxOptions{ReadOnly: true})
 	if err != nil {
 		return nil, err
+	}
+	return rows, nil
+}
+
+func workbenchMarketSnapshot(tx *gorm.DB, now time.Time) ([]ZTAPIWorkbenchMarketItem, error) {
+	pubs, err := workbenchMarketPublications(tx)
+	if err != nil {
+		return nil, err
+	}
+	signals, err := workbenchModelSignals(tx, pubs, now)
+	if err != nil {
+		return nil, err
+	}
+	rows := make([]ZTAPIWorkbenchMarketItem, 0, len(pubs))
+	for _, pub := range pubs {
+		rows = append(rows, ZTAPIWorkbenchMarketItem{ModelName: pub.PublicName, Modality: pub.Modality, Signal: signals[pub.PublicName]})
 	}
 	return rows, nil
 }

@@ -68,6 +68,11 @@ type ZTAPIWorkbenchImageAuthorization struct {
 
 func ZTAPIWorkbenchNativeClaudeMessages(ctx context.Context, snapshot *relaycommon.ZTAPIPublicationSnapshot) bool {
 	execution, ok := model.ZTAPIWorkbenchExecutionFromContext(ctx)
+	if ok && execution.PinnedUpstreamOrigin != "" && execution.UsesNativeClaudeMessages() &&
+		workbenchExecutionMatchesSnapshot(execution, snapshot) {
+		family, approved := model.ApprovedJointPlatformExecutionPin(snapshot.PublicName, execution.PinnedChannelID, execution.PinnedUpstreamOrigin, execution)
+		return approved && family == model.ZTAPIProviderAnthropic
+	}
 	return ok && execution.UsesNativeClaudeMessages() && workbenchExecutionMatchesSnapshot(execution, snapshot) &&
 		strings.HasPrefix(snapshot.PublicName, "zt-claude-") &&
 		(execution.PinnedChannelID == 0 || execution.PinnedChannelID == model.ZTAPIWorkbenchNativeSonnetChannel) &&
@@ -239,7 +244,7 @@ func inspectWorkbenchImageWire(data []byte, expectedModel string, protocol types
 		return images, 0, invalid
 	}
 	messages := protocol == types.RelayFormatClaude
-	projected, projectionErr := images.project(data, messages, nil)
+	projected, projectionErr := images.project(data, messages, nil, generation)
 	nonImage := len(data) - images.encodedBytes
 	if projectionErr != nil || images.count == 0 || nonImage > workbenchImageNonImageLimit(protocol) {
 		return images, 0, invalid
@@ -297,7 +302,8 @@ func (total *workbenchImageTotals) add(mime, encoded string, part workbenchImage
 
 // Project recognized image blocks to empty text only for the existing
 // validators. No projected bytes are hashed, priced as wire, or dispatched.
-func (total *workbenchImageTotals) project(data []byte, messages bool, deepSeekReplay *bool) ([]byte, *ZTAPIWorkbenchWireRejection) {
+func (total *workbenchImageTotals) project(data []byte, messages bool, deepSeekReplay *bool, policy ...*workbenchGenerationWire) ([]byte, *ZTAPIWorkbenchWireRejection) {
+	qianxingControls := !messages && len(policy) == 1 && policy[0].allowQianxingControls()
 	inputKey, textType := "input", "input_text"
 	fields := []string{"model", "input", "instructions", "stream", "store", "max_output_tokens", "tools", "tool_choice", "parallel_tool_calls", "prompt_cache_key", "reasoning"}
 	toolFields := []string{"type", "name", "description", "parameters", "strict", "arguments", "function"}
@@ -307,6 +313,8 @@ func (total *workbenchImageTotals) project(data []byte, messages bool, deepSeekR
 		fields = []string{"model", "max_tokens", "stream", "system", "messages", "tools", "thinking", "output_config"}
 		toolFields = []string{"name", "description", "input_schema"}
 		messageFields = []string{"role", "content"}
+	} else if qianxingControls {
+		fields = append(fields, "service_tier", "prompt_cache_retention", "prompt_cache_options")
 	}
 	body := workbenchImageObject(data, fields...)
 	if body == nil {
@@ -364,12 +372,29 @@ func (total *workbenchImageTotals) project(data []byte, messages bool, deepSeekR
 			fields := []string{"type", "text", "image_url", "detail"}
 			if messages {
 				fields = []string{"type", "text", "id", "name", "input", "tool_use_id", "content", "is_error", "cache_control", "source", "thinking", "signature", "data"}
+			} else if qianxingControls {
+				fields = append(fields, "prompt_cache_breakpoint")
 			}
 			part := workbenchImageObject(partRaw, fields...)
 			if part == nil {
 				return nil, rejectWorkbenchWire(inputKey+".content", "unknown_field")
 			}
 			kind := workbenchImageString(part["type"])
+			if rawBreakpoint, exists := part["prompt_cache_breakpoint"]; exists {
+				breakpoint := workbenchImageObject(rawBreakpoint, "mode", "ttl")
+				ttl := workbenchImageString(breakpoint["ttl"])
+				if kind != "input_text" || workbenchImageString(breakpoint["mode"]) != "explicit" ||
+					(breakpoint["ttl"] != nil && ttl != "30m" && ttl != "12h") {
+					return nil, rejectWorkbenchWire(inputKey+".content", "invalid_cache_breakpoint")
+				}
+				delete(part, "prompt_cache_breakpoint")
+				withoutControl, err := common.Marshal(part)
+				if err != nil {
+					return nil, rejectWorkbenchWire(inputKey+".content", "invalid_parts")
+				}
+				parts[j] = withoutControl
+				found = true
+			}
 			if messages && !workbenchMessagesThinkingKeys(part, kind) {
 				return nil, rejectWorkbenchWire(inputKey+".content", "invalid_parts")
 			}
@@ -412,7 +437,7 @@ func (total *workbenchImageTotals) project(data []byte, messages bool, deepSeekR
 			}
 		}
 	}
-	if total == nil {
+	if total == nil && !qianxingControls {
 		return data, nil
 	}
 	input, err := common.Marshal(items)

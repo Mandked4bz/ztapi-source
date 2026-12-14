@@ -19,6 +19,15 @@ const (
 	workbenchMessagesProtocol  = "messages"
 )
 
+func bindWorkbenchUpstream(pin WorkbenchAcceptanceModel) model.ZTAPIWorkbenchExecution {
+	e := *pin.Execution
+	e.PinnedChannelID = pin.ChannelID
+	if pin.UpstreamOrigin == "https://fast.qianxing.pro" {
+		e.PinnedUpstreamOrigin = pin.UpstreamOrigin
+	}
+	return e
+}
+
 func validWorkbenchExecutionBase(pin WorkbenchAcceptanceModel) bool {
 	e := pin.Execution
 	return e != nil && e.Role == "project" && e.PriceSourceID > 0 && e.PriceSourceVersion > 0 && validWorkbenchDigest(e.ReceiptSHA256) &&
@@ -27,10 +36,11 @@ func validWorkbenchExecutionBase(pin WorkbenchAcceptanceModel) bool {
 }
 
 func validJointWorkbenchPin(pin WorkbenchAcceptanceModel) bool {
-	e := pin.Execution
-	if !validWorkbenchExecutionBase(pin) || e.IsRC39VisionMetering() {
+	if !validWorkbenchExecutionBase(pin) || pin.Execution.IsRC39VisionMetering() {
 		return false
 	}
+	bound := bindWorkbenchUpstream(pin)
+	e := &bound
 	if e.ImageInputs != "" || e.MaxInputTokensPerImage != 0 || e.ImageReceiptSHA256 != "" || e.ImageProbeBodySHA256 != "" {
 		// A text or general supplier receipt cannot authorize image metering.
 		if !e.UsesInlineImages() || (e.ImageProbeBodySHA256 == "" && (!validWorkbenchDigest(e.ImageReceiptSHA256) || e.ImageReceiptSHA256 == e.ReceiptSHA256)) ||
@@ -44,6 +54,9 @@ func validJointWorkbenchPin(pin WorkbenchAcceptanceModel) bool {
 	}
 	if _, ok := model.ApprovedJointPlatformExecutionPin(pin.Model, pin.ChannelID, pin.UpstreamOrigin, *e); ok {
 		return true
+	}
+	if e.PinnedUpstreamOrigin != "" {
+		return false
 	}
 	if pin.Model == model.ZTAPIWorkbenchKimiResponsesModel || e.SourceModel == model.ZTAPIWorkbenchKimiResponsesSource ||
 		e.UpstreamModel == model.ZTAPIWorkbenchKimiResponsesSource {
@@ -79,10 +92,11 @@ func validJointPlatformModels(models []WorkbenchAcceptanceModel) bool {
 		if seen[pin.Model] || !validJointWorkbenchPin(pin) || pin.Execution.ImageProbeBodySHA256 != "" {
 			return false
 		}
-		if !model.ApprovedWorkbenchVisionReceipt(pin.Model, pin.ChannelID, pin.SnapshotID, pin.Version, *pin.Execution) {
+		bound := bindWorkbenchUpstream(pin)
+		if !model.ApprovedWorkbenchVisionReceipt(pin.Model, pin.ChannelID, pin.SnapshotID, pin.Version, bound) {
 			return false
 		}
-		if _, ok := model.ApprovedJointPlatformExecutionPin(pin.Model, pin.ChannelID, pin.UpstreamOrigin, *pin.Execution); !ok {
+		if _, ok := model.ApprovedJointPlatformExecutionPin(pin.Model, pin.ChannelID, pin.UpstreamOrigin, bound); !ok {
 			return false
 		}
 		seen[pin.Model] = true
@@ -205,29 +219,37 @@ func (p workbenchAcceptancePolicy) jointAuthorizedPublication(c *gin.Context, pi
 		return nil
 	}
 	channel, err := model.ZTAPIWorkbenchCurrentDirectChannel(c.Request.Context(), pub, group, pin.ChannelID)
-	if err != nil || channel.Type != constant.ChannelTypeOpenAI || channel.ChannelInfo.IsMultiKey ||
+	if err != nil || !jointWorkbenchChannelMatches(channel, pin) {
+		return nil
+	}
+	return pub
+}
+
+func jointWorkbenchChannelMatches(channel *model.Channel, pin WorkbenchAcceptanceModel) bool {
+	e := pin.Execution
+	if channel == nil || e == nil || channel.Type != constant.ChannelTypeOpenAI || channel.ChannelInfo.IsMultiKey ||
 		channel.BaseURL == nil || strings.TrimSuffix(*channel.BaseURL, "/") != pin.UpstreamOrigin ||
 		!workbenchCredentialMatches(channel.Key, pin.CredentialSHA256) ||
 		model.ZTAPIWorkbenchMappedModel(channel.GetModelMapping(), e.SourceModel) != e.UpstreamModel ||
 		!emptyWorkbenchChannelOverride(channel.ParamOverride) || !emptyWorkbenchChannelOverride(channel.HeaderOverride) ||
 		channel.OpenAIOrganization != nil && *channel.OpenAIOrganization != "" {
-		return nil
+		return false
 	}
 	var setting dto.ChannelSettings
 	if channel.Setting != nil && *channel.Setting != "" &&
 		!decodeWorkbenchChannelSetting(*channel.Setting, &setting) {
-		return nil
+		return false
 	}
 	var other dto.ChannelOtherSettings
 	if channel.OtherSettings != "" && !decodeWorkbenchChannelSetting(channel.OtherSettings, &other) {
-		return nil
+		return false
 	}
 	if setting.PassThroughBodyEnabled || setting.Proxy != "" || setting.SystemPrompt != "" || setting.SystemPromptOverride ||
 		setting.ForceFormat || setting.ThinkingToContent || len(setting.ZTAPIHealthCredentialHeaders) != 0 ||
 		other.AllowSpeed || other.AllowInferenceGeo || other.AllowServiceTier {
-		return nil
+		return false
 	}
-	return pub
+	return true
 }
 
 func decodeWorkbenchChannelSetting(raw string, dst any) bool {
@@ -248,6 +270,9 @@ func (p workbenchAcceptancePolicy) modelProtocol(id string) string {
 	if p.jointExecution {
 		if e := p.models[id].Execution; e != nil {
 			return e.ClientProtocol
+		}
+		if p.qianxing != nil && id == "zt-gpt-6.3-astra" {
+			return workbenchResponsesProtocol
 		}
 		return ""
 	}

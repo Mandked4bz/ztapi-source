@@ -36,6 +36,7 @@ type workbenchPilotConfig struct {
 	FableCap           *workbenchFablePilotCap      `json:"fable_cap,omitempty"`
 	WalletCap          *workbenchFablePilotCap      `json:"wallet_cap,omitempty"`
 	RC39VisionMetering *workbenchRC39VisionMetering `json:"rc39_vision_metering,omitempty"`
+	QianxingTransition *workbenchQianxingTransition `json:"qianxing_transition,omitempty"`
 }
 
 type workbenchFablePilotCap struct {
@@ -413,6 +414,13 @@ func mountWorkbenchPilotConfig(r gin.IRouter, config workbenchPilotConfig) error
 	if err != nil {
 		return err
 	}
+	if config.QianxingTransition != nil {
+		if !p.followsWorkbenchPublication() || !config.DispatchEnabled || config.ReadOnly || config.DrainOnly ||
+			config.FableCap != nil || config.WalletCap != nil || !config.QianxingTransition.valid() {
+			return errors.New("invalid Qianxing transition authority")
+		}
+		p.qianxing = config.QianxingTransition
+	}
 	if config.DispatchEnabled {
 		for _, pin := range config.Models {
 			if !validWorkbenchDispatchBinding(pin) {
@@ -501,8 +509,17 @@ func mountWorkbenchFirstPartyPilot(r gin.IRouter, config workbenchPilotConfig, p
 			manifest["responses"] = "wire-bound-v1"
 		}
 		if p.generationControls && manifest["dispatch"] == "enabled" {
-			manifest["generation_controls"] = workbenchV1GenerationControls(p.models)
-			manifest["generation_controls_v2"] = workbenchV2GenerationControls(p.models)
+			pins := p.models
+			if p.qianxing != nil {
+				var err error
+				pins, err = p.activeQianxingPins(c)
+				if err != nil {
+					c.Status(http.StatusServiceUnavailable)
+					return
+				}
+			}
+			manifest["generation_controls"] = workbenchV1GenerationControls(pins)
+			manifest["generation_controls_v2"] = workbenchV2GenerationControls(pins)
 		}
 		renderWorkbenchV1Manifest(c, manifest)
 	})

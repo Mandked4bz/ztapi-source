@@ -791,6 +791,8 @@ type ztapiPublishedModel struct {
 	ModelConfigID          int
 	SnapshotID             int64
 	PriceSourceID          int64
+	QianxingCostSourceID   int64
+	XcloudCostSourceID     int64
 	PriceSourceVersion     uint64
 	SaleMultiplier         string
 	Modality               string
@@ -891,9 +893,11 @@ func refreshZTAPIAliasCache() error {
 			PricePolicy:   publications[i].PricePolicy,
 			ModelConfigID: publications[i].ModelConfigID, SnapshotID: publications[i].SnapshotID,
 			PriceSourceID: publications[i].PriceSourceID, PriceSourceVersion: publications[i].PriceSourceVersion,
-			SaleMultiplier: publications[i].SaleMultiplier,
-			Modality:       publications[i].Modality,
-			SourceModel:    publications[i].SourceModel, PublicName: publications[i].PublicName,
+			QianxingCostSourceID: publications[i].QianxingCostSourceID,
+			XcloudCostSourceID:   publications[i].XcloudCostSourceID,
+			SaleMultiplier:       publications[i].SaleMultiplier,
+			Modality:             publications[i].Modality,
+			SourceModel:          publications[i].SourceModel, PublicName: publications[i].PublicName,
 			Family: publications[i].ProviderFamily, ProviderFamily: publications[i].ProviderFamily,
 			Protocol: publications[i].Protocol, Groups: append([]string(nil), publications[i].Groups...),
 			AllowedChannelIDs:     append([]int(nil), publications[i].AllowedChannelIDs...),
@@ -1102,7 +1106,16 @@ func GetZTAPIPublicationGroups(publicName string) []string {
 
 func MergeZTAPIAliasModelMapping(raw, publicName string) string {
 	source, ok := ResolveZTAPIPublicAlias(publicName)
-	if !ok || source == "" || source == publicName {
+	if !ok {
+		return raw
+	}
+	return MergeZTAPIPinnedModelMapping(raw, publicName, source)
+}
+
+// MergeZTAPIPinnedModelMapping uses an already approved publication, including
+// a Workbench hold for a model no longer listed following a rollback.
+func MergeZTAPIPinnedModelMapping(raw, publicName, source string) string {
+	if source == "" || source == publicName {
 		return raw
 	}
 	mapping := map[string]string{}

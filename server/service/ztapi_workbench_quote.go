@@ -18,17 +18,20 @@ const ZTAPIWorkbenchMaxWire = model.ZTAPIWorkbenchMaxWire
 const workbenchInputQuotePadding = 256
 
 type workbenchResponsesBody struct {
-	Model        string          `json:"model"`
-	Input        json.RawMessage `json:"input"`
-	Instructions string          `json:"instructions"`
-	Stream       bool            `json:"stream"`
-	Store        *bool           `json:"store"`
-	Output       int             `json:"max_output_tokens"`
-	Tools        json.RawMessage `json:"tools"`
-	ToolChoice   string          `json:"tool_choice"`
-	Parallel     *bool           `json:"parallel_tool_calls"`
-	CacheKey     string          `json:"prompt_cache_key"`
-	Reasoning    json.RawMessage `json:"reasoning"`
+	Model          string          `json:"model"`
+	Input          json.RawMessage `json:"input"`
+	Instructions   string          `json:"instructions"`
+	Stream         bool            `json:"stream"`
+	Store          *bool           `json:"store"`
+	Output         int             `json:"max_output_tokens"`
+	Tools          json.RawMessage `json:"tools"`
+	ToolChoice     string          `json:"tool_choice"`
+	Parallel       *bool           `json:"parallel_tool_calls"`
+	CacheKey       string          `json:"prompt_cache_key"`
+	Reasoning      json.RawMessage `json:"reasoning"`
+	ServiceTier    json.RawMessage `json:"service_tier"`
+	CacheRetention json.RawMessage `json:"prompt_cache_retention"`
+	CacheOptions   json.RawMessage `json:"prompt_cache_options"`
 }
 
 // ZTAPIWorkbenchWireRejection only carries fixed diagnostic labels.
@@ -97,15 +100,16 @@ func workbenchResponsesWire(data []byte, expectedModel string, deepSeek bool, ge
 	if deepSeek {
 		replay = &hasReasoning
 	}
-	if _, err := (*workbenchImageTotals)(nil).project(data, false, replay); err != nil {
+	projected, err := (*workbenchImageTotals)(nil).project(data, false, replay, generation)
+	if err != nil {
 		return 0, nil, err
 	}
 	if hasReasoning && !utf8.Valid(data) {
 		return 0, nil, rejectWorkbenchWire("wire", "invalid_json")
 	}
-	body, err := workbenchResponsesOutput(data, expectedModel, hasReasoning, generation)
-	if err != nil || !hasReasoning {
-		return body.Output, nil, err
+	body, decodeErr := workbenchResponsesOutput(projected, expectedModel, hasReasoning, generation)
+	if decodeErr != nil || !hasReasoning {
+		return body.Output, nil, decodeErr
 	}
 	return body.Output, body.Input, nil
 }
@@ -125,6 +129,8 @@ func workbenchResponsesOutput(data []byte, expectedModel string, deepSeek bool, 
 		return workbenchResponsesBody{}, rejectWorkbenchWire("max_output_tokens", "out_of_range")
 	case !generation.reasoning(body.Reasoning):
 		return workbenchResponsesBody{}, rejectWorkbenchWire("reasoning", "invalid_control")
+	case !body.validQianxingControls(generation):
+		return workbenchResponsesBody{}, rejectWorkbenchWire("supplier_controls", "invalid_control")
 	case len(body.CacheKey) > 128:
 		return workbenchResponsesBody{}, rejectWorkbenchWire("prompt_cache_key", "too_large")
 	case !workbenchToolChoice(body.ToolChoice):
@@ -135,6 +141,38 @@ func workbenchResponsesOutput(data []byte, expectedModel string, deepSeek bool, 
 		return workbenchResponsesBody{}, rejectWorkbenchWire("input", "invalid_history")
 	}
 	return body, nil
+}
+
+func (body workbenchResponsesBody) validQianxingControls(generation *workbenchGenerationWire) bool {
+	if body.ServiceTier == nil && body.CacheRetention == nil && body.CacheOptions == nil {
+		return true
+	}
+	if !generation.allowQianxingControls() {
+		return false
+	}
+	if body.ServiceTier != nil {
+		switch workbenchImageString(body.ServiceTier) {
+		case "auto", "default", "fast", "flex", "priority", "ultrafast":
+		default:
+			return false
+		}
+	}
+	if body.CacheRetention != nil {
+		switch workbenchImageString(body.CacheRetention) {
+		case "in_memory", "12h", "24h":
+		default:
+			return false
+		}
+	}
+	if body.CacheOptions != nil {
+		options := workbenchImageObject(body.CacheOptions, "ttl")
+		switch workbenchImageString(options["ttl"]) {
+		case "30m", "12h":
+		default:
+			return false
+		}
+	}
+	return true
 }
 
 // ZTAPIWorkbenchQuote covers the bounded text wire, at the highest applicable

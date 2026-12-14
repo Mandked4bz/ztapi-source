@@ -19,10 +19,13 @@ type workbenchGenerationControl struct {
 
 // A nil policy admits only legacy requests with no top-level control.
 type workbenchGenerationWire struct {
-	efforts         []string
-	adaptiveEfforts []string
-	control         workbenchGenerationControl
+	efforts          []string
+	adaptiveEfforts  []string
+	control          workbenchGenerationControl
+	qianxingControls bool
 }
+
+func (w *workbenchGenerationWire) allowQianxingControls() bool { return w != nil && w.qianxingControls }
 
 func (w *workbenchGenerationWire) reasoning(raw json.RawMessage) bool {
 	if raw == nil {
@@ -145,7 +148,8 @@ func newWorkbenchGenerationWire(snapshot *relaycommon.ZTAPIPublicationSnapshot, 
 	if protocol == types.RelayFormatClaude {
 		return workbenchGenerationWire{adaptiveEfforts: efforts}
 	}
-	return workbenchGenerationWire{efforts: efforts}
+	return workbenchGenerationWire{efforts: efforts, qianxingControls: snapshot != nil &&
+		workbenchExecutionMatchesSnapshot(e, snapshot) && e.AllowsQianxingResponsesControls(snapshot.PublicName)}
 }
 
 func workbenchGenerationForContext(c *gin.Context, snapshot *relaycommon.ZTAPIPublicationSnapshot, protocol types.RelayFormat) workbenchGenerationWire {

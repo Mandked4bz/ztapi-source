@@ -516,6 +516,15 @@ func doRequest(c *gin.Context, req *http.Request, info *common.RelayInfo) (*http
 	}
 	req = req.WithContext(c.Request.Context())
 	workbench := service.IsZTAPIWorkbenchRelay(c)
+	qianxing := isQianxingTextTransport(req)
+	if qianxing {
+		// The relay has already adopted the hold against the untouched client
+		// wire. Validate the sanitized request before dispatch below.
+		if err := stripQianxingOutboundControls(req); err != nil {
+			return nil, err
+		}
+		common.CaptureZTAPIOutboundRequestMetering(info, req.ContentLength)
+	}
 	guarded := usesTokenGuardTransport(info)
 	transportOwnsBody := false
 	if guarded {
@@ -547,7 +556,7 @@ func doRequest(c *gin.Context, req *http.Request, info *common.RelayInfo) (*http
 	} else {
 		client = service.GetHttpClient()
 	}
-	if workbench || guarded || (info != nil && info.ZTAPIPublicationSnapshot != nil && info.ZTAPIPublicationSnapshot.Modality == "image") {
+	if qianxing || workbench || guarded || (info != nil && info.ZTAPIPublicationSnapshot != nil && info.ZTAPIPublicationSnapshot.Modality == "image") {
 		// These contracts freeze the exact upstream path. Clone the
 		// selected client so shared and proxy clients retain legacy behavior.
 		managedClient := *client

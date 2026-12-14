@@ -525,7 +525,11 @@ func CheckZTAPIWorkbenchOutbound(info *relaycommon.RelayInfo, req *http.Request)
 		if s.workbenchNativeSonnet {
 			publicModel, expectedModel = s.row.PublicModel, source
 			path, wirePath = model.ZTAPIWorkbenchMessagesPath, model.ZTAPIWorkbenchMessagesPath
-			if !strings.HasPrefix(source, "claude-") || info.ChannelId != model.ZTAPIWorkbenchNativeSonnetChannel || s.pilot.BatchID != "" && !s.pilot.Native {
+			execution := s.workbenchExecution
+			family, approved := model.ApprovedJointPlatformExecutionPin(s.row.PublicModel, info.ChannelId, execution.PinnedUpstreamOrigin, execution)
+			qianxing := execution.PinnedUpstreamOrigin != "" && strings.TrimSuffix(info.ChannelBaseUrl, "/") == execution.PinnedUpstreamOrigin &&
+				family == model.ZTAPIProviderAnthropic && approved
+			if !strings.HasPrefix(source, "claude-") || (info.ChannelId != model.ZTAPIWorkbenchNativeSonnetChannel && !qianxing) || s.pilot.BatchID != "" && !s.pilot.Native {
 				return model.ErrZTAPISettlementConflict
 			}
 		}

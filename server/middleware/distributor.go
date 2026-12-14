@@ -129,7 +129,7 @@ func LoadZTAPIWorkbenchPublicationFromRuntime(c *gin.Context, public string, pub
 	if group == "" || group == "auto" {
 		return nil, model.ErrZTAPIModelGroupForbidden
 	}
-	if err := model.CheckZTAPIHealthModelAvailable(public); err != nil {
+	if err := model.CheckZTAPIWorkbenchCatalogHealth(c.Request.Context(), public); err != nil {
 		return nil, err
 	}
 	if publication.PublicName != public {
@@ -155,6 +155,8 @@ func ztapiPublicationSnapshotFromRuntime(publication model.ZTAPIRuntimePublicati
 		SourceModel:            publication.SourceModel,
 		Modality:               publication.Modality,
 		PriceSourceID:          publication.PriceSourceID,
+		QianxingCostSourceID:   publication.QianxingCostSourceID,
+		XcloudCostSourceID:     publication.XcloudCostSourceID,
 		PriceSourceVersion:     publication.PriceSourceVersion,
 		SaleMultiplier:         publication.SaleMultiplier,
 		BillingDimensions:      publication.BillingDimensions,
@@ -180,6 +182,10 @@ func ztapiPublicationSnapshotFromRuntime(publication model.ZTAPIRuntimePublicati
 }
 
 func enforceTokenModelAccess(c *gin.Context, requestedModel string) bool {
+	return enforceTokenModelAccessForPublication(c, requestedModel, false)
+}
+
+func enforceTokenModelAccessForPublication(c *gin.Context, requestedModel string, verifiedWorkbenchHold bool) bool {
 	if !common.GetContextKeyBool(c, constant.ContextKeyTokenModelLimitEnabled) {
 		return true
 	}
@@ -189,10 +195,11 @@ func enforceTokenModelAccess(c *gin.Context, requestedModel string) bool {
 		return false
 	}
 
-	_, publicAlias := model.ResolveZTAPIPublicAlias(requestedModel)
-	if !publicAlias {
-		abortWithOpenAiMessage(c, http.StatusForbidden, i18n.T(c, i18n.MsgDistributorTokenModelForbidden, map[string]any{"Model": requestedModel}))
-		return false
+	if !verifiedWorkbenchHold {
+		if _, publicAlias := model.ResolveZTAPIPublicAlias(requestedModel); !publicAlias {
+			abortWithOpenAiMessage(c, http.StatusForbidden, i18n.T(c, i18n.MsgDistributorTokenModelForbidden, map[string]any{"Model": requestedModel}))
+			return false
+		}
 	}
 
 	value, exists := common.GetContextKey(c, constant.ContextKeyTokenModelLimit)
@@ -252,7 +259,9 @@ func Distribute() func(c *gin.Context) {
 				abortWithOpenAiMessage(c, http.StatusForbidden, "workbench publication binding mismatch")
 				return
 			}
-			if !enforceTokenModelAccess(c, bound.PublicName) {
+			// A verified hold may name a publication removed from the current
+			// directory by rollback. The token must still authorize its exact name.
+			if !enforceTokenModelAccessForPublication(c, bound.PublicName, true) {
 				return
 			}
 			canonicalRequestedModel, selectionRequestedModel = bound.PublicName, bound.SourceModel
@@ -736,7 +745,14 @@ func SetupContextForSelectedChannel(c *gin.Context, channel *model.Channel, mode
 		common.SetContextKey(c, constant.ContextKeyChannelOrganization, *channel.OpenAIOrganization)
 	}
 	common.SetContextKey(c, constant.ContextKeyChannelAutoBan, channel.GetAutoBan())
-	common.SetContextKey(c, constant.ContextKeyChannelModelMapping, model.MergeZTAPIAliasModelMapping(channel.GetModelMapping(), modelName))
+	mapping := channel.GetModelMapping()
+	if bound := boundWorkbenchSnapshot(c); bound != nil && bound.PublicName == modelName &&
+		slices.Equal(bound.AllowedChannelIDs, []int{channel.Id}) && workbenchPin(c).channel == channel.Id {
+		mapping = model.MergeZTAPIPinnedModelMapping(mapping, modelName, bound.SourceModel)
+	} else {
+		mapping = model.MergeZTAPIAliasModelMapping(mapping, modelName)
+	}
+	common.SetContextKey(c, constant.ContextKeyChannelModelMapping, mapping)
 	common.SetContextKey(c, constant.ContextKeyChannelStatusCodeMapping, channel.GetStatusCodeMapping())
 
 	key, index, newAPIError := selectChannelKeyForRequest(c, channel)

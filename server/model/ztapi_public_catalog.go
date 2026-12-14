@@ -405,6 +405,8 @@ type ZTAPIRuntimePublication struct {
 	ModelConfigID          int
 	SnapshotID             int64
 	PriceSourceID          int64
+	QianxingCostSourceID   int64
+	XcloudCostSourceID     int64
 	PriceSourceVersion     uint64
 	SaleMultiplier         string
 	Version                uint64
@@ -659,6 +661,10 @@ func loadZTAPIActivePublicationsMatching(db *gorm.DB, publicName string) ([]ZTAP
 		if len(channels) == 0 {
 			continue
 		}
+		retail, err := ztapiQianxingRetailSnapshot(db, &snapshot)
+		if err != nil || validateZTAPIStabilityAlternatePrice20261211(db, retail) != nil {
+			continue
+		}
 		var source ZTAPIModelPriceSource
 		if err := db.First(&source, snapshot.PriceSourceID).Error; err != nil {
 			if errors.Is(err, gorm.ErrRecordNotFound) {
@@ -666,30 +672,30 @@ func loadZTAPIActivePublicationsMatching(db *gorm.DB, publicName string) ([]ZTAP
 			}
 			return nil, err
 		}
-		if source.ModelConfigID != snapshot.ModelConfigID || source.SourceModel != snapshot.SourceModel {
+		if source.ModelConfigID != retail.ModelConfigID || source.SourceModel != retail.SourceModel {
 			continue
 		}
-		if validateZTAPICashSnapshotMode20261030(&source, &snapshot) != nil {
+		if validateZTAPICashSnapshotMode20261030(&source, retail) != nil {
 			continue
 		}
 		if isZTAPICashMarginPolicy20261030(source.PricePolicy) &&
-			(ValidateZTAPICashMarginSource20261030(db, &source) != nil || validateZTAPICashMarginRoute20261030(&source, snapshot.PublicName, channels) != nil) {
+			(ValidateZTAPICashMarginSource20261030(db, &source) != nil || validateZTAPICashMarginRoute20261030(&source, retail.PublicName, retail.ChannelIDs()) != nil) {
 			continue
 		}
 		if isZTAPIDatedRetailPolicy20261107(source.PricePolicy) &&
-			(ValidateZTAPIPriceReductionSource20261107(db, &source) != nil || ValidateZTAPIPriceReductionRoute20261107(&source, snapshot.PublicName, channels) != nil) {
+			(ValidateZTAPIPriceReductionSource20261107(db, &source) != nil || ValidateZTAPIPriceReductionRoute20261107(&source, retail.PublicName, retail.ChannelIDs()) != nil) {
 			continue
 		}
-		if source.PricePolicy == string(ZTAPIPricePolicyXcloud20261114) && ztapiValidateXcloudSnapshot20261114(&source, &snapshot) != nil {
+		if source.PricePolicy == string(ZTAPIPricePolicyXcloud20261114) && ztapiValidateXcloudSnapshot20261114(&source, retail) != nil {
 			continue
 		}
-		if IsZTAPIXcloud20261128Policy(source.PricePolicy) && ztapiValidateXcloudSnapshot20261128(&source, &snapshot) != nil {
+		if IsZTAPIXcloud20261128Policy(source.PricePolicy) && ztapiValidateXcloudSnapshot20261128(&source, retail) != nil {
 			continue
 		}
-		if source.PricePolicy == string(ZTAPIPricePolicyYunxinFullCostGuard20261210) && ztapiValidateYunxinFullCostGuardSnapshot20261210(&source, &snapshot) != nil {
+		if source.PricePolicy == string(ZTAPIPricePolicyYunxinFullCostGuard20261210) && ztapiValidateYunxinFullCostGuardSnapshot20261210(&source, retail) != nil {
 			continue
 		}
-		if source.PricePolicy == string(ZTAPIPricePolicyYunxinBTier20261210) && ztapiValidateYunxinBTierSnapshot20261210(&source, &snapshot) != nil {
+		if source.PricePolicy == string(ZTAPIPricePolicyYunxinBTier20261210) && ztapiValidateYunxinBTierSnapshot20261210(&source, retail) != nil {
 			continue
 		}
 		sourceMultiplier, multiplierErr := ztapiNormalizedSaleMultiplier(source.SaleMultiplier)
@@ -752,8 +758,10 @@ func loadZTAPIActivePublicationsMatching(db *gorm.DB, publicName string) ([]ZTAP
 			PricePolicy:   source.PricePolicy,
 			ModelConfigID: configs[i].ID, SnapshotID: snapshot.ID, Version: snapshot.ModelVersion,
 			PriceSourceID: source.ID, PriceSourceVersion: source.Version, SaleMultiplier: sourceMultiplier.StringFixed(10),
-			Modality:    ZTAPIModelModality(snapshot.SourceModel),
-			SourceModel: snapshot.SourceModel, PublicName: snapshot.PublicName,
+			QianxingCostSourceID: snapshot.QianxingCostSourceID,
+			XcloudCostSourceID:   snapshot.XcloudCostSourceID,
+			Modality:             ZTAPIModelModality(snapshot.SourceModel),
+			SourceModel:          snapshot.SourceModel, PublicName: snapshot.PublicName,
 			ProviderFamily: snapshot.ProviderFamily, Protocol: snapshot.Protocol,
 			Groups: groups, AllowedChannelIDs: channels,
 			InputPricePerMillion: snapshot.InputPricePerMillion, OutputPricePerMillion: snapshot.OutputPricePerMillion,
@@ -803,7 +811,7 @@ func ListZTAPIWorkbenchCurrentCatalog(ctx context.Context) ([]ZTAPIPublicCatalog
 	if DB == nil {
 		return nil, nil, ErrZTAPIModelNotPublic
 	}
-	publications, err := loadZTAPIActivePublicationsMatching(DB.WithContext(ctx), "")
+	publications, err := loadZTAPIActivePublicationsMatching(workbenchCatalogDB(ctx), "")
 	return ztapiCatalogWithRuntime(publications, err)
 }
 
@@ -811,7 +819,7 @@ func GetZTAPIWorkbenchCurrentPublication(ctx context.Context, publicName string)
 	if DB == nil || publicName == "" {
 		return nil, ErrZTAPIModelNotPublic
 	}
-	publications, err := loadZTAPIActivePublicationsMatching(DB.WithContext(ctx), publicName)
+	publications, err := loadZTAPIActivePublicationsMatching(workbenchCatalogDB(ctx), publicName)
 	if err != nil {
 		return nil, err
 	}
@@ -837,9 +845,11 @@ func runtimePublicationFromCache(publication ztapiPublishedModel) ZTAPIRuntimePu
 		PricePolicy:   publication.PricePolicy,
 		ModelConfigID: publication.ModelConfigID, SnapshotID: publication.SnapshotID, Version: publication.Version,
 		PriceSourceID: publication.PriceSourceID, PriceSourceVersion: publication.PriceSourceVersion,
-		SaleMultiplier: publication.SaleMultiplier,
-		Modality:       publication.Modality,
-		SourceModel:    publication.SourceModel, PublicName: publication.PublicName,
+		QianxingCostSourceID: publication.QianxingCostSourceID,
+		XcloudCostSourceID:   publication.XcloudCostSourceID,
+		SaleMultiplier:       publication.SaleMultiplier,
+		Modality:             publication.Modality,
+		SourceModel:          publication.SourceModel, PublicName: publication.PublicName,
 		ProviderFamily: publication.ProviderFamily, Protocol: publication.Protocol,
 		Groups:                append([]string(nil), publication.Groups...),
 		AllowedChannelIDs:     append([]int(nil), publication.AllowedChannelIDs...),

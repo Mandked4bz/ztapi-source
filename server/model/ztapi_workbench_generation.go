@@ -35,9 +35,12 @@ var workbenchResponseEfforts20261212 = map[string]workbenchResponseEffortEvidenc
 
 // 2026-12-13, channel 4 native Anthropic Messages adaptive thinking (none rejected HTTP 400):
 // Sonnet 5.5 (low/medium/high/max): 202612131047587776577018268d9d64VHDLEzK, 202612131048034998852398268d9d6M5Yur680,
-//   202612131048074009158198268d9d6TeqVYWaz, 202612131048132008176308268d9d6m6eWXhBu.
+//
+//	202612131048074009158198268d9d6TeqVYWaz, 202612131048132008176308268d9d6m6eWXhBu.
+//
 // Fable 5-2 (low/medium/high/max): 202612131048246065075668268d9d6qiuWNkB9, 202612131048277199409678268d9d6bgyzE9ot,
-//   202612131048316935335758268d9d6KZPnaiYr, 202612131048361784170808268d9d6sK0kpA72.
+//
+//	202612131048316935335758268d9d6KZPnaiYr, 202612131048361784170808268d9d6sK0kpA72.
 var workbenchMessagesAdaptiveEfforts20261213 = map[string]struct {
 	source, physical string
 	efforts          []string
@@ -64,6 +67,9 @@ func ZTAPIWorkbenchSupportsReasoning(source string) bool {
 // RC53 negotiates the field, not individual levels, so all three RC53 values
 // must be supported before publishing the field.
 func ZTAPIWorkbenchGenerationEfforts(publicModel string, e ZTAPIWorkbenchExecution) []string {
+	if e.AllowsQianxingResponsesControls(publicModel) {
+		return []string{"low", "medium", "high"}
+	}
 	if e.PinnedChannelID != 2 || e.ClientProtocol != "responses" || e.ImageProbeBodySHA256 != "" {
 		return nil
 	}
@@ -96,6 +102,9 @@ func ZTAPIWorkbenchGenerationEfforts(publicModel string, e ZTAPIWorkbenchExecuti
 // V2 replaces the semantic effort grant in RC55, so it retains proven V1
 // efforts as well as any individually qualified additional levels.
 func ZTAPIWorkbenchGenerationEffortsV2(publicModel string, e ZTAPIWorkbenchExecution) []string {
+	if e.AllowsQianxingResponsesControls(publicModel) {
+		return []string{"low", "medium", "high", "xhigh", "max"}
+	}
 	if e.PinnedChannelID == 4 && e.ClientProtocol == "messages" && e.UpstreamProtocol == "messages" && e.ImageProbeBodySHA256 == "" {
 		if _, ok := ApprovedJointPlatformExecutionPin(publicModel, e.PinnedChannelID, ZTAPIWorkbenchXcloudOrigin, e); !ok {
 			return nil

@@ -12,8 +12,7 @@ func workbenchPinnedEfforts(pin WorkbenchAcceptanceModel) []string {
 	if pin.Execution == nil {
 		return nil
 	}
-	e := *pin.Execution
-	e.PinnedChannelID = pin.ChannelID
+	e := bindWorkbenchUpstream(pin)
 	if _, ok := model.ApprovedJointPlatformExecutionPin(pin.Model, pin.ChannelID, pin.UpstreamOrigin, e); !ok {
 		return nil
 	}
@@ -24,8 +23,7 @@ func workbenchPinnedV2Efforts(pin WorkbenchAcceptanceModel) []string {
 	if pin.Execution == nil {
 		return nil
 	}
-	e := *pin.Execution
-	e.PinnedChannelID = pin.ChannelID
+	e := bindWorkbenchUpstream(pin)
 	if _, ok := model.ApprovedJointPlatformExecutionPin(pin.Model, pin.ChannelID, pin.UpstreamOrigin, e); !ok {
 		return nil
 	}

@@ -2,6 +2,7 @@ package router
 
 import (
 	"bytes"
+	"context"
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
@@ -11,7 +12,9 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -49,6 +52,67 @@ var m2OpusRoute = m2MediaRoute{"zt-claude-opus-5.5", "claude-opus-5-5", "claude-
 	"messages", "chat-completions", m2YunxinOrigin, "/v1/chat/completions", 2, 6656}
 var m2SolAnchor = m2MediaRoute{"zt-gpt-6.1-sol", "gpt-6.1-sol", "gpt-6.1-sol-hc", model.ZTAPIProviderOpenAI,
 	"responses", "responses", m2YunxinOrigin, "/v1/responses", 2, 4784}
+
+func TestZTAPIWorkbenchQianxingSimulatedLedger(t *testing.T) {
+	for _, route := range []m2MediaRoute{
+		{"zt-gpt-6-sol", "gpt-6-sol", "gpt-6-sol", model.ZTAPIProviderOpenAI,
+			"responses", "responses", "https://fast.qianxing.pro", "/v1/responses", 42, 12288},
+		{"zt-claude-opus-5.5", "claude-opus-5-5", "claude-opus-5-5", model.ZTAPIProviderAnthropic,
+			"messages", "messages", "https://fast.qianxing.pro", "/v1/messages", 43, 6656},
+	} {
+		t.Run(route.protocol, func(t *testing.T) {
+			f := newM2MediaFixture(t, route)
+			settled := f.runWire(t, f.current, nil, true)
+			require.Equal(t, model.ZTAPISettlementSettled, settled.Status)
+			var pending int64
+			require.NoError(t, f.db.Model(&model.ZTAPIRequestSettlement{}).
+				Where("user_id = ? AND status = ?", f.userID, model.ZTAPISettlementPending).Count(&pending).Error)
+			require.Zero(t, pending)
+		})
+	}
+}
+
+func TestZTAPIWorkbenchQianxingPairedCatalogLedger(t *testing.T) {
+	path := os.Getenv("ZTAPI_QIANXING_PAIRED_CATALOG")
+	if path == "" {
+		t.Skip("set ZTAPI_QIANXING_PAIRED_CATALOG to the main-server integration test output")
+	}
+	for _, route := range []m2MediaRoute{
+		{"zt-gpt-6.3-astra", "gpt-6.3-astra", "gpt-6.3-astra", model.ZTAPIProviderOpenAI,
+			"responses", "responses", "https://fast.qianxing.pro", "/v1/responses", 0, 12288},
+		{"zt-claude-fable-5-1", "claude-fable-5-1", "claude-fable-5-1", model.ZTAPIProviderAnthropic,
+			"messages", "messages", "https://fast.qianxing.pro", "/v1/messages", 0, 6656},
+		{"zt-claude-haiku-5.5", "claude-haiku-5-5", "claude-haiku-5-5", model.ZTAPIProviderAnthropic,
+			"messages", "messages", m2XcloudOrigin, "/v1/messages", 0, 0},
+	} {
+		t.Run(route.public, func(t *testing.T) {
+			f := newM2MediaFixture(t, route, path)
+			market, err := model.ZTAPIWorkbenchMarket(context.Background())
+			require.NoError(t, err)
+			require.Len(t, market, 37)
+			for _, entry := range market {
+				require.Equal(t, "available", entry.Signal, entry.ModelName)
+			}
+			sonnet, err := model.GetZTAPIRuntimePublication("zt-claude-sonnet-5")
+			require.NoError(t, err)
+			require.EqualValues(t, 1705, sonnet.SnapshotID)
+			require.Equal(t, []int{2}, sonnet.AllowedChannelIDs)
+			pub, err := model.GetZTAPIWorkbenchCurrentPublication(context.Background(), route.public)
+			require.NoError(t, err)
+			channel, err := model.ZTAPIWorkbenchCurrentDirectChannel(context.Background(), pub, "default", pub.AllowedChannelIDs[0])
+			require.NoError(t, err)
+			require.True(t, workbenchCredentialMatches(channel.Key, common.HashZTAPIKey(m2MediaCredential(channel.Id))))
+			f.checkCatalog(t)
+			if route.protocol == "responses" {
+				row := f.runWire(t, f.current, nil, true, "xhigh")
+				require.Equal(t, model.ZTAPISettlementSettled, row.Status)
+				return
+			}
+			row := f.runWire(t, f.current, nil, route.imageBound > 0)
+			require.Equal(t, model.ZTAPISettlementSettled, row.Status)
+		})
+	}
+}
 
 func TestZTAPIWorkbenchM2MediaE2E(t *testing.T) {
 	for _, tc := range []struct {
@@ -161,13 +225,28 @@ type m2MediaFixture struct {
 	userID  int
 	access  string
 	current *model.ZTAPIRuntimePublication
+	limit   int64
+	resume  bool
 }
 
-func newM2MediaFixture(t *testing.T, target m2MediaRoute) m2MediaFixture {
+func newM2MediaFixture(t *testing.T, target m2MediaRoute, pairedCatalog ...string) m2MediaFixture {
 	t.Helper()
 	t.Setenv("ZTAPI_HEALTH_ENABLED", "false")
 	t.Setenv("ZTAPI_WORKBENCH_MARKET_HEALTH", "false")
 	t.Setenv("ZTAPI_WORKBENCH_DISABLE_STREAM_RESUME", "true")
+	if len(pairedCatalog) == 1 {
+		t.Setenv("ZTAPI_UPSTREAM_MASTER_KEY", "synthetic-cross-workspace-catalog-key")
+	}
+	if target.origin == "https://fast.qianxing.pro" {
+		if len(pairedCatalog) == 0 {
+			t.Setenv("ZTAPI_UPSTREAM_MASTER_KEY", strings.Repeat("fixture-only-", 3))
+		}
+		t.Setenv("ZTAPI_WORKBENCH_DISABLE_STREAM_RESUME", "false")
+		oldCrypto := common.CryptoSecret
+		common.CryptoSecret = "local-qianxing-resume-fixture-only"
+		t.Cleanup(func() { common.CryptoSecret = oldCrypto })
+		t.Cleanup(service.SetWorkbenchStreamStoreForTest(service.NewMemoryWorkbenchStreamStore()))
+	}
 	translate := common.TranslateMessage
 	require.NoError(t, i18n.Init())
 	t.Cleanup(func() { common.TranslateMessage = translate })
@@ -187,12 +266,24 @@ func newM2MediaFixture(t *testing.T, target m2MediaRoute) m2MediaFixture {
 	require.NoError(t, db.AutoMigrate(&model.Channel{}, &model.Ability{}, &model.BalanceLedger{}, &model.BillingRefundPending{},
 		&model.ZTAPIRequestSettlement{}, &model.ZTAPIRequestAttempt{}, &model.ZTAPISettlementFinalizationIntent{},
 		&model.ZTAPIWorkbenchTask{}, &model.ZTAPIModelConfig{}, &model.ZTAPIModelPriceSource{},
-		&model.ZTAPIModelPublicationSnapshot{}, &model.ZTAPIHealthState{}))
+		&model.ZTAPIModelPublicationSnapshot{}, &model.ZTAPIAuditEvent{}, &model.ZTAPIHealthState{}, &model.ZTAPIHealthEvent{}))
 	require.NoError(t, model.MigrateZTAPISupplierRefund(db))
 	require.NoError(t, model.MigrateZTAPIAttemptBilling(db))
 	require.NoError(t, model.MigrateZTAPISettlementLogOutbox(db))
 	require.NoError(t, model.MigrateLogDBZTAPISettlementLogs(db))
 	require.NoError(t, model.MigrateZTAPIFinanceAlerts(db))
+	if len(pairedCatalog) == 1 {
+		importM2PairedCatalog(t, db, pairedCatalog[0])
+		pub, err := model.GetZTAPIRuntimePublication(target.public)
+		require.NoError(t, err)
+		require.Len(t, pub.AllowedChannelIDs, 1)
+		target.channel = pub.AllowedChannelIDs[0]
+		if model.XcloudSampleRouteMatches(target.source, target.channel) {
+			require.NoError(t, model.MigrateZTAPIXcloudSampleMargin(db))
+			require.NoError(t, model.ObserveXcloudSamplePoll(db, target.source, target.channel,
+				common.HashZTAPIKey(m2MediaCredential(target.channel)), time.Now()))
+		}
+	}
 
 	if service.GetHttpClient() == nil {
 		service.InitHttpClient()
@@ -205,21 +296,35 @@ func newM2MediaFixture(t *testing.T, target m2MediaRoute) m2MediaFixture {
 		return nil, fmt.Errorf("unexpected offline fixture request")
 	})
 
+	limit := int64(m2TaskLimit)
+	if len(pairedCatalog) == 1 {
+		limit = 2_147_483_647 // Read back from the current production policy.
+	}
 	user := model.User{Username: "m2-media", AffCode: "m2-media", Status: common.UserStatusEnabled,
-		Role: common.RoleCommonUser, Group: "default", Quota: 2 * m2TaskLimit}
+		Role: common.RoleCommonUser, Group: "default", Quota: int(min(2*limit, model.MaxBalanceLedgerQuota))}
 	require.NoError(t, db.Create(&user).Error)
 	access, err := service.IssueZTAPIAccessToken(user.Id, time.Now())
 	require.NoError(t, err)
-	f := m2MediaFixture{db: db, route: target, routes: []m2MediaRoute{m2OpusRoute, m2SolAnchor}, userID: user.Id, access: access}
-	if target != m2OpusRoute {
+	f := m2MediaFixture{db: db, route: target, routes: []m2MediaRoute{m2OpusRoute, m2SolAnchor}, userID: user.Id, access: access, limit: limit}
+	if target.public == m2OpusRoute.public && target != m2OpusRoute {
+		f.routes[0] = target
+	} else if target != m2OpusRoute {
 		f.routes[0].imageBound = 0 // Only the promotion test needs the Opus image route.
 		if target != m2SolAnchor {
 			f.routes = append(f.routes, target)
 		}
 	}
+	if len(pairedCatalog) == 1 {
+		const origin = "https://fast.qianxing.pro"
+		f.routes = []m2MediaRoute{
+			{"zt-claude-opus-5.5", "claude-opus-5-5", "claude-opus-5-5", model.ZTAPIProviderAnthropic, "messages", "messages", origin, "/v1/messages", 0, 6656},
+			{"zt-gpt-6.1-sol", "gpt-6.1-sol", "gpt-6.1-sol", model.ZTAPIProviderOpenAI, "responses", "responses", origin, "/v1/responses", 0, 12288},
+			target,
+		}
+	}
 	pins := make([]WorkbenchAcceptanceModel, 0, len(f.routes))
-	for _, v := range f.routes {
-		if v.public == m2OpusRoute.public || v.channel != m2OpusRoute.channel {
+	for i, v := range f.routes {
+		if len(pairedCatalog) == 0 && (v.public == m2OpusRoute.public || v.channel != m2OpusRoute.channel) {
 			mapping := map[string]string{}
 			var sources []string
 			for _, r := range f.routes {
@@ -231,24 +336,38 @@ func newM2MediaFixture(t *testing.T, target m2MediaRoute) m2MediaFixture {
 			raw, err := common.Marshal(mapping)
 			require.NoError(t, err)
 			origin, mapped := v.origin, string(raw)
+			family := model.ZTAPIModelFamilyOpenAI
+			if v.provider == model.ZTAPIProviderAnthropic {
+				family = model.ZTAPIModelFamilyClaude
+			}
 			require.NoError(t, db.Create(&model.Channel{Id: v.channel, Name: m2MediaCredential(v.channel),
 				Type: constant.ChannelTypeOpenAI, Status: common.ChannelStatusEnabled, Key: m2MediaCredential(v.channel),
-				BaseURL: &origin, Group: "default", Models: strings.Join(sources, ","), ModelMapping: &mapped}).Error)
+				ZTAPIManaged: v.origin == "https://fast.qianxing.pro",
+				ZTAPIFamily:  family,
+				BaseURL:      &origin, Group: "default", Models: strings.Join(sources, ","), ModelMapping: &mapped}).Error)
 		}
-		require.NoError(t, db.Create(&model.Ability{Group: "default", Model: v.source, ChannelId: v.channel, Enabled: true, Weight: 1}).Error)
 		var pub *model.ZTAPIRuntimePublication
-		switch {
-		case v.channel == 4:
-			require.NoError(t, model.MigrateZTAPIXcloudSampleMargin(db))
-			require.NoError(t, model.ObserveXcloudSamplePoll(db, v.source, v.channel,
-				common.HashZTAPIKey(m2MediaCredential(v.channel)), time.Now()))
-			seedWorkbenchRouterPublicTariff(t, db, v.channel, v.source, v.public, true)
+		if len(pairedCatalog) == 1 {
 			pub, err = model.GetZTAPIRuntimePublication(v.public)
-			require.NoError(t, err)
-		case v.public == m2OpusRoute.public:
-			pub = publishM2MediaTariff(t, db, v, 0, 1659, 1914, 13, 2)
-		default:
-			pub = publishM2MediaTariff(t, db, v, 0, 0, 0, 1, 1)
+			require.NoError(t, err, v.public)
+			require.Len(t, pub.AllowedChannelIDs, 1)
+			v.channel = pub.AllowedChannelIDs[0]
+			f.routes[i] = v
+		} else {
+			require.NoError(t, db.Create(&model.Ability{Group: "default", Model: v.source, ChannelId: v.channel, Enabled: true, Weight: 1}).Error)
+			switch {
+			case v.channel == 4:
+				require.NoError(t, model.MigrateZTAPIXcloudSampleMargin(db))
+				require.NoError(t, model.ObserveXcloudSamplePoll(db, v.source, v.channel,
+					common.HashZTAPIKey(m2MediaCredential(v.channel)), time.Now()))
+				seedWorkbenchRouterPublicTariff(t, db, v.channel, v.source, v.public, true)
+				pub, err = model.GetZTAPIRuntimePublication(v.public)
+				require.NoError(t, err)
+			case v.public == m2OpusRoute.public:
+				pub = publishM2MediaTariff(t, db, v, 0, 1659, 1914, 13, 2)
+			default:
+				pub = publishM2MediaTariff(t, db, v, 0, 0, 0, 1, 1)
+			}
 		}
 		if v == target {
 			f.current = pub
@@ -260,7 +379,10 @@ func newM2MediaFixture(t *testing.T, target m2MediaRoute) m2MediaFixture {
 			execution.ImageInputs = model.ZTAPIWorkbenchInlineImageInputs
 			execution.MaxInputTokensPerImage = v.imageBound
 			execution.ImageReceiptSHA256 = common.HashZTAPIKey("m2-image-" + v.public)
-			if v.public == m2OpusRoute.public {
+			if v.origin == "https://fast.qianxing.pro" {
+				execution.ImageReceiptSHA256 = model.QianxingWorkbenchImageReceipt(v.source)
+			}
+			if v.public == m2OpusRoute.public && v.origin != "https://fast.qianxing.pro" {
 				execution.ImageReceiptSHA256 = m2OpusImageReceipt
 			}
 		}
@@ -271,10 +393,40 @@ func newM2MediaFixture(t *testing.T, target m2MediaRoute) m2MediaFixture {
 	f.engine = gin.New()
 	f.engine.Use(middleware.RequestId(), middleware.I18n())
 	require.NoError(t, mountWorkbenchPilotConfig(f.engine, workbenchPilotConfig{
-		WorkbenchAcceptanceConfig: WorkbenchAcceptanceConfig{TaskLimitQuota: m2TaskLimit, Models: pins},
+		WorkbenchAcceptanceConfig: WorkbenchAcceptanceConfig{TaskLimitQuota: f.limit, Models: pins},
 		OpusBeta:                  true, JointExecution: true, AllActiveUsers: true, DispatchEnabled: true,
 	}))
 	return f
+}
+
+func importM2PairedCatalog(t *testing.T, db *gorm.DB, path string) {
+	t.Helper()
+	_, err := os.Stat(path)
+	require.NoError(t, err)
+	conn, err := db.DB()
+	require.NoError(t, err)
+	conn.SetMaxOpenConns(1)
+	require.NoError(t, db.Exec("ATTACH DATABASE ? AS paired", path).Error)
+	for _, name := range []string{"channels", "abilities", "ztapi_model_configs", "ztapi_model_price_sources", "ztapi_model_publication_snapshots", "ztapi_audit_events"} {
+		var dest, source []string
+		require.NoError(t, db.Raw("SELECT name FROM pragma_table_info(?, 'main')", name).Scan(&dest).Error)
+		require.NoError(t, db.Raw("SELECT name FROM pragma_table_info(?, 'paired')", name).Scan(&source).Error)
+		exists := map[string]bool{}
+		for _, field := range source {
+			exists[field] = true
+		}
+		pass := []string{}
+		for _, field := range dest {
+			if exists[field] {
+				pass = append(pass, "`"+strings.ReplaceAll(field, "`", "``")+"`")
+			}
+		}
+		require.NotEmpty(t, pass, name)
+		columns := strings.Join(pass, ",")
+		require.NoError(t, db.Exec("INSERT INTO main."+name+" ("+columns+") SELECT "+columns+" FROM paired."+name).Error, name)
+	}
+	require.NoError(t, db.Exec("DETACH DATABASE paired").Error)
+	model.InvalidateZTAPIAliasCache()
 }
 
 func publishM2MediaTariff(t *testing.T, db *gorm.DB, v m2MediaRoute, configID int, snapshotID, priceID int64,
@@ -327,6 +479,28 @@ func publishM2MediaTariff(t *testing.T, db *gorm.DB, v m2MediaRoute, configID in
 				*ratio = decimal.RequireFromString(cost).Div(inputCost).Round(8).InexactFloat64()
 			}
 		}
+		if v.origin == "https://fast.qianxing.pro" {
+			retail := snapshot
+			retail.ID, retail.ModelVersion, retail.AllowedChannelIDs = 0, max(1, version), "[2]"
+			if err := tx.Create(&retail).Error; err != nil {
+				return err
+			}
+			if err := tx.First(&retail, retail.ID).Error; err != nil {
+				return err
+			}
+			cost, err := model.BuildZTAPIQianxingProcurementSource(v.source, cfg.ID, 1, now, common.HashZTAPIKey("local-procurement-fixture"))
+			if err != nil {
+				return err
+			}
+			if err := tx.Create(&cost).Error; err != nil {
+				return err
+			}
+			version = retail.ModelVersion + 1
+			snapshot = retail
+			snapshot.ID, snapshot.ModelVersion = 0, version
+			snapshot.AllowedChannelIDs = fmt.Sprintf("[%d]", v.channel)
+			snapshot.QianxingRetailSnapshotID, snapshot.QianxingCostSourceID = retail.ID, cost.ID
+		}
 		if err := tx.Create(&snapshot).Error; err != nil {
 			return err
 		}
@@ -338,7 +512,7 @@ func publishM2MediaTariff(t *testing.T, db *gorm.DB, v m2MediaRoute, configID in
 	require.NoError(t, err, "publication %s", v.public)
 	require.Equal(t, version, pub.Version)
 	require.Equal(t, priceVersion, pub.PriceSourceVersion)
-	if snapshotID != 0 {
+	if snapshotID != 0 && v.origin != "https://fast.qianxing.pro" {
 		require.Equal(t, snapshotID, pub.SnapshotID)
 		require.Equal(t, priceID, pub.PriceSourceID)
 	}
@@ -411,11 +585,15 @@ func (f m2MediaFixture) checkCatalog(t *testing.T) {
 				require.Equal(t, "ztapi-workbench-"+route.client+"-v1", row.Workbench.Contract)
 				require.Equal(t, "project", row.Workbench.Role)
 				require.True(t, row.Workbench.ProjectTools)
-				switch route.source {
-				case "gpt-6.1-sol", "kimi-k2.5":
+				switch {
+				case route.origin == "https://fast.qianxing.pro":
+					// Extra levels are advertised in the V2 manifest, not in the
+					// legacy catalog filter that would truncate RC55's choices.
+					require.Empty(t, row.Workbench.Efforts)
+				case route.source == "gpt-6.1-sol" || route.source == "kimi-k2.5":
 					require.True(t, row.Workbench.Reasoning)
 					require.Equal(t, []string{"low", "medium", "high"}, row.Workbench.Efforts)
-				case "claude-sonnet-5-5", "claude-opus-5-5":
+				case route.source == "claude-sonnet-5-5" || route.source == "claude-opus-5-5":
 					require.True(t, row.Workbench.Reasoning)
 					require.Empty(t, row.Workbench.Efforts)
 				}
@@ -438,6 +616,10 @@ func m2MediaCredential(channel int) string {
 
 func m2MediaWire(t *testing.T, route m2MediaRoute) (string, []string) {
 	t.Helper()
+	if route.imageBound == 0 {
+		require.Equal(t, "messages", route.client)
+		return fmt.Sprintf(`{"model":%q,"max_tokens":1024,"stream":true,"messages":[{"role":"user","content":[{"type":"text","text":"Reply OK."}]}]}`, route.public), nil
+	}
 	var images []string
 	for _, pixel := range []color.RGBA{{R: 255, A: 255}, {G: 255, A: 255}, {B: 255, A: 255}} {
 		raster := image.NewRGBA(image.Rect(0, 0, 1, 1))
@@ -484,9 +666,10 @@ func (f m2MediaFixture) runWire(t *testing.T, want *model.ZTAPIRuntimePublicatio
 	var user model.User
 	require.NoError(t, f.db.First(&user, f.userID).Error)
 	before := int64(user.Quota)
+	keyQuota := min(f.limit, before)
 	key := f.accountRequest(http.MethodPost, "/api/workbench/keys",
 		fmt.Sprintf(`{"name":%q,"status":1,"expired_time":%d,"remain_quota":%d,"model_limits_enabled":true,"model_limits":%q}`,
-			"workbench-r37-"+uuid.NewString(), time.Now().Add(10*time.Minute).Unix(), m2TaskLimit, v.public))
+			"workbench-r37-"+uuid.NewString(), time.Now().Add(10*time.Minute).Unix(), keyQuota, v.public))
 	require.Equal(t, http.StatusOK, key.Code, key.Body.String())
 	var minted struct {
 		Success bool
@@ -505,10 +688,17 @@ func (f m2MediaFixture) runWire(t *testing.T, want *model.ZTAPIRuntimePublicatio
 		wire = strings.Replace(wire, "I see the first image.", "I see the first image. "+
 			strings.Repeat(`<div class=\"x\">& > && </div> `, 1200)+"\u2028\u2029", 1)
 		require.Contains(t, wire, "<div ")
-		if v.protocol == "messages" {
+		if v.protocol == "messages" && v.origin != "https://fast.qianxing.pro" {
 			wire = strings.Replace(wire, `"max_tokens":1024`, `"max_tokens":1024,"thinking":{"type":"adaptive"},"output_config":{"effort":"low"}`, 1)
 			require.Contains(t, wire, `"type":"adaptive"`)
 		}
+	}
+	if v.origin == "https://fast.qianxing.pro" && v.protocol == "responses" {
+		wire = strings.Replace(wire, `"store":false`, `"store":false,"service_tier":"fast","prompt_cache_retention":"24h","prompt_cache_options":{"ttl":"12h"}`, 1)
+		wire = strings.Replace(wire, `"text":"Look at the first image."`,
+			`"text":"Look at the first image.","prompt_cache_breakpoint":{"mode":"explicit","ttl":"12h"}`, 1)
+		require.Contains(t, wire, `"service_tier":"fast"`)
+		require.Contains(t, wire, `"prompt_cache_breakpoint"`)
 	}
 	maxOutput := m2OutputLimit
 	if len(effort) != 0 {
@@ -517,12 +707,17 @@ func (f m2MediaFixture) runWire(t *testing.T, want *model.ZTAPIRuntimePublicatio
 	}
 	task := uuid.NewString()
 	post := func(path, hold, body string, duplicateHeaders ...string) *httptest.ResponseRecorder {
-		req := httptest.NewRequest(http.MethodPost, "/__workbench_budget"+path, strings.NewReader(body))
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		req := httptest.NewRequest(http.MethodPost, "/__workbench_budget"+path, strings.NewReader(body)).WithContext(ctx)
 		req.Header.Set("Content-Type", "application/json")
 		req.Header.Set("Authorization", "Bearer "+minted.Data.Key)
 		req.Header.Set("X-ZTAPI-Task", task)
 		if hold != "" {
 			req.Header.Set("X-ZTAPI-Hold", hold)
+			if (v.origin == "https://fast.qianxing.pro" || f.resume) && path == "/"+v.client {
+				req.Header.Set("X-ZTAPI-Workbench-Stream", "resumable-v1")
+			}
 		}
 		for _, header := range duplicateHeaders {
 			req.Header.Add(header, req.Header.Get(header))
@@ -540,10 +735,14 @@ func (f m2MediaFixture) runWire(t *testing.T, want *model.ZTAPIRuntimePublicatio
 			task, uuid.NewString(), v.public, body))
 	}
 	if len(effort) != 0 {
-		require.GreaterOrEqual(t, reserve(strings.Replace(wire, `"effort":"medium"`, `"effort":"none"`, 1)).Code, 400)
+		require.GreaterOrEqual(t, reserve(strings.Replace(wire, `"effort":"`+effort[0]+`"`, `"effort":"unsupported"`, 1)).Code, 400)
 	}
 	rec := reserve(wire)
 	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	resumeToken := rec.Header().Get("X-ZTAPI-Workbench-Resume-Token")
+	if v.origin == "https://fast.qianxing.pro" && v.protocol == "messages" {
+		require.Regexp(t, `^[0-9a-f]{64}$`, resumeToken)
+	}
 	var reservation struct{ Holds []struct{ ID, Stage string } }
 	require.NoError(t, common.Unmarshal(rec.Body.Bytes(), &reservation))
 	require.Len(t, reservation.Holds, 1)
@@ -559,7 +758,11 @@ func (f m2MediaFixture) runWire(t *testing.T, want *model.ZTAPIRuntimePublicatio
 	require.Equal(t, v.public, reserved.PublicModel)
 	require.Equal(t, v.client == "messages", reserved.WorkbenchMessages)
 	require.Equal(t, common.HashZTAPIKey(wire), reserved.WorkbenchBodySHA256)
-	require.Equal(t, len(wire), reserved.WorkbenchOutboundMax)
+	wantOutboundMax := len(wire)
+	if len(images) == 0 {
+		wantOutboundMax = min(service.ZTAPIWorkbenchMaxWire, 2*len(wire)+512)
+	}
+	require.Equal(t, wantOutboundMax, reserved.WorkbenchOutboundMax)
 	require.Equal(t, maxOutput, reserved.WorkbenchOutputMax)
 	baseInput := decimal.RequireFromString(want.SaleUSD[model.ZTAPIBillingDimensionInputTokens])
 	imageOnlyQuota := baseInput.Mul(decimal.NewFromInt(int64(len(images) * v.imageBound))).Div(decimal.NewFromInt(2)).Floor().IntPart()
@@ -575,6 +778,7 @@ func (f m2MediaFixture) runWire(t *testing.T, want *model.ZTAPIRuntimePublicatio
 	require.Equal(t, want.Version, frozen.Version)
 	require.Equal(t, want.PriceSourceID, frozen.PriceSourceID)
 	require.Equal(t, want.PriceSourceVersion, frozen.PriceSourceVersion)
+	require.Equal(t, want.QianxingCostSourceID, frozen.QianxingCostSourceID)
 	require.Equal(t, want.SaleUSD, frozen.SaleUSD)
 	require.Equal(t, []int{v.channel}, frozen.AllowedChannelIDs)
 	assertBalances := func(wallet, token int64) {
@@ -586,7 +790,7 @@ func (f m2MediaFixture) runWire(t *testing.T, want *model.ZTAPIRuntimePublicatio
 		require.EqualValues(t, wallet, owner.Quota)
 		require.EqualValues(t, token, key.RemainQuota)
 	}
-	assertBalances(before-reserved.ReservedQuota, m2TaskLimit-reserved.ReservedQuota)
+	assertBalances(before-reserved.ReservedQuota, keyQuota-reserved.ReservedQuota)
 	readLedger := func() []model.BalanceLedger {
 		t.Helper()
 		var ledger []model.BalanceLedger
@@ -618,6 +822,7 @@ func (f m2MediaFixture) runWire(t *testing.T, want *model.ZTAPIRuntimePublicatio
 		body   []byte
 	}
 	var seen []upstreamRequest
+	var seenMu sync.Mutex
 	idPrefix := map[string]string{"messages": "msg_", "chat-completions": "chatcmpl_", "responses": "resp_"}[v.protocol]
 	supplierID := idPrefix + strings.ReplaceAll(uuid.NewString(), "-", "")
 	client.Transport = rc39TestTransport(func(req *http.Request) (*http.Response, error) {
@@ -629,12 +834,20 @@ func (f m2MediaFixture) runWire(t *testing.T, want *model.ZTAPIRuntimePublicatio
 		if err != nil {
 			return nil, err
 		}
+		seenMu.Lock()
 		seen = append(seen, upstreamRequest{req.Header.Clone(), body})
+		seenMu.Unlock()
+		sse := m2MediaSSE(v, supplierID)
+		if v.origin == "https://fast.qianxing.pro" && v.protocol == "messages" {
+			sse = strings.Replace(sse, `"input_tokens":12,"output_tokens":0`,
+				`"input_tokens":16,"output_tokens":0,"cache_read_input_tokens":0,"cache_creation_input_tokens":16335,"cache_creation":{"ephemeral_5m_input_tokens":4397,"ephemeral_1h_input_tokens":11938}`, 1)
+			sse = strings.Replace(sse, `"usage":{"output_tokens":3}`, `"usage":{"output_tokens":4}`, 1)
+		}
 		return &http.Response{StatusCode: http.StatusOK, Header: http.Header{"Content-Type": {"text/event-stream"}},
-			Body: io.NopCloser(strings.NewReader(m2MediaSSE(v, supplierID))), Request: req}, nil
+			Body: io.NopCloser(strings.NewReader(sse)), Request: req}, nil
 	})
 	if len(effort) != 0 {
-		changed := post("/"+v.client, hold, strings.Replace(wire, `"effort":"medium"`, `"effort":"high"`, 1))
+		changed := post("/"+v.client, hold, strings.Replace(wire, `"effort":"`+effort[0]+`"`, `"effort":"low"`, 1))
 		require.GreaterOrEqual(t, changed.Code, 400)
 		require.Empty(t, seen)
 	}
@@ -643,7 +856,24 @@ func (f m2MediaFixture) runWire(t *testing.T, want *model.ZTAPIRuntimePublicatio
 		require.GreaterOrEqual(t, changed.Code, 400)
 		require.Empty(t, seen)
 	}
-	rec = post("/"+v.client, hold, wire)
+	if v.origin == "https://fast.qianxing.pro" {
+		changedImage := post("/"+v.client, hold, strings.Replace(wire, images[0], images[1], 1))
+		require.GreaterOrEqual(t, changedImage.Code, 400)
+		require.Empty(t, seen, "tampered image must not reach the simulated provider")
+	}
+	if f.resume {
+		responses := make(chan *httptest.ResponseRecorder, 2)
+		for i := 0; i < 2; i++ {
+			go func() { responses <- post("/"+v.client, hold, wire) }()
+		}
+		first, second := <-responses, <-responses
+		rec = first
+		if second.Code == http.StatusOK {
+			rec = second
+		}
+	} else {
+		rec = post("/"+v.client, hold, wire)
+	}
 	require.Len(t, seen, 1, "dispatch must reach the exact offline upstream: %d %s", rec.Code, rec.Body.String())
 	require.Empty(t, seen[0].header.Get("X-ZTAPI-Hold"))
 	require.Empty(t, seen[0].header.Get("X-ZTAPI-Task"))
@@ -653,18 +883,23 @@ func (f m2MediaFixture) runWire(t *testing.T, want *model.ZTAPIRuntimePublicatio
 		require.Equal(t, "Bearer "+m2MediaCredential(v.channel), seen[0].header.Get("Authorization"))
 	}
 	checkM2MediaOutbound(t, v, seen[0].body, images, maxOutput)
+	if v.origin == "https://fast.qianxing.pro" && v.protocol == "responses" {
+		for _, key := range []string{"service_tier", "prompt_cache_retention", "prompt_cache_options", "prompt_cache_breakpoint"} {
+			require.NotContains(t, string(seen[0].body), key)
+		}
+	}
 	if reencodedHistory {
 		require.Greater(t, len(seen[0].body), len(wire)+256)
 		require.Contains(t, string(seen[0].body), `\u003cdiv`)
-		if v.protocol == "messages" {
+		if v.protocol == "messages" && v.origin != "https://fast.qianxing.pro" {
 			require.Contains(t, string(seen[0].body), `"type":"adaptive"`)
 		}
 	}
 	if len(effort) != 0 {
 		if v.protocol == "responses" {
-			require.Contains(t, string(seen[0].body), `"reasoning":{"effort":"medium"}`)
+			require.Contains(t, string(seen[0].body), `"reasoning":{"effort":"`+effort[0]+`"}`)
 		} else {
-			require.Contains(t, string(seen[0].body), `"reasoning_effort":"medium"`)
+			require.Contains(t, string(seen[0].body), `"reasoning_effort":"`+effort[0]+`"`)
 		}
 	}
 	var settled model.ZTAPIRequestSettlement
@@ -695,6 +930,13 @@ func (f m2MediaFixture) runWire(t *testing.T, want *model.ZTAPIRuntimePublicatio
 	outputRate := decimal.RequireFromString(rates[model.ZTAPIBillingDimensionOutputTokens])
 	charged := max(int64(1), inputRate.Mul(decimal.NewFromInt(12)).Add(outputRate.Mul(decimal.NewFromInt(3))).
 		Div(decimal.NewFromInt(2)).Round(0).IntPart())
+	if v.origin == "https://fast.qianxing.pro" && v.protocol == "messages" {
+		rate5m := decimal.RequireFromString(rates["cache_write_5m"])
+		rate1h := decimal.RequireFromString(rates["cache_write_1h"])
+		charged = inputRate.Mul(decimal.NewFromInt(16)).Add(outputRate.Mul(decimal.NewFromInt(4))).
+			Add(rate5m.Mul(decimal.NewFromInt(4397))).Add(rate1h.Mul(decimal.NewFromInt(11938))).
+			Div(decimal.NewFromInt(2)).Round(0).IntPart()
+	}
 	if want.PricePolicy == string(model.ZTAPIPricePolicyTokenQuotaGuardV1) {
 		units := make(map[string]int64, len(want.BillingDimensions))
 		for _, dim := range want.BillingDimensions {
@@ -725,7 +967,28 @@ func (f m2MediaFixture) runWire(t *testing.T, want *model.ZTAPIRuntimePublicatio
 	require.Equal(t, before, ledger[0].BalanceBefore)
 	require.Equal(t, ledger[0].BalanceAfter, ledger[1].BalanceBefore)
 	require.Equal(t, before-charged, ledger[1].BalanceAfter)
-	assertBalances(before-charged, m2TaskLimit-charged)
+	assertBalances(before-charged, keyQuota-charged)
+	if v.origin == "https://fast.qianxing.pro" || f.resume {
+		require.Equal(t, "resumable-v1", rec.Header().Get("X-ZTAPI-Workbench-Stream"))
+		subscribe := fmt.Sprintf(`{"task":%q,"hold":%q,"after_seq":1,"resume_token":%q}`, task, hold, resumeToken)
+		first := post("/"+v.client+"/subscribe", "", subscribe)
+		second := post("/"+v.client+"/subscribe", "", subscribe)
+		require.Equal(t, http.StatusOK, first.Code, first.Body.String())
+		require.Equal(t, http.StatusOK, second.Code, second.Body.String())
+		require.Equal(t, first.Body.String(), second.Body.String())
+		require.Contains(t, first.Body.String(), "id: 2\n")
+		require.NotContains(t, first.Body.String(), "id: 1\n")
+		require.Contains(t, first.Body.String(), "m2-image-result")
+		require.Len(t, seen, 1, "subscribers cannot dispatch a second supplier request")
+		require.Len(t, readLedger(), 2, "subscribers cannot post a second debit")
+		assertBalances(before-charged, keyQuota-charged)
+		if f.resume {
+			duplicate := post("/"+v.client, hold, wire)
+			require.GreaterOrEqual(t, duplicate.Code, http.StatusBadRequest)
+			require.Len(t, seen, 1)
+			require.Len(t, readLedger(), 2)
+		}
+	}
 	return settled
 }
 
@@ -748,6 +1011,12 @@ func checkM2MediaOutbound(t *testing.T, v m2MediaRoute, raw []byte, images []str
 	require.Equal(t, v.upstream, body.Model)
 	require.True(t, body.Stream)
 	require.Equal(t, maxOutput, max(body.MaxTokens, body.MaxOutput, body.MaxChat))
+	if len(images) == 0 {
+		require.Empty(t, body.Input)
+		require.Len(t, body.Messages, 1)
+		require.Contains(t, string(body.Messages[0].Content), "Reply OK.")
+		return
+	}
 	history := body.Messages
 	if v.protocol == "responses" {
 		require.Empty(t, body.Messages)

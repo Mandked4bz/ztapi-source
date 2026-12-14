@@ -11,6 +11,7 @@ import (
 	"github.com/QuantumNous/new-api/constant"
 	"github.com/QuantumNous/new-api/dto"
 	"github.com/QuantumNous/new-api/logger"
+	"github.com/QuantumNous/new-api/model"
 	relaycommon "github.com/QuantumNous/new-api/relay/common"
 	"github.com/QuantumNous/new-api/relay/helper"
 	"github.com/QuantumNous/new-api/service"
@@ -48,6 +49,14 @@ func selectXcloudNativeClaudeMessages(info *relaycommon.RelayInfo) bool {
 	return true
 }
 
+func isWorkbenchAlternateHaikuMessages(info *relaycommon.RelayInfo) bool {
+	s := info.ZTAPIPublicationSnapshot
+	return s != nil && s.PublicName == "zt-claude-haiku-5.5" && s.SourceModel == "claude-haiku-5-5" &&
+		info.UpstreamModelName == s.SourceModel && s.PricePolicy == types.ZTAPIYunxinBTierPolicy20261210 &&
+		s.XcloudCostSourceID > 0 && len(s.AllowedChannelIDs) == 1 && s.AllowedChannelIDs[0] == info.ChannelId &&
+		model.ZTAPIXcloudNativeClaudeRoute20261129(info.UpstreamModelName, info.ChannelId, info.ChannelBaseUrl)
+}
+
 func ClaudeHelper(c *gin.Context, info *relaycommon.RelayInfo) (newAPIError *types.NewAPIError) {
 
 	info.InitChannelMeta(c)
@@ -67,7 +76,15 @@ func ClaudeHelper(c *gin.Context, info *relaycommon.RelayInfo) (newAPIError *typ
 	if err != nil {
 		return types.NewError(err, types.ErrorCodeChannelModelMappedError, types.ErrOptionWithSkipRetry())
 	}
-	nativeXcloud := selectXcloudNativeClaudeMessages(info)
+	nativeMessages := selectXcloudNativeClaudeMessages(info)
+	if !nativeMessages && info.ApiType == constant.APITypeOpenAI && info.ChannelType == constant.ChannelTypeOpenAI &&
+		((strings.TrimRight(info.ChannelBaseUrl, "/") == "https://fast.qianxing.pro" &&
+			types.IsZTAPIQianxingClaudeModel(info.UpstreamModelName)) || isWorkbenchAlternateHaikuMessages(info)) &&
+		service.ZTAPIWorkbenchNativeClaudeMessages(c.Request.Context(), info.ZTAPIPublicationSnapshot) {
+		nativeMessages = true
+		info.ApiType = constant.APITypeAnthropic
+		info.ChannelBaseUrl = strings.TrimRight(info.ChannelBaseUrl, "/")
+	}
 	if err = helper.ValidateAndNormalizeZTAPIReasoningEffort(info, request); err != nil {
 		return types.NewErrorWithStatusCode(err, types.ErrorCode(helper.ZTAPIInvalidReasoningEffortCode), http.StatusBadRequest, types.ErrOptionWithSkipRetry())
 	}
@@ -178,7 +195,7 @@ func ClaudeHelper(c *gin.Context, info *relaycommon.RelayInfo) (newAPIError *typ
 	}
 
 	passThrough := info.ZTAPIPublicationSnapshot == nil && (model_setting.GetGlobalSettings().PassThroughRequestEnabled || info.ChannelSetting.PassThroughBodyEnabled)
-	if !nativeXcloud && !passThrough &&
+	if !nativeMessages && !passThrough &&
 		(service.ShouldChatCompletionsUseResponsesGlobal(info.ChannelId, info.ChannelType, info.OriginModelName) ||
 			helper.ZTAPIManagedToolsRequireResponses(info, len(request.GetTools()) > 0)) {
 		openAIRequest, convErr := service.ClaudeToOpenAIRequest(*request, info)
@@ -241,7 +258,7 @@ func ClaudeHelper(c *gin.Context, info *relaycommon.RelayInfo) (newAPIError *typ
 		if apiErr := helper.ValidateZTAPIHostedToolPricing(info, jsonData); apiErr != nil {
 			return apiErr
 		}
-		if nativeXcloud {
+		if nativeMessages {
 			if apiErr := helper.ReserveNativeClaudeGuardDispatch(info, jsonData, service.CountTextToken); apiErr != nil {
 				return apiErr
 			}

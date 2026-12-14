@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	basecommon "github.com/QuantumNous/new-api/common"
+	"github.com/QuantumNous/new-api/constant"
 	"github.com/QuantumNous/new-api/dto"
 	"github.com/QuantumNous/new-api/types"
 	"github.com/gin-gonic/gin"
@@ -62,13 +63,24 @@ func ztapiYunxinZeroCacheWriteDetails(info *RelayInfo, prefix string, fields map
 	xcloudVerified := (info.ChannelId == 6 || info.ChannelId == 7 || info.ChannelId == 8) && baseURL == "https://www.xcloudtoken.com" &&
 		snapshot.PublicName == "zt-"+snapshot.SourceModel && info.UpstreamModelName == snapshot.SourceModel &&
 		strings.HasPrefix(snapshot.SourceModel, "gpt-")
-	if !yunxinVerified && !xcloudVerified {
+	if !yunxinVerified && !xcloudVerified && !ztapiQianxingCodexReceiptRoute(info) {
 		return false
 	}
 	var details map[string]json.RawMessage
 	return basecommon.RejectDuplicateJsonObjectMembers(bytes.NewReader(raw)) == nil && basecommon.Unmarshal(raw, &details) == nil && len(details) == 2 &&
 		strings.TrimSpace(string(details["ttl_30m_tokens"])) == "0" &&
 		strings.TrimSpace(string(details["ttl_12h_tokens"])) == "0"
+}
+
+func ztapiQianxingCodexReceiptRoute(info *RelayInfo) bool {
+	if info == nil || info.ChannelMeta == nil || info.ChannelType != constant.ChannelTypeOpenAI || info.ChannelId <= 8 {
+		return false
+	}
+	snapshot := info.ZTAPIPublicationSnapshot
+	return snapshot != nil && snapshot.Modality == "text" && types.IsZTAPIQianxingCodexModel(snapshot.SourceModel) &&
+		snapshot.PublicName == "zt-"+snapshot.SourceModel && info.UpstreamModelName == snapshot.SourceModel &&
+		len(snapshot.AllowedChannelIDs) == 1 && snapshot.AllowedChannelIDs[0] == info.ChannelId &&
+		strings.TrimRight(info.ChannelBaseUrl, "/") == "https://fast.qianxing.pro"
 }
 
 func ztapiXcloudDeepSeekV41FlashResponsesReceipt(info *RelayInfo) bool {
@@ -502,6 +514,15 @@ func observeZTAPIOpenAIUsage(c *gin.Context, info *RelayInfo, raw []byte, chatHe
 				"reasoning_tokens", "text_tokens", "image_tokens", "audio_tokens", "accepted_prediction_tokens", "rejected_prediction_tokens",
 				"claude_cache_creation_5_m_tokens", "claude_cache_creation_1_h_tokens", "ephemeral_5m_input_tokens", "ephemeral_1h_input_tokens",
 				"cache_write_5m_tokens", "cache_write_1h_tokens":
+				if ztapiQianxingCodexReceiptRoute(info) && strings.TrimSpace(string(value)) != "0" {
+					switch name {
+					case "cache_write_tokens", "cached_creation_tokens", "cache_creation_tokens", "cache_creation_input_tokens",
+						"claude_cache_creation_5_m_tokens", "claude_cache_creation_1_h_tokens", "ephemeral_5m_input_tokens",
+						"ephemeral_1h_input_tokens", "cache_write_5m_tokens", "cache_write_1h_tokens":
+						describeIncomplete("usage_unsupported_cache_field")
+						continue
+					}
+				}
 				if strings.Contains(name, "cache") || strings.HasPrefix(name, "ephemeral_") {
 					switch path {
 					case "input_tokens_details.cache_creation_tokens":

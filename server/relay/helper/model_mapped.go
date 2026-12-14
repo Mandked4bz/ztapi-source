@@ -91,6 +91,13 @@ func ModelMappedHelper(c *gin.Context, info *common.RelayInfo, request dto.Reque
 // uses this before listing or reserving, rather than discovering a tariff/route
 // mismatch after a hold is already on the wallet.
 func ValidateZTAPIMappedPriceRoute(snapshot *common.ZTAPIPublicationSnapshot, channelID int, origin, upstream string) error {
+	if snapshot.QianxingCostSourceID != 0 || strings.TrimRight(origin, "/") == "https://fast.qianxing.pro" {
+		if !model.ValidateZTAPIQianxingFrozenRoute(snapshot.PublicName, snapshot.SourceModel, upstream, origin,
+			channelID, snapshot.AllowedChannelIDs, snapshot.PriceSourceID, snapshot.QianxingCostSourceID) {
+			return errors.New("qianxing_frozen_cost_route_mismatch")
+		}
+		return nil
+	}
 	if types.IsZTAPIXcloud20261128Policy(snapshot.PricePolicy) {
 		if allowed := snapshot.AllowedChannelIDs; len(allowed) != 1 || allowed[0] != channelID {
 			return errors.New("xcloud_frozen_singleton_route_mismatch")
@@ -98,10 +105,10 @@ func ValidateZTAPIMappedPriceRoute(snapshot *common.ZTAPIPublicationSnapshot, ch
 		return model.ValidateZTAPIXcloudRoute20261128(snapshot.SourceModel, channelID, origin, upstream)
 	}
 	if snapshot.PricePolicy == types.ZTAPIYunxinBTierPolicy20261210 {
-		if allowed := snapshot.AllowedChannelIDs; len(allowed) != 1 || allowed[0] != channelID {
-			return errors.New("yunxin_b_tier_singleton_route_mismatch")
+		if channelID != 2 && snapshot.XcloudCostSourceID <= 0 {
+			return errors.New("yunxin_b_tier_alternate_quote_missing")
 		}
-		return model.ValidateZTAPIYunxinBTierRoute20261210(snapshot.SourceModel, channelID, origin, upstream)
+		return model.ValidateZTAPIYunxinBTierPublicationRoute20261211(snapshot.SourceModel, snapshot.AllowedChannelIDs, channelID, origin, upstream)
 	}
 	if snapshot.SourceModel == model.ZTAPIGLM53FlashSource {
 		return model.ValidateZTAPIEnterpriseGLM53FlashRoute(channelID, origin, upstream)

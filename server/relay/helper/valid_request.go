@@ -54,6 +54,18 @@ func ValidateAndNormalizeZTAPIReasoningEffort(info *relaycommon.RelayInfo, reque
 }
 
 func normalizeZTAPIReasoningHint(info *relaycommon.RelayInfo, requested string) string {
+	s := info.ZTAPIPublicationSnapshot
+	if info.ChannelMeta != nil && types.IsZTAPIQianxingCodexModel(s.SourceModel) &&
+		model.ValidateZTAPIQianxingFrozenRoute(s.PublicName, s.SourceModel, info.UpstreamModelName,
+			info.ChannelBaseUrl, info.ChannelId, s.AllowedChannelIDs, s.PriceSourceID, s.QianxingCostSourceID) {
+		switch requested {
+		case "low", "medium", "high", "xhigh", "max":
+			return requested
+		default:
+			recordZTAPIReasoningEffortDrop(info, requested, "not_in_supported_list")
+			return ""
+		}
+	}
 	normalized, reason := model.NormalizeZTAPIReasoningEffortWithReason(info.ZTAPIPublicationSnapshot.SourceModel, requested)
 	recordZTAPIReasoningEffortDrop(info, requested, reason)
 	if requested == "ultra" && normalized == "max" {

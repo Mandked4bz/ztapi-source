@@ -372,10 +372,13 @@ func ztapiValidateXcloudSnapshot20261114(source *ZTAPIModelPriceSource, snapshot
 	if err != nil {
 		return err
 	}
+	routes := snapshot.ChannelIDs()
+	legacyPoolOnly := ztapiRetiredClaudeXcloudPrimary20261211(q.source) && q.backup == 2 && q.primary == 4 &&
+		len(routes) == 1 && routes[0] == q.backup
 	if snapshot.ModelConfigID != q.id || snapshot.SourceModel != q.source || snapshot.PublicName != q.public ||
 		snapshot.Protocol != ZTAPIProtocolOpenAICompatible || snapshot.ProviderFamily != q.family ||
 		(snapshot.PricePolicy != "" && snapshot.PricePolicy != string(ZTAPIPricePolicyXcloud20261114)) || snapshot.CacheWritePricingMode != "" ||
-		!reflect.DeepEqual(snapshot.ChannelIDs(), q.channels()) {
+		(!legacyPoolOnly && !reflect.DeepEqual(routes, q.channels())) {
 		return errors.New("Xcloud publication does not match the approved model and route set")
 	}
 	preview, err := BuildZTAPIModelPricePreview(source)

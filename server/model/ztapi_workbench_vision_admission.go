@@ -62,6 +62,18 @@ func ApprovedWorkbenchVisionReceipt(public string, channel int, _ int64, _ uint6
 	if !e.UsesInlineImages() {
 		return e.noImagePolicy()
 	}
+	if e.PinnedUpstreamOrigin == ztapiWorkbenchQianxingOrigin {
+		family, ok := ApprovedJointPlatformExecutionPin(public, channel, e.PinnedUpstreamOrigin, e)
+		floor := workbenchClaudeImageTokenFloor
+		if family == ZTAPIProviderOpenAI {
+			floor = workbenchGPTImageTokenFloor
+			if e.SourceModel == "gpt-6.1-sol" {
+				floor = 4784
+			}
+		}
+		return ok && e.MaxInputTokensPerImage >= floor && e.hasIndependentImageReceipt() &&
+			e.ImageReceiptSHA256 == QianxingWorkbenchImageReceipt(e.SourceModel)
+	}
 	approved, ok := approvedWorkbenchVisionRoutes[workbenchRouteKey{public, channel}]
 	return ok && e.MaxInputTokensPerImage >= approved.minInputTokensPerImage && e.hasIndependentImageReceipt() &&
 		(approved.canonicalReceipt == "" || approved.canonicalReceipt == e.ImageReceiptSHA256)

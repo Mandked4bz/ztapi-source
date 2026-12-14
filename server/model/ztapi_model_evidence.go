@@ -931,6 +931,9 @@ type ZTAPIModelPublicationSnapshot struct {
 	EnabledGroups             string  `json:"-" gorm:"type:text;not null"`
 	AllowedChannelIDs         string  `json:"-" gorm:"type:text;not null"`
 	PriceSourceID             int64   `json:"price_source_id" gorm:"not null;index"`
+	XcloudCostSourceID        int64   `json:"-" gorm:"not null;default:0"`
+	QianxingCostSourceID      int64   `json:"-" gorm:"not null;default:0"`
+	QianxingRetailSnapshotID  int64   `json:"-" gorm:"not null;default:0"`
 	PricePolicy               string  `json:"price_policy" gorm:"size:32;not null;default:enterprise_40_margin"`
 	SaleMultiplier            string  `json:"sale_multiplier" gorm:"type:decimal(12,10);not null;default:1"`
 	TokenPriceRulesJSON       string  `json:"token_price_rules,omitempty" gorm:"column:token_price_rules_json;type:text"`
@@ -956,6 +959,16 @@ type ZTAPIModelPublicationSnapshot struct {
 func (snapshot *ZTAPIModelPublicationSnapshot) BeforeCreate(tx *gorm.DB) error {
 	if snapshot == nil {
 		return nil
+	}
+	retail, err := ztapiQianxingRetailSnapshot(tx, snapshot)
+	if err != nil {
+		return err
+	}
+	if retail != snapshot {
+		return retail.BeforeCreate(tx)
+	}
+	if err := validateZTAPIStabilityAlternatePrice20261211(tx, snapshot); err != nil {
+		return err
 	}
 	if err := validateZTAPICacheWritePricingMode(snapshot); err != nil {
 		return err
