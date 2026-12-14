@@ -60,10 +60,13 @@ func StreamScannerHandler(c *gin.Context, resp *http.Response, info *relaycommon
 	streamingTimeout := streamingTimeoutDuration(constant.StreamingTimeout)
 	clientCtx := c.Request.Context()
 	drain := info.ZTAPIResponsesReceiptDrain
+	scanner := NewStreamScanner(drain.LimitReader(clientCtx, resp.Body))
+	if drain != nil {
+		scanner.Buffer(make([]byte, InitialScannerBufferSize), max(getScannerBufferSize(), relaycommon.ZTAPIResponsesReceiptBytes))
+	}
 
 	var (
 		stopChan   = make(chan bool, 3) // 增加缓冲区避免阻塞
-		scanner    = NewStreamScanner(drain.LimitReader(clientCtx, resp.Body))
 		ticker     = time.NewTicker(streamingTimeout)
 		pingTicker *time.Ticker
 		writeMutex sync.Mutex     // Mutex to protect concurrent writes

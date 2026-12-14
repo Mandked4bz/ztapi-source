@@ -146,7 +146,8 @@ func TestModelPriceHelperUsesFrozenTierAndProtocolReservationEstimate(t *testing
 	info.SetEstimatePromptTokens(1000)
 	price, err := ModelPriceHelper(ctx, info, 1000, &types.TokenCountMeta{}) // Controller fast path.
 	require.NoError(t, err)
-	require.Equal(t, int(math.Ceil((1005*2+64000*10)*common.QuotaPerUnit/1_000_000)), price.QuotaToPreConsume)
+	const promptWithSystemInstruction = 1000 + 2 // "rules" is five bytes, rounded up at three bytes per extra token.
+	require.Equal(t, int(math.Ceil((promptWithSystemInstruction*2+64000*10)*common.QuotaPerUnit/1_000_000)), price.QuotaToPreConsume)
 	require.Equal(t, snapshot.OutputPricePerMillion/snapshot.InputPricePerMillion, price.CompletionRatio)
 	require.Equal(t, before, snapshot)
 	require.Equal(t, 1000, info.GetEstimatePromptTokens())
