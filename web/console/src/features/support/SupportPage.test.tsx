@@ -845,6 +845,23 @@ describe('platform support', () => {
     );
   });
 
+  it('opens a fresh RC62 beta ticket from the client deep link', async () => {
+    vi.mocked(supportApi.createConversation).mockResolvedValue({ ...conversation, id: 'beta-c' });
+    vi.mocked(supportApi.createTicket).mockResolvedValue({ ...ticket, conversation_id: 'beta-c', category: 'client-beta-rc62' });
+    mount('/console/support?category=client-beta&version=rc62');
+    expect(await screen.findByRole('heading', { name: '客户端内测反馈（RC62）' })).toBeVisible();
+    const diagnostics = screen.getByPlaceholderText(/5 行脱敏信息/);
+    fireEvent.change(screen.getByLabelText('工单主题'), { target: { value: 'RC62 class_<beta>' } });
+    fireEvent.change(diagnostics, { target: { value: 'one\ntwo\nthree\nfour\nfive' } });
+    fireEvent.click(screen.getByRole('button', { name: '提交工单' }));
+    await screen.findByText(/工单 #12/);
+    expect(supportApi.createTicket).toHaveBeenCalledWith(expect.objectContaining({
+      conversation_id: 'beta-c', category: 'client-beta-rc62', subject: 'RC62 class_<beta>',
+      content: 'one\ntwo\nthree\nfour\nfive',
+    }));
+    expect(supportApi.sendMessage).not.toHaveBeenCalled();
+  });
+
   it('fails closed when support configuration is disabled or unavailable', async () => {
     vi.mocked(supportApi.config).mockResolvedValue({
       ...config,

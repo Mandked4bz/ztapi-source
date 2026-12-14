@@ -78,10 +78,11 @@ type Update struct {
 }
 
 type APIError struct {
-	Code       int
-	RetryAfter time.Duration
-	Category   string
-	Rejected   bool
+	Code              int
+	RetryAfter        time.Duration
+	Category          string
+	Rejected          bool
+	ExplicitRejection bool
 }
 
 func (e *APIError) Error() string { return "telegram API request failed" }

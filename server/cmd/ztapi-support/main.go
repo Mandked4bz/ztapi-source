@@ -62,20 +62,35 @@ func run() error {
 	if err := service.ConfigureZTAPISessionSigningKeyFromEnv(); err != nil {
 		return errors.New("support session verification unavailable")
 	}
-	providerConfig, err := readProviderConfig(os.Getenv("SUPPORT_PROVIDER_CONFIG"))
-	if err != nil {
-		return err
-	}
-	provider, err := support.NewHTTPProvider(providerConfig, nil)
-	if err != nil {
-		return errors.New("support provider unavailable")
+	ticketOnly := os.Getenv("SUPPORT_TICKET_ONLY") == "true"
+	var providerConfig support.ProviderConfig
+	var provider support.Provider
+	alertPath := os.Getenv("SUPPORT_TICKET_ALERT_CONFIG")
+	if ticketOnly {
+		if alertPath == "" || os.Getenv("SUPPORT_TELEGRAM_BRIDGE_CONFIG") != "" {
+			return errors.New("invalid ticket-only support scope")
+		}
+	} else {
+		var err error
+		providerConfig, err = readProviderConfig(os.Getenv("SUPPORT_PROVIDER_CONFIG"))
+		if err != nil {
+			return err
+		}
+		provider, err = support.NewHTTPProvider(providerConfig, nil)
+		if err != nil {
+			return errors.New("support provider unavailable")
+		}
 	}
 	path, dsn := os.Getenv("SUPPORT_STORE"), os.Getenv("SUPPORT_READ_DSN")
 	publicOrigin, adminOrigin := os.Getenv("SUPPORT_PUBLIC_ORIGIN"), os.Getenv("SUPPORT_ADMIN_ORIGIN")
 	if !filepath.IsAbs(path) || dsn == "" || !validOrigin(publicOrigin) || !validOrigin(adminOrigin) {
 		return errors.New("missing or invalid support runtime configuration")
 	}
-	unlock, err := lockStore(path + ".runtime.lock")
+	lock := ".runtime.lock"
+	if ticketOnly {
+		lock = ".ticket-writer.lock"
+	}
+	unlock, err := lockStore(path + lock)
 	if err != nil {
 		return errors.New("another support writer owns the private store")
 	}
@@ -113,7 +128,11 @@ func run() error {
 			return errors.New("support store durability unavailable")
 		}
 	}
-	store, err := support.NewStore(privateDB)
+	storeFactory := support.NewStore
+	if ticketOnly {
+		storeFactory = support.NewTicketStore
+	}
+	store, err := storeFactory(privateDB)
 	if err != nil {
 		return errors.New("support store migration failed")
 	}
@@ -124,8 +143,10 @@ func run() error {
 	defer stop()
 	startup, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
-	if err = store.InterruptOrphans(startup, time.Now().UTC()); err != nil {
-		return errors.New("support incomplete calls could not be recorded")
+	if !ticketOnly {
+		if err = store.InterruptOrphans(startup, time.Now().UTC()); err != nil {
+			return errors.New("support incomplete calls could not be recorded")
+		}
 	}
 	source := &support.Reader{DB: readDB, CatalogURL: os.Getenv("SUPPORT_CATALOG_URL")}
 	var bridge *support.TelegramBridge
@@ -140,7 +161,7 @@ func run() error {
 			return errors.New("support Telegram bridge unavailable")
 		}
 	}
-	handler := support.NewHandler(source, store, provider, support.HandlerConfig{Enabled: os.Getenv("SUPPORT_ENABLED") == "true", VisionEnabled: providerConfig.VisionEnabled, Model: providerConfig.Model, ChannelID: providerConfig.ChannelID, Supplier: providerConfig.Supplier, Environment: os.Getenv("SUPPORT_ENVIRONMENT"), Origins: []string{publicOrigin, adminOrigin}, AdmitWrite: storageAdmission(path), TelegramBridge: bridge})
+	handler := support.NewHandler(source, store, provider, support.HandlerConfig{Enabled: os.Getenv("SUPPORT_ENABLED") == "true", VisionEnabled: providerConfig.VisionEnabled, Model: providerConfig.Model, ChannelID: providerConfig.ChannelID, Supplier: providerConfig.Supplier, Environment: os.Getenv("SUPPORT_ENVIRONMENT"), Origins: []string{publicOrigin, adminOrigin}, AdmitWrite: storageAdmission(path), TelegramBridge: bridge, TicketOnly: ticketOnly})
 	address := os.Getenv("SUPPORT_LISTEN")
 	if address == "" {
 		address = "127.0.0.1:3012"
@@ -151,6 +172,24 @@ func run() error {
 		return errors.New("support HTTP listener unavailable")
 	}
 	log.Print("support service ready")
+	if alertPath != "" {
+		sender, err := readTicketAlertConfig(alertPath)
+		if err != nil {
+			_ = listener.Close()
+			return err
+		}
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			store.RunTicketAlerts(ctx, source.TicketUsername, sender, func(status string) {
+				log.Print("support ticket alert: ", status)
+			})
+		}()
+		defer func() {
+			stop()
+			<-done
+		}()
+	}
 	return serveSupport(ctx, server, listener)
 }
 

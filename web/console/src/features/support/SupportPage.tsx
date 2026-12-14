@@ -111,6 +111,10 @@ function SupportWorkspace({ userId }: { userId: number }) {
   const { t } = useLocale();
   const [params, setParams] = useSearchParams();
   const initialConversation = useRef(params.get('conversation')).current;
+  const initialBeta = useRef(
+    params.get('category') === 'client-beta' && params.get('version') === 'rc62',
+  ).current;
+  const [betaTicket, setBetaTicket] = useState(initialBeta);
   const storageKey = `ztapi.support.pending.${userId}`;
   const [pending, setPending] = useState<Pending | null>(() =>
     restoredPending(storageKey),
@@ -129,7 +133,8 @@ function SupportWorkspace({ userId }: { userId: number }) {
   const [requestId, setRequestId] = useState('');
   const [diagnosis, setDiagnosis] = useState<Diagnosis | null>(null);
   const [diagnosing, setDiagnosing] = useState(false);
-  const [ticketOpen, setTicketOpen] = useState(false);
+  const [ticketOpen, setTicketOpen] = useState(initialBeta);
+  const betaForm = useRef<HTMLFormElement>(null);
   const [subject, setSubject] = useState('');
   const [ticketContent, setTicketContent] = useState('');
   const [contact, setContact] = useState('');
@@ -265,10 +270,9 @@ function SupportWorkspace({ userId }: { userId: number }) {
         if (!active) return;
         setConfig(settings);
         setConversations(history.items ?? []);
-        const id =
-          pendingRef.current?.conversationId ||
-          initialConversation ||
-          history.items?.[0]?.id;
+        const id = initialBeta
+          ? initialConversation
+          : pendingRef.current?.conversationId || initialConversation || history.items?.[0]?.id;
         if (id) {
           activeId.current = id;
           setSelected(id);
@@ -293,7 +297,11 @@ function SupportWorkspace({ userId }: { userId: number }) {
       active = false;
       invalidateReads();
     };
-  }, [loadConversation, initialConversation, invalidateReads]);
+  }, [loadConversation, initialConversation, initialBeta, invalidateReads]);
+
+  useEffect(() => {
+    if (initialBeta && !loading) betaForm.current?.focus();
+  }, [initialBeta, loading]);
 
   const ticketId = detail?.ticket?.id;
   const humanOnly =
@@ -346,6 +354,7 @@ function SupportWorkspace({ userId }: { userId: number }) {
     setDiagnosis(null);
     setDiagnosing(false);
     setTicketOpen(false);
+    setBetaTicket(false);
     setPollStopped(false);
     setSubject('');
     setTicketContent('');
@@ -372,7 +381,10 @@ function SupportWorkspace({ userId }: { userId: number }) {
     if (!alive.current) return created.id;
     activeId.current = created.id;
     setSelected(created.id);
-    setParams({ conversation: created.id }, { replace: true });
+    setParams({
+      conversation: created.id,
+      ...(betaTicket ? { category: 'client-beta', version: 'rc62' } : {}),
+    }, { replace: true });
     setDetail({ conversation: created, messages: [] });
     setConversations((items) =>
       [created, ...items.filter((item) => item.id !== created.id)].slice(0, 30),
@@ -495,6 +507,7 @@ function SupportWorkspace({ userId }: { userId: number }) {
         conversationId: selected ?? undefined,
         input: {
           subject: subject.trim(),
+          ...(betaTicket ? { category: 'client-beta-rc62' as const } : {}),
           content: ticketContent.trim(),
           ...(contact.trim() ? { contact: contact.trim() } : {}),
           ...(requestId ? { request_id: requestId } : {}),
@@ -521,6 +534,10 @@ function SupportWorkspace({ userId }: { userId: number }) {
       ticketAttempt.current = null;
       setFailedTicket(false);
       setTicketOpen(false);
+      if (betaTicket) {
+        setBetaTicket(false);
+        setParams({ conversation: id }, { replace: true });
+      }
       setPollStopped(false);
     } catch (cause) {
       if (alive.current) {
@@ -821,8 +838,13 @@ function SupportWorkspace({ userId }: { userId: number }) {
           {ticketOpen && (
             <form
               className="support-ticket-form"
+              ref={betaTicket ? betaForm : undefined}
+              tabIndex={betaTicket ? -1 : undefined}
               onSubmit={(event) => void submitTicket(event)}
             >
+              {betaTicket && (
+                <h3>{t('客户端内测反馈（RC62）')}</h3>
+              )}
               <label>
                 {t('工单主题')}
                 <input
@@ -837,6 +859,9 @@ function SupportWorkspace({ userId }: { userId: number }) {
                 {t('问题详情')}
                 <textarea
                   value={ticketContent}
+                  placeholder={betaTicket
+                    ? t('从客户端报错卡片点击「复制诊断信息」，粘贴 5 行脱敏信息，再描述发生了什么。')
+                    : undefined}
                   rows={4}
                   maxLength={config?.max_message_chars}
                   required

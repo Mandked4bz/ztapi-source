@@ -1,0 +1,64 @@
+:root{color-scheme:dark;--bg:#101114;--panel:#171a21;--line:#323848;--text:#f0f1f5;--muted:#bec5d5;--accent:#78e6cd;--warm:#ffd29c;font-family:system-ui,"Microsoft YaHei",sans-serif}
+*,*::before,*::after{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);line-height:1.65}
+a{color:inherit;text-underline-offset:.22em}
+a:focus-visible,summary:focus-visible{outline:2px solid var(--accent);outline-offset:4px}
+p,h1,h2,h3,ul{margin:0}
+.wrap{width:min(1160px,calc(100% - 56px));margin-inline:auto}
+.top{border-bottom:1px solid var(--line);background:#101216}
+.top-inner{min-height:58px;display:flex;align-items:center;justify-content:space-between;gap:12px}
+.brand{font-weight:800;text-decoration:none}
+.brand span{margin-left:.38em;font-weight:550;color:var(--muted)}
+nav{display:flex;gap:22px;color:var(--muted);font-size:.9rem}
+nav a{text-decoration:none}
+nav a:hover{text-decoration:underline}
+.hero{min-height:622px;display:grid;align-items:start;text-align:center;background:#0c0f16 url("02-nebula-workspace-full-auto.png") center bottom 12px / min(100%,540px) auto no-repeat}
+.hero-inner{padding:28px 0 359px}
+.eyebrow{font-size:.846rem;font-weight:750;color:var(--warm)}
+.eyebrow span{padding-left:.52em;color:var(--muted)}
+h1{margin-top:9px;font-size:3.5rem;line-height:1.13;letter-spacing:0}
+.lead{margin:10px auto 0;max-width:40rem;color:var(--muted);font-size:1.125rem}
+.build{display:flex;justify-content:center;flex-wrap:wrap;gap:3px 14px;margin:9px 0 17px;font-size:.85rem;color:var(--muted)}
+code,kbd{font-family:ui-monospace,Consolas,monospace;overflow-wrap:anywhere}
+.button{display:inline-flex;align-items:center;justify-content:center;gap:9px;padding:9px 15px;min-height:43px;border:1px solid transparent;border-radius:6px;text-decoration:none;font-weight:700;text-align:center;white-space:normal}
+.primary{background:var(--accent);color:#0a1c1a}
+.primary:hover{background:#a9f3e4}
+.feedback{color:#1f1710;background:var(--warm)}
+.feedback:hover{background:#ffe2bc}
+.platform{font-size:.85rem;color:var(--muted);margin-top:8px}
+.beta{background:#22201e;border-block:1px solid #514131}
+.beta-inner,.bottom{display:flex;justify-content:space-between;align-items:center;gap:24px;padding-block:24px}
+.beta h2{font-size:1.16rem}
+.beta p,.bottom p:not(.eyebrow){margin-top:4px;color:#ddd1c7}
+.beta .button,.bottom .button{flex-shrink:0}
+.section-heading{padding:45px 0 24px}
+.section-heading h2,.quick h2,.bottom h2{font-size:1.85rem;line-height:1.24;margin-top:5px}
+.feature{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.7fr);gap:34px;align-items:center;padding:30px 0;border-top:1px solid var(--line)}
+.feature:nth-of-type(even){grid-template-columns:minmax(0,1.7fr) minmax(0,1fr)}
+.feature:nth-of-type(even) .shot{grid-column:1;grid-row:1}
+.step{font-size:.82rem;color:var(--accent);font-weight:750}
+.copy h3{font-size:1.48rem;line-height:1.25;margin:7px 0 9px}
+.copy p,.quick p{color:var(--muted)}
+.copy p+p{margin-top:8px}
+.shot{display:block;border:1px solid var(--line);border-radius:6px;overflow:hidden;background:var(--panel);line-height:0}
+.shot:hover{border-color:var(--accent)}
+.shot img{display:block;width:100%;height:auto}
+.quick{padding:42px 0;background:var(--panel);border-block:1px solid var(--line)}
+.quick-inner{display:grid;grid-template-columns:1fr 1fr;align-items:start;gap:28px}
+.quick p{margin:7px 0 12px}
+.quick .eyebrow{color:var(--warm)}
+.download-links{padding:0;list-style:none;display:flex;gap:5px 15px;flex-wrap:wrap;margin:11px 0 14px;color:var(--accent);font-size:.91rem}
+summary{cursor:pointer;color:var(--muted)}
+details code{display:block;margin-top:2px;font-size:.82rem}
+.bottom{padding-block:38px}
+@media(max-width:760px){
+  .wrap{width:calc(100% - 32px)}
+  h1{font-size:2.6rem}
+  .hero{min-height:470px;background-size:min(100%,400px) auto}
+  .hero-inner{padding:30px 0 267px}
+  .beta-inner,.bottom{align-items:flex-start;flex-direction:column;gap:14px}
+  .feature,.feature:nth-of-type(even),.quick-inner{grid-template-columns:minmax(0,1fr);gap:17px}
+  .feature:nth-of-type(even) .shot{grid-column:auto;grid-row:auto}
+  .section-heading{padding-top:28px}
+}
+@media(max-width:375px){h1{font-size:2.15rem}.hero{min-height:431px}.hero-inner{padding-bottom:235px}nav{gap:12px}.lead{font-size:1rem}}

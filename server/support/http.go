@@ -25,6 +25,7 @@ type HandlerConfig struct {
 	Now                          func() time.Time
 	AdmitWrite                   func() error
 	TelegramBridge               *TelegramBridge
+	TicketOnly                   bool
 }
 type handler struct {
 	source   Source
@@ -133,6 +134,10 @@ func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	if r.Method == "GET" && r.URL.Path == "/healthz" {
 		send(w, 200, map[string]bool{"ok": true})
+		return
+	}
+	if h.cfg.TicketOnly && (r.URL.Path != "/api/support/tickets" || r.Method != http.MethodPost) {
+		fail(w, 404, "support_route_not_found")
 		return
 	}
 	if r.URL.Path == "/internal/telegram-support" {

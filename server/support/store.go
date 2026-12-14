@@ -115,6 +115,7 @@ type TicketInput struct {
 	ConversationID string `json:"conversation_id"`
 	RequestID      string `json:"request_id,omitempty"`
 	Subject        string `json:"subject"`
+	Category       string `json:"category,omitempty"`
 	Content        string `json:"content"`
 	Contact        string `json:"contact,omitempty"`
 	IdempotencyKey string `json:"idempotency_key"`
@@ -128,7 +129,27 @@ func NewStore(db *gorm.DB) (*Store, error) {
 	if db == nil {
 		return nil, errors.New("support private store required")
 	}
-	if err := db.AutoMigrate(&Conversation{}, &Message{}, &Ticket{}, &callRecord{}, &activeCall{}, &callReceipt{}, &ticketAction{}, &attachmentRecord{}); err != nil {
+	if err := db.AutoMigrate(&Conversation{}, &Message{}, &Ticket{}, &callRecord{}, &activeCall{}, &callReceipt{}, &ticketAction{}, &attachmentRecord{}, &ticketAlert{}); err != nil {
+		return nil, err
+	}
+	return &Store{db: db}, nil
+}
+
+// NewTicketStore expands only the existing ticket schema. A ticket-only
+// process must not migrate the whole database or interrupt live AI calls.
+func NewTicketStore(db *gorm.DB) (*Store, error) {
+	if db == nil || !db.Migrator().HasTable(&Ticket{}) {
+		return nil, errors.New("existing support ticket store required")
+	}
+	err := db.Transaction(func(tx *gorm.DB) error {
+		if !tx.Migrator().HasColumn(&Ticket{}, "Category") {
+			if err := tx.Migrator().AddColumn(&Ticket{}, "Category"); err != nil {
+				return err
+			}
+		}
+		return tx.AutoMigrate(&ticketAlert{})
+	})
+	if err != nil {
 		return nil, err
 	}
 	return &Store{db: db}, nil
@@ -488,7 +509,8 @@ func ReadFinancialUsage(ctx context.Context, db *gorm.DB, start, end time.Time) 
 func (s *Store) CreateTicket(ctx context.Context, user int, in TicketInput, now time.Time) (Ticket, error) {
 	now = now.UTC()
 	out := Ticket{}
-	if user <= 0 || !validKey(in.IdempotencyKey) || strings.TrimSpace(in.Subject) == "" || !boundedText(in.Subject, 160) || !boundedText(in.Content, 4000) || !boundedText(in.Contact, 240) || len(in.RequestID) > 128 {
+	if user <= 0 || !validKey(in.IdempotencyKey) || strings.TrimSpace(in.Subject) == "" || !boundedText(in.Subject, 160) || !boundedText(in.Content, 4000) || !boundedText(in.Contact, 240) || len(in.RequestID) > 128 ||
+		(in.Category != "" && (in.Category != TicketCategoryRC62 || strings.TrimSpace(in.Content) == "")) {
 		return out, ErrConflict
 	}
 	identity := keyFor(user, "ticket", in.IdempotencyKey)
@@ -500,7 +522,7 @@ func (s *Store) CreateTicket(ctx context.Context, user int, in TicketInput, now 
 			return notFound(err)
 		}
 		if err := tx.Where("idempotency_key = ?", identity).Take(&out).Error; err == nil {
-			if out.ConversationID != in.ConversationID || out.Subject != Redact(in.Subject) || out.Content != Redact(in.Content) || out.Contact != Redact(in.Contact) || out.RequestID != in.RequestID {
+			if out.ConversationID != in.ConversationID || out.Subject != Redact(in.Subject) || out.Content != Redact(in.Content) || out.Contact != Redact(in.Contact) || out.RequestID != in.RequestID || out.Category != in.Category {
 				return ErrConflict
 			}
 			return nil
@@ -520,8 +542,17 @@ func (s *Store) CreateTicket(ctx context.Context, user int, in TicketInput, now 
 		if recent >= 5 {
 			return ErrRateLimited
 		}
-		out = Ticket{UserID: user, ConversationID: in.ConversationID, Subject: Redact(in.Subject), Content: Redact(in.Content), Contact: Redact(in.Contact), RequestID: in.RequestID, Status: "open", Version: 1, IdempotencyKey: identity, CreatedAt: now, UpdatedAt: now}
+		if err := tx.Model(&Ticket{}).Where("user_id = ? AND created_at >= ?", user, now.Add(-time.Hour)).Count(&recent).Error; err != nil {
+			return err
+		}
+		if recent >= 12 {
+			return ErrRateLimited
+		}
+		out = Ticket{UserID: user, ConversationID: in.ConversationID, Subject: Redact(in.Subject), Category: in.Category, Content: Redact(in.Content), Contact: Redact(in.Contact), RequestID: in.RequestID, Status: "open", Version: 1, IdempotencyKey: identity, CreatedAt: now, UpdatedAt: now}
 		if err := tx.Create(&out).Error; err != nil {
+			return err
+		}
+		if err := tx.Create(&ticketAlert{TicketID: out.ID, State: "queued", NextAttempt: now}).Error; err != nil {
 			return err
 		}
 		message := Message{ConversationID: conv.ID, Role: "system", Content: fmt.Sprintf("人工工单 #%d 已提交，管理员会在此对话中回复。当前未执行退款、余额调整或渠道变更。", out.ID), CreatedAt: now}

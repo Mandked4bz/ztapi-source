@@ -13,6 +13,9 @@ const STORAGE_KEY = 'ztapi.locale';
 const COMPATIBLE_STORAGE_KEYS = ['i18nextLng'] as const;
 
 const english: Record<string, string> = {
+  '客户端内测反馈（RC62）': 'Client beta feedback (RC62)',
+  '从客户端报错卡片点击「复制诊断信息」，粘贴 5 行脱敏信息，再描述发生了什么。':
+    'Choose Copy diagnostics in the app, paste the five redacted lines, and tell us what happened.',
   '正常': 'Operational',
   '就绪': 'Ready',
   '波动': 'Degraded',

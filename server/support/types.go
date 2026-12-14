@@ -64,6 +64,7 @@ type Ticket struct {
 	UserID         int       `json:"-" gorm:"not null;index"`
 	ConversationID string    `json:"conversation_id" gorm:"size:64;not null;index"`
 	Subject        string    `json:"subject" gorm:"size:160;not null"`
+	Category       string    `json:"category,omitempty" gorm:"size:32;not null;default:''"`
 	Content        string    `json:"content" gorm:"type:text;not null"`
 	Contact        string    `json:"contact" gorm:"size:240"`
 	RequestID      string    `json:"request_id" gorm:"size:128"`

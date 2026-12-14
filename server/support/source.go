@@ -28,6 +28,20 @@ type Reader struct {
 
 var errSourceUnavailable = errors.New("support evidence unavailable")
 
+// TicketUsername projects one already authenticated ticket owner's display name.
+func (r *Reader) TicketUsername(ctx context.Context, userID int) (string, error) {
+	ctx, cancel := context.WithTimeout(ctx, sourceQueryTimeout)
+	defer cancel()
+	var names []string
+	if err := r.DB.WithContext(ctx).Table("users").Where("id = ? AND deleted_at IS NULL", userID).Limit(1).Pluck("username", &names).Error; err != nil {
+		return "", sourceError(ctx, err)
+	}
+	if len(names) == 0 {
+		return "", ErrNotFound
+	}
+	return names[0], nil
+}
+
 func (r *Reader) Identity(ctx context.Context, userID int) (Identity, error) {
 	if userID <= 0 {
 		return Identity{}, ErrNotFound

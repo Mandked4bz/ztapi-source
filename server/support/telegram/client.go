@@ -89,7 +89,7 @@ func (c *Client) call(ctx context.Context, method string, payload, result any) e
 		return &APIError{Category: "invalid_response"}
 	}
 	var envelope struct {
-		OK         bool            `json:"ok"`
+		OK         *bool           `json:"ok"`
 		Result     json.RawMessage `json:"result"`
 		Code       int             `json:"error_code"`
 		Parameters struct {
@@ -99,7 +99,8 @@ func (c *Client) call(ctx context.Context, method string, payload, result any) e
 	if common.Unmarshal(body, &envelope) != nil {
 		return &APIError{Code: response.StatusCode, Category: apiCategory(response.StatusCode)}
 	}
-	if response.StatusCode != http.StatusOK || !envelope.OK {
+	ok := envelope.OK != nil && *envelope.OK
+	if response.StatusCode != http.StatusOK || !ok {
 		code := envelope.Code
 		if code == 0 {
 			code = response.StatusCode
@@ -112,12 +113,37 @@ func (c *Client) call(ctx context.Context, method string, payload, result any) e
 			}
 			delay = time.Duration(seconds) * time.Second
 		}
-		return &APIError{Code: code, RetryAfter: delay, Category: apiCategory(code), Rejected: !envelope.OK && code >= 400 && code < 500}
+		return &APIError{Code: code, RetryAfter: delay, Category: apiCategory(code), Rejected: !ok && code >= 400 && code < 500,
+			ExplicitRejection: envelope.OK != nil && !*envelope.OK && envelope.Code >= 400}
 	}
 	if len(envelope.Result) == 0 || common.Unmarshal(envelope.Result, result) != nil {
 		return &APIError{Category: "invalid_response"}
 	}
 	return nil
+}
+
+// SendTicketAlert is a push only, never a receiver or a webhook operation.
+func (c *Client) SendTicketAlert(ctx context.Context, ownerID int64, body string) support.TicketAlertResult {
+	payload := map[string]any{"chat_id": ownerID, "text": body, "parse_mode": "HTML", "disable_notification": false,
+		"link_preview_options": map[string]bool{"is_disabled": true}, "protect_content": true}
+	var result struct {
+		ID int `json:"message_id"`
+	}
+	if err := c.call(ctx, "sendMessage", payload, &result); err != nil {
+		var api *APIError
+		if !errors.As(err, &api) || !api.ExplicitRejection {
+			return support.TicketAlertResult{}
+		}
+		var delay time.Duration
+		switch {
+		case api.Code == http.StatusTooManyRequests:
+			delay = max(api.RetryAfter, 3*time.Second)
+		case api.Code >= 500:
+			delay = 3 * time.Second
+		}
+		return support.TicketAlertResult{Rejected: true, RetryAfter: delay}
+	}
+	return support.TicketAlertResult{MessageID: result.ID}
 }
 
 func transportError(err error) *APIError {

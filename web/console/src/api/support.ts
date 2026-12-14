@@ -39,6 +39,7 @@ export type Ticket = {
   id: number;
   conversation_id: string;
   subject: string;
+  category?: 'client-beta-rc62';
   content: string;
   contact: string;
   request_id: string;
@@ -94,6 +95,7 @@ export type TicketInput = {
   conversation_id: string;
   request_id?: string;
   subject: string;
+  category?: 'client-beta-rc62';
   content: string;
   contact?: string;
   idempotency_key: string;

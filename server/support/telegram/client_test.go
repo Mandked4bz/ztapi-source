@@ -23,6 +23,36 @@ import (
 
 const testToken = "123456789:TEST_ONLY_NOT_A_REAL_TOKEN_123456789"
 
+func TestTicketAlertPushIsAudibleHTMLOnly(t *testing.T) {
+	calls := 0
+	client, err := NewClient(testToken, &http.Client{Transport: testTransport(func(r *http.Request) (*http.Response, error) {
+		calls++
+		var in struct {
+			ChatID int64  `json:"chat_id"`
+			HTML   string `json:"parse_mode"`
+			Silent *bool  `json:"disable_notification"`
+			Text   string `json:"text"`
+		}
+		if r.Method != http.MethodPost || r.URL.Host != "api.telegram.org" || !strings.HasSuffix(r.URL.Path, "/sendMessage") ||
+			common.DecodeJson(r.Body, &in) != nil || in.ChatID != 42 || in.HTML != "HTML" || in.Silent == nil || *in.Silent || in.Text != "<b>x</b>" {
+			t.Fatal("incorrect ticket alert request")
+		}
+		if calls == 1 {
+			return testResponse(429, `{"ok":false,"error_code":429,"parameters":{"retry_after":9}}`), nil
+		}
+		return testResponse(200, `{"ok":true,"result":{"message_id":321}}`), nil
+	})})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := client.SendTicketAlert(context.Background(), 42, "<b>x</b>"); !got.Rejected || got.RetryAfter != 9*time.Second {
+		t.Fatalf("retry-after was not honored: %+v", got)
+	}
+	if got := client.SendTicketAlert(context.Background(), 42, "<b>x</b>"); got.MessageID != 321 || calls != 2 {
+		t.Fatal("delivery receipt was not returned")
+	}
+}
+
 func TestClientClassifiesFailuresWithoutRetainingSecrets(t *testing.T) {
 	for _, tc := range []struct {
 		code     int
