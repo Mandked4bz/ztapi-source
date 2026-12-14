@@ -68,6 +68,7 @@ func ztapiPublicationSnapshotFromRuntime(publication model.ZTAPIRuntimePublicati
 		Modality:                    publication.Modality,
 		PriceSourceID:               publication.PriceSourceID,
 		XcloudCostSourceID:          publication.XcloudCostSourceID,
+		QianxingCostSourceID:        publication.QianxingCostSourceID,
 		PriceSourceVersion:          publication.PriceSourceVersion,
 		SaleMultiplier:              publication.SaleMultiplier,
 		BillingDimensions:           publication.BillingDimensions,

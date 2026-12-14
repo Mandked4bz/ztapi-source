@@ -792,6 +792,7 @@ type ztapiPublishedModel struct {
 	SnapshotID             int64
 	PriceSourceID          int64
 	XcloudCostSourceID     int64
+	QianxingCostSourceID   int64
 	PriceSourceVersion     uint64
 	SaleMultiplier         string
 	Modality               string
@@ -892,10 +893,11 @@ func refreshZTAPIAliasCache() error {
 			PricePolicy:   publications[i].PricePolicy,
 			ModelConfigID: publications[i].ModelConfigID, SnapshotID: publications[i].SnapshotID,
 			PriceSourceID: publications[i].PriceSourceID, PriceSourceVersion: publications[i].PriceSourceVersion,
-			XcloudCostSourceID: publications[i].XcloudCostSourceID,
-			SaleMultiplier:     publications[i].SaleMultiplier,
-			Modality:           publications[i].Modality,
-			SourceModel:        publications[i].SourceModel, PublicName: publications[i].PublicName,
+			XcloudCostSourceID:   publications[i].XcloudCostSourceID,
+			QianxingCostSourceID: publications[i].QianxingCostSourceID,
+			SaleMultiplier:       publications[i].SaleMultiplier,
+			Modality:             publications[i].Modality,
+			SourceModel:          publications[i].SourceModel, PublicName: publications[i].PublicName,
 			Family: publications[i].ProviderFamily, ProviderFamily: publications[i].ProviderFamily,
 			Protocol: publications[i].Protocol, Groups: append([]string(nil), publications[i].Groups...),
 			AllowedChannelIDs:     append([]int(nil), publications[i].AllowedChannelIDs...),

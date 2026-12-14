@@ -262,7 +262,7 @@ function getImageClientSetup(model: SetupModel): ClientSetup {
   };
 }
 
-export function getClientSetup(model: SetupModel | undefined, client: GuideClient): ClientSetup {
+export function getClientSetup(model: SetupModel | undefined, client: GuideClient, codexRootNotice?: string): ClientSetup {
   if (client === 'openai' && model?.modality === 'image' && model.supported_endpoint_types.includes('images')) {
     return getImageClientSetup(model);
   }
@@ -301,7 +301,7 @@ export function getClientSetup(model: SetupModel | undefined, client: GuideClien
     message = '不支持此配置：当前模型目录未声明该客户端所需端点，请换用匹配的客户端；这不是对所有后端能力的判定。';
   }
   const snippet = model && (status === 'verified' || status === 'declared')
-    ? client === 'codex' ? codexConfig(model.model_name) : details.snippet.replace('"YOUR_MODEL_ID"', () => client === 'claude-code'
+    ? client === 'codex' ? codexConfig(model.model_name, codexRootNotice) : details.snippet.replace('"YOUR_MODEL_ID"', () => client === 'claude-code'
       ? `'${model.model_name.replaceAll("'", "''")}'`
       : JSON.stringify(model.model_name))
     : null;

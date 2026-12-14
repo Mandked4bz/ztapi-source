@@ -71,7 +71,7 @@ describe('public documentation', () => {
     expect(within(downloads).getByRole('link', { name: '下载 Bash 启动脚本' })).toHaveAttribute('download');
     expect(within(downloads).getByRole('link', { name: '下载 PowerShell 启动脚本' })).toHaveAttribute('download');
     expect(within(downloads).getByRole('link', { name: '查看一键启动命令' })).toHaveAttribute('href', '#quick-launch');
-    const launcher = screen.getByRole('heading', { name: '推荐：CLI 安全启动脚本' }).closest('section');
+    const launcher = screen.getByRole('heading', { name: '可选：CLI 安全启动脚本' }).closest('section');
     expect(launcher).toHaveAttribute('id', 'quick-launch');
     const warning = screen.getByRole('heading', { name: '先解决 Missing environment variable' });
     expect(downloads.compareDocumentPosition(warning) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
@@ -100,6 +100,13 @@ describe('public documentation', () => {
     expect(screen.getByRole('link', { name: '下载 Bash 启动脚本' })).toHaveAttribute('href', '/assets/ztapi-codex-20261104.sh');
     expect(screen.getByRole('link', { name: '下载 PowerShell 启动脚本' })).toHaveAttribute('href', '/assets/ztapi-codex-20261104.ps1');
     expect(text).not.toContain('Set-ExecutionPolicy');
+    const first = screen.getByText('A. 缺少 OPENAI_API_KEY').closest('li');
+    const second = screen.getByText('B. 缺少 ZTAPI_API_KEY').closest('li');
+    expect(first).toHaveTextContent('[projects...]');
+    expect(first).toHaveTextContent('config.toml 第 1 行');
+    expect(first).toHaveTextContent('zt-gpt-6.2-sol');
+    expect(second).toHaveTextContent('同一个终端');
+    expect(second).toHaveTextContent('auth.json 不能替代 ZTAPI_API_KEY');
   });
   it.each([
     ['api', 'API 手册'], ['integration', '集成指南'], ['codex', 'Codex 接入'], ['user-guide', '用户指南'], ['faq', '常见问题'], ['resource-disclosure', '资源来源与价格说明'], ['license', '开源许可'],
@@ -196,6 +203,7 @@ describe('public documentation', () => {
     fireEvent.click(screen.getByRole('button', { name: '复制 config.toml 示例' }));
     await waitFor(() => expect(writeText).toHaveBeenCalledTimes(1));
     const config = writeText.mock.calls[0][0] as string;
+    expect(config.split('\n')[0]).toMatch(/^# .*第 1 行.*\[\.\.\.\].*zt-/);
     expect(config).toContain('model = "zt-claude-opus-5"');
     expect(config).toContain('model_provider = "ztapi"');
     expect(config.indexOf('web_search = "live"')).toBeLessThan(config.indexOf('[model_providers.ztapi]'));
@@ -208,6 +216,45 @@ describe('public documentation', () => {
     expect([...document.querySelectorAll('pre code')].some(e => e.textContent === config)).toBe(true);
     expect(screen.getByText(/0\.01 元/)).toBeVisible();
     expect(screen.getByText(/0\.165\.0-alpha\.1\.2/)).toBeVisible();
+  });
+
+  it('switches recommended models and copies the active template without unverified live search', async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } });
+    renderDocs('codex');
+    const group = within(screen.getByRole('group', { name: '常用推荐模型' }));
+    const values = ['zt-gpt-6.2-sol', 'zt-gpt-6.1-sol', 'zt-gpt-6.2-astra', 'zt-claude-opus-5'];
+    for (const [index, id] of values.entries()) {
+      const option = group.getByRole('button', { name: new RegExp(id.replaceAll('.', '\\.')) });
+      fireEvent.click(option);
+      expect(option).toHaveAttribute('aria-pressed', 'true');
+      fireEvent.click(screen.getByRole('button', { name: '复制 config.toml 示例' }));
+      await waitFor(() => expect(writeText).toHaveBeenCalledTimes(index + 1));
+      const copied = writeText.mock.calls[index][0] as string;
+      expect(copied).toContain(`model = "${id}"`);
+      expect(copied.includes('\nweb_search = "live"')).toBe(id === 'zt-claude-opus-5');
+    }
+  });
+
+  it('shows permission-bound persistent snippets with hidden input and no terminal key output', () => {
+    renderDocs('codex');
+    const copy = screen.getByRole('button', { name: '复制 Linux / macOS / SSH 永久配置 示例' });
+    const shell = copy.closest('.docs-code')?.querySelector('pre code')?.textContent ?? '';
+    expect(shell).toContain('read -r -s ztapi_key </dev/tty');
+    expect(shell).toContain('chmod 700 "$dir"');
+    expect(shell).toContain('chmod 600 "$tmp"');
+    expect(shell).toContain('> "$tmp"');
+    expect(shell).toContain('grep -Fqx');
+    expect(shell).toContain('$HOME/.bashrc');
+    expect(shell).toContain('/.zshrc');
+    expect(shell).toContain('$HOME/.bash_profile');
+    expect(shell).not.toMatch(/\becho\b|sk-[A-Za-z0-9]{4,}|Set-ExecutionPolicy/);
+    const windows = screen.getByRole('button', { name: '复制 Windows 用户环境变量 示例' });
+    const ps = windows.closest('.docs-code')?.querySelector('code')?.textContent;
+    expect(ps).toContain('Read-Host "ZTAPI API Key" -AsSecureString');
+    expect(ps).toContain('SetEnvironmentVariable("ZTAPI_API_KEY", $value, "User")');
+    expect(ps).toContain('$env:ZTAPI_API_KEY = $value');
+    expect(ps).not.toContain('Set-ExecutionPolicy');
   });
 
   it('provides secret-safe Windows and POSIX setup, desktop environment guidance and explicit search/read prompts', () => {
@@ -239,7 +286,10 @@ describe('public documentation', () => {
     expect(screen.getByRole('button', { name: 'Copy config.toml example' }).closest('.docs-code')?.querySelector('pre code')).toHaveTextContent('model_catalog_url');
     expect(screen.getByRole('button', { name: 'Copy Search check example' })).toBeVisible();
     expect(screen.getByRole('button', { name: 'Copy Windows user environment variable example' })).toBeVisible();
-    expect(screen.getByRole('button', { name: 'Copy macOS desktop session example' })).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Copy Linux / macOS / SSH persistent setup example' })).toBeVisible();
+    expect(screen.getByText('A. Missing OPENAI_API_KEY')).toBeVisible();
+    expect(screen.getByText('B. Missing ZTAPI_API_KEY')).toBeVisible();
+    expect(screen.getByRole('article').textContent).not.toMatch(/[\u3400-\u9fff]/u);
   });
 
   it('does not keep a stale copy confirmation after changing the displayed prompt language', async () => {

@@ -101,3 +101,31 @@ func TestXcloudNativeClaudeRequiresExactPublishedMessagesRoute(t *testing.T) {
 		})
 	}
 }
+
+func TestXcloudHaikuNativeMessagesRetainsYunxinRetail(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		mutate func(*relaycommon.RelayInfo)
+		want   bool
+	}{
+		{"exact", func(*relaycommon.RelayInfo) {}, true},
+		{"missing-cost", func(i *relaycommon.RelayInfo) { i.ZTAPIPublicationSnapshot.XcloudCostSourceID = 0 }, false},
+		{"multiple-channels", func(i *relaycommon.RelayInfo) { i.ZTAPIPublicationSnapshot.AllowedChannelIDs = []int{2, 4} }, false},
+		{"wrong-origin", func(i *relaycommon.RelayInfo) { i.ChannelBaseUrl = "https://example.test" }, false},
+		{"wrong-channel", func(i *relaycommon.RelayInfo) { i.ChannelId = 2 }, false},
+		{"wrong-physical-model", func(i *relaycommon.RelayInfo) { i.UpstreamModelName = "claude-sonnet-5-5" }, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			info := &relaycommon.RelayInfo{RelayFormat: types.RelayFormatClaude, OriginModelName: "zt-claude-haiku-5.5",
+				ChannelMeta: &relaycommon.ChannelMeta{ApiType: constant.APITypeOpenAI, ChannelId: 4, ChannelType: constant.ChannelTypeOpenAI,
+					ChannelBaseUrl: "https://www.xcloudtoken.com", UpstreamModelName: "claude-haiku-5-5"},
+				ZTAPIPublicationSnapshot: &relaycommon.ZTAPIPublicationSnapshot{PublicationID: 5, Version: 2,
+					PriceSourceID: 7, PriceSourceVersion: 1, XcloudCostSourceID: 15, Modality: "text",
+					PublicName: "zt-claude-haiku-5.5", SourceModel: "claude-haiku-5-5", AllowedChannelIDs: []int{4},
+					PricePolicy: types.ZTAPIYunxinBTierPolicy20261210}}
+			tc.mutate(info)
+			require.Equal(t, tc.want, selectXcloudNativeClaudeMessages(info))
+			require.Equal(t, types.ZTAPIYunxinBTierPolicy20261210, info.ZTAPIPublicationSnapshot.PricePolicy)
+		})
+	}
+}

@@ -24,7 +24,8 @@ import manifest from './docs-manifest.json';
 import { SourceOffer } from './SourceOffer';
 import { copyTextToClipboard } from '../../utils/clipboard';
 import { usePublicPageMeta } from '../../utils/pageMeta';
-import { codexConfig, codexWindowsKey, codexPosixKey, codexWindowsDesktopKey, codexMacDesktopKey, codexPosixLauncher, codexWindowsLauncher } from '../guide/codex-setup';
+import { codexConfig, codexQualifiedModel, codexRecommendedModels, codexRootNotice, codexWindowsKey, codexPosixKey, codexPosixLauncher, codexWindowsLauncher } from '../guide/codex-setup';
+import { CodexKeySetup, CodexMissingKeyNotes } from '../guide/CodexKeySetup';
 import './docs.css';
 
 type DocSection = 'api' | 'integration' | 'codex' | 'user-guide' | 'faq' | 'resource-disclosure' | 'license';
@@ -190,37 +191,27 @@ function IntegrationGuide() {
 
 function CodexGuide() {
   const { t } = useLocale();
+  const [model, setModel] = useState<string>(codexQualifiedModel);
   return (
     <>
       <DocsHeading eyebrow="Codex / Responses" title={t('Codex 接入')}
         summary={t('复制配置、设置自己的 ZTAPI 密钥，即可使用编码、搜索和网页读取。')}>
         <nav className="docs-launch-actions" aria-label={t('Codex 一键脚本')}>
+          <a href="#persistent-key"><KeyRound aria-hidden="true" size={17} />{t('永久保存密钥')}</a>
           <a href="#quick-launch"><Terminal aria-hidden="true" size={17} />{t('查看一键启动命令')}</a>
           <a href="/assets/ztapi-codex-20261104.sh" download><Download aria-hidden="true" size={17} />{t('下载 Bash 启动脚本')}</a>
           <a href="/assets/ztapi-codex-20261104.ps1" download><Download aria-hidden="true" size={17} />{t('下载 PowerShell 启动脚本')}</a>
         </nav>
       </DocsHeading>
-      <DocsSection title={t('先解决 Missing environment variable')}>
+      <DocsSection id="missing-key" title={t('先解决 Missing environment variable')}>
         <div className="docs-callout docs-callout--warning">
           <KeyRound aria-hidden="true" size={20} />
-          <div>
-            <strong>{t('env_key 是环境变量名称，不是密钥本身')}</strong>
-            <p>{t('env_key 固定写 "ZTAPI_API_KEY"，不要替换成 sk- 开头的 Key。实际密钥在下方隐藏输入；只改成 OPENAI_API_KEY 并不会自动创建环境变量。')}</p>
-            <p>{t('出现 Missing environment variable 说明 Codex 尚未读到本机密钥，请先修复本地配置，不要反复发送请求。此环境变量方案不需要修改 auth.json；把 Key 只放进 auth.json 不能替代设置 ZTAPI_API_KEY。')}</p>
-          </div>
+          <div className="docs-codex-diagnosis"><CodexMissingKeyNotes /></div>
         </div>
       </DocsSection>
       <DocsSection title={t('1. 准备密钥和模型')}>
-        <p>{t('先安装 Codex，并在控制台创建 API Key，确保余额充足且密钥允许调用 zt-claude-opus-5。只使用自己的 ZTAPI 密钥，不需要 OpenAI 或 DeepSeek 官方密钥。')}</p>
+        <p>{t('先安装 Codex，并在控制台创建 API Key，确保余额充足且密钥允许调用所选模型。只使用自己的 ZTAPI 密钥，不需要 OpenAI 或 DeepSeek 官方密钥。')}</p>
         <p>{t('2026-11-01 已验收 Codex CLI 0.165.0-alpha.1.2 与 zt-claude-opus-5 的默认工具声明、搜索、网页读取、页内查找和引用。验收仅设置 1024 输出 Token 上限控制费用，不要求用户设置此上限；其他版本或型号不作未经验收的承诺。')}</p>
-      </DocsSection>
-      <DocsSection id="quick-launch" title={t('推荐：CLI 安全启动脚本')}>
-        <p>{t('已安装 Codex 的用户可直接运行以下启动脚本，按提示隐藏输入自己的 ZTAPI Key。脚本仅为本次进程设置鉴权和连接参数，不修改 config.toml、auth.json、系统环境变量、沙箱或审批设置；退出后再次使用时需要重新输入 Key。不要把 Key 发到群里。')}</p>
-        <CodeSample label={t('Linux / macOS 快速启动')} code={codexPosixLauncher} />
-        <CodeSample label={t('Windows PowerShell 快速启动')} code={codexWindowsLauncher} />
-        <p>{t('脚本默认选择 zt-claude-opus-5，可在 Codex 中切换为密钥允许的在售模型。脚本不会自动发起模型测试；发送问题和使用搜索后按正常规则计费。脚本只用于 CLI，桌面版请看下方环境变量说明。')}</p>
-        <p>{t('后续请继续用该脚本启动；需要直接运行 codex 时，请完成下方手动配置。也可向脚本传入 --model 和准确的公开模型 ID，显式选择自己的模型。')}</p>
-        <p>{t('若组织策略禁止 PowerShell 脚本，请使用下方手动配置步骤，不要降低系统执行策略。旧版 Codex 0.106.0 的远程目录和搜索能力不在已验收范围内；修复鉴权后如需完整工具能力，请更新客户端。')}</p>
       </DocsSection>
       <DocsSection title={t('2. 合并完整配置')}>
         <dl className="docs-facts">
@@ -228,20 +219,36 @@ function CodexGuide() {
           <div><dt>macOS / Linux</dt><dd><code>~/.codex/config.toml</code></dd></div>
         </dl>
         <p>{t('不要覆盖已有配置。先备份文件，合并以下字段；同名字段或表只保留一份，model、model_provider 和 web_search 必须放在第一个表头之前。')}</p>
-        <CodeSample label="config.toml" code={codexConfig()} />
+        <div className="docs-codex-models" role="group" aria-label={t('常用推荐模型')}>
+          {codexRecommendedModels.map((recommendation) => (
+            <button key={recommendation.id} type="button" aria-pressed={model === recommendation.id}
+              onClick={() => setModel(recommendation.id)}>
+              <span>{recommendation.id}</span>
+              <small>{t(recommendation.description)}</small>
+            </button>
+          ))}
+        </div>
+        <p>{t(model === codexQualifiedModel
+          ? '此模板包含 web_search = "live"；仅 zt-claude-opus-5 的指定 CLI 版本已验收托管搜索。'
+          : '此模板不自动开启 web_search = "live"。切换到此模型时，请移除从 Opus 5 配置保留的该行；目录声明不代表搜索已验收。')}</p>
+        <CodeSample label="config.toml" code={codexConfig(model, t(codexRootNotice))} />
         <p>{t('model_catalog_url 放在 model_providers.ztapi 小节中。移除生效的旧 model_catalog_json 设置（它会覆盖远程目录）；检查当前 profile 和项目配置没有覆盖这些字段。保留原有沙箱和审批设置。')}</p>
       </DocsSection>
-      <DocsSection title={t('3. 设置密钥并启动 CLI')}>
-        <p>{t('下面的命令会隐藏密钥输入，不把密钥写进 TOML、仓库或命令历史。在输入密钥的同一个终端启动 Codex。')}</p>
-        <CodeSample label="Windows PowerShell" code={codexWindowsKey} />
-        <CodeSample label={t('macOS / Linux Bash 或 Zsh')} code={codexPosixKey} />
+      <DocsSection id="persistent-key" title={t('3. 永久保存密钥并启动 Codex')}>
+        <div className="docs-codex-key-setup"><CodexKeySetup Sample={CodeSample} /></div>
+        <details className="docs-codex-temporary">
+          <summary>{t('只在当前终端使用密钥')}</summary>
+          <p>{t('下面的命令会隐藏密钥输入，不把密钥写进 TOML、仓库或命令历史。在输入密钥的同一个终端启动 Codex。')}</p>
+          <CodeSample label="Windows PowerShell" code={codexWindowsKey} />
+          <CodeSample label={t('macOS / Linux Bash 或 Zsh')} code={codexPosixKey} />
+        </details>
       </DocsSection>
-      <DocsSection title={t('Codex 桌面版的环境变量')}>
-        <p>{t('桌面版使用相同 TOML，但不一定继承终端里的变量。先完成上面的隐藏密钥输入；CLI 启动后退出 CLI，再在该终端运行对应命令。用户环境变量并非加密保险箱，不要在共享电脑上持久保存密钥。')}</p>
-        <CodeSample label={t('Windows 用户环境变量')} code={codexWindowsDesktopKey} />
-        <p>{t('Windows 保存后注销并重新登录系统，再启动 Codex 桌面版，以确保应用继承新变量。仅关闭聊天窗口不一定生效。')}</p>
-        <CodeSample label={t('macOS 桌面会话')} code={codexMacDesktopKey} />
-        <p>{t('macOS 设置后完全退出并重新打开 Codex；重启系统后需重新设置。Linux 桌面版请从已导出变量的终端启动已安装的应用，或通过桌面会话的环境变量配置后重新登录。')}</p>
+      <DocsSection id="quick-launch" title={t('可选：CLI 安全启动脚本')}>
+        <p>{t('已安装 Codex 的用户可直接运行以下启动脚本，按提示隐藏输入自己的 ZTAPI Key。脚本仅为本次进程设置鉴权和连接参数，不修改 config.toml、auth.json、系统环境变量、沙箱或审批设置；退出后再次使用时需要重新输入 Key。不要把 Key 发到群里。')}</p>
+        <CodeSample label={t('Linux / macOS 快速启动')} code={codexPosixLauncher} />
+        <CodeSample label={t('Windows PowerShell 快速启动')} code={codexWindowsLauncher} />
+        <p>{t('脚本默认选择 zt-claude-opus-5，可在 Codex 中切换为密钥允许的在售模型。脚本不会自动发起模型测试；发送问题和使用搜索后按正常规则计费。脚本只用于 CLI，桌面版请看上方密钥配置。')}</p>
+        <p>{t('可向脚本传入 --model 和准确的公开模型 ID。若组织策略禁止 PowerShell 脚本，请使用上方的手动配置，不要降低系统执行策略。旧版 Codex 0.106.0 的远程目录和搜索能力不在已验收范围内。')}</p>
       </DocsSection>
       <DocsSection title={t('4. 验证搜索和网页读取')}>
         <p>{t('打开新对话，分别发送下面的提示词。应能看到搜索或网页读取动作、结果摘要和来源链接；这些验证会产生模型 Token 及成功工具调用费用。')}</p>
@@ -255,9 +262,9 @@ function CodexGuide() {
       </DocsSection>
       <DocsSection title={t('排查接入问题')}>
         <ul className="docs-codex-notes">
-          <li>{t('Missing environment variable：将 env_key 恢复为 "ZTAPI_API_KEY"，在启动 Codex 的同一个终端完成隐藏输入和 export，再重新启动；切换终端、SSH 会话、容器或 sudo 后需在实际运行环境重新设置。不要用 echo 或截图展示完整密钥。')}</li>
+          <li>{t('缺 OPENAI_API_KEY：先检查顶层 provider 和公开模型名。缺 ZTAPI_API_KEY：检查实际运行 Codex 的进程是否读到密钥。')} <a className="docs-model-link" href="#missing-key">{t('查看两类报错的修复步骤')}</a></li>
           <li>{t('401：确认已创建有效 ZTAPI API Key、启动进程能读到 ZTAPI_API_KEY，且没有使用 ChatGPT 登录凭据替代。不要发送密钥给客服。')}</li>
-          <li>{t('模型目录为空或模型不可用：检查密钥的模型白名单、IP 限制和余额，确认模型名称为 zt-claude-opus-5。')}</li>
+          <li>{t('模型目录为空或模型不可用：检查密钥的模型白名单、IP 限制和余额，确保使用完整的 zt- 公开模型名。')}</li>
           <li>{t('搜索未出现：检查顶层 web_search = "live"，移除冲突的旧目录文件设置，更新到支持远程模型目录的 Codex 版本，并重启后新建对话。')}</li>
           <li>{t('仍失败时提供模型名称、客户端版本、发生时间和请求编号；不要反复自动重试付费请求。')}</li>
         </ul>
@@ -491,8 +498,8 @@ export function PublicDocsPage() {
   });
 
   useEffect(() => {
-    if (active === 'codex' && hash === '#quick-launch') {
-      document.getElementById('quick-launch')?.scrollIntoView({ block: 'start' });
+    if (active === 'codex' && ['#quick-launch', '#persistent-key', '#missing-key'].includes(hash)) {
+      document.getElementById(hash.slice(1))?.scrollIntoView({ block: 'start' });
     } else if (active === 'integration' && hash === '#clients') {
       document.getElementById('clients')?.scrollIntoView({ block: 'start' });
     }

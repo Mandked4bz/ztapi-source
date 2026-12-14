@@ -19,17 +19,20 @@ func operatingSupplier(baseURL string) string {
 		return "Yunxin"
 	case "https://www.xcloudtoken.com":
 		return "Xcloud"
+	case "https://fast.qianxing.pro", "https://qianxing.pro":
+		return "Qianxing"
 	default:
 		return ""
 	}
 }
 
 type frozenPricing struct {
-	PriceSourceID      int64
-	XcloudCostSourceID int64 `json:"xcloud_cost_source_id"`
-	SourceModel        string
-	Modality           string
-	AllowedChannelIDs  []int
+	PriceSourceID        int64
+	XcloudCostSourceID   int64 `json:"xcloud_cost_source_id"`
+	QianxingCostSourceID int64 `json:"qianxing_cost_source_id"`
+	SourceModel          string
+	Modality             string
+	AllowedChannelIDs    []int
 }
 
 func quotedCost(s model.ZTAPIRequestSettlement, p *model.ZTAPIModelPriceSource, provider string, fxFactor *decimal.Decimal, channel int) quote {
@@ -40,6 +43,9 @@ func quotedCost(s model.ZTAPIRequestSettlement, p *model.ZTAPIModelPriceSource, 
 	selected, ok := frozen.routeCostSource(provider, channel)
 	if !ok || selected != p.ID {
 		return quote{}
+	}
+	if provider == "Qianxing" {
+		return quotedQianxingTextCost(s, p, frozen)
 	}
 	if frozen.Modality == "image" {
 		return quotedYunxinImageCost(s, p, frozen, provider, channel)
@@ -174,16 +180,20 @@ func quotedYunxinImageCost(s model.ZTAPIRequestSettlement, p *model.ZTAPIModelPr
 }
 
 func (f frozenPricing) routeCostSource(provider string, channel int) (int64, bool) {
+	if provider == "Qianxing" || f.QianxingCostSourceID != 0 {
+		return f.QianxingCostSourceID, provider == "Qianxing" && f.QianxingCostSourceID > 0 &&
+			f.PriceSourceID > 0 && f.QianxingCostSourceID != f.PriceSourceID && f.XcloudCostSourceID == 0 &&
+			channel > 0 && len(f.AllowedChannelIDs) == 1 && channel == f.AllowedChannelIDs[0]
+	}
 	if f.XcloudCostSourceID == 0 {
 		return f.PriceSourceID, f.PriceSourceID > 0
 	}
 	primary := model.ZTAPIStabilityPrimary20261211(f.SourceModel)
-	if primary == 0 || len(f.AllowedChannelIDs) != 2 || !(f.AllowedChannelIDs[0] == 2 && f.AllowedChannelIDs[1] == primary ||
-		f.AllowedChannelIDs[1] == 2 && f.AllowedChannelIDs[0] == primary) || f.XcloudCostSourceID == f.PriceSourceID {
+	if primary == 0 || !model.ZTAPIUsesXcloudAlternateCost(f.SourceModel, f.AllowedChannelIDs) || f.XcloudCostSourceID == f.PriceSourceID {
 		return 0, false
 	}
 	switch {
-	case channel == 2 && provider == "Yunxin":
+	case channel == 2 && provider == "Yunxin" && len(f.AllowedChannelIDs) == 2:
 		return f.PriceSourceID, f.PriceSourceID > 0
 	case channel == primary && provider == "Xcloud":
 		return f.XcloudCostSourceID, f.XcloudCostSourceID > 0

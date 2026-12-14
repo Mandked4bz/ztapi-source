@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/QuantumNous/new-api/common"
+	"github.com/QuantumNous/new-api/types"
 	"github.com/shopspring/decimal"
 	"gorm.io/gorm"
 )
@@ -40,11 +41,16 @@ func ztapiStabilityDualPair20261211(source string, routes []int) bool {
 	return primary != 0 && len(routes) == 2 && slices.Contains(routes, 2) && slices.Contains(routes, primary)
 }
 
+func ZTAPIUsesXcloudAlternateCost(source string, routes []int) bool {
+	return ztapiStabilityDualPair20261211(source, routes) ||
+		(source == "claude-haiku-5-5" && slices.Equal(routes, []int{4}))
+}
+
 func ValidateZTAPIYunxinBTierPublicationRoute20261211(source string, routes []int, channelID int, baseURL, physical string) error {
 	if len(routes) == 1 && routes[0] == 2 && channelID == 2 {
 		return ValidateZTAPIYunxinBTierRoute20261210(source, channelID, baseURL, physical)
 	}
-	if !ztapiStabilityDualPair20261211(source, routes) || !slices.Contains(routes, channelID) {
+	if !ZTAPIUsesXcloudAlternateCost(source, routes) || !slices.Contains(routes, channelID) {
 		return errors.New("yunxin_b_tier_publication_route_mismatch")
 	}
 	if channelID == 2 {
@@ -59,7 +65,7 @@ func validateZTAPIStabilityAlternatePrice20261211(db *gorm.DB, snapshot *ZTAPIMo
 		return nil
 	}
 	if snapshot.PricePolicy != string(ZTAPIPricePolicyYunxinBTier20261210) ||
-		!ztapiStabilityDualPair20261211(snapshot.SourceModel, snapshot.ChannelIDs()) || snapshot.XcloudCostSourceID == snapshot.PriceSourceID {
+		!ZTAPIUsesXcloudAlternateCost(snapshot.SourceModel, snapshot.ChannelIDs()) || snapshot.XcloudCostSourceID == snapshot.PriceSourceID {
 		return errors.New("unexpected Xcloud alternate purchase quote")
 	}
 	var price ZTAPIModelPriceSource
@@ -70,7 +76,7 @@ func validateZTAPIStabilityAlternatePrice20261211(db *gorm.DB, snapshot *ZTAPIMo
 }
 
 func ztapiStabilityRetailSourceQuery20261211(tx *gorm.DB, config *ZTAPIModelConfig) *gorm.DB {
-	query := tx.Where("model_config_id = ?", config.ID)
+	query := tx.Where("model_config_id = ? AND price_policy <> ?", config.ID, types.ZTAPIQianxingCostPolicy20261215)
 	if ZTAPIStabilityPrimary20261211(config.SourceModel) == 4 {
 		// An unpublished model no longer points at its previous snapshot. Keep
 		// historical cost-only bindings out of automatic retail selection too.

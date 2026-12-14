@@ -107,19 +107,17 @@ func SetAdminOperatingCostFactor(c *gin.Context) {
 
 func SetAdminOperatingSupplierBalances(c *gin.Context) {
 	var req struct {
-		YunxinPoints     string  `json:"yunxin_points"`
-		XcloudNominalUSD string  `json:"xcloud_nominal_usd"`
-		ExpectedRevision *string `json:"expected_revision"`
+		YunxinPoints       *string `json:"yunxin_points"`
+		XcloudNominalUSD   *string `json:"xcloud_nominal_usd"`
+		QianxingNominalUSD *string `json:"qianxing_nominal_usd"`
+		ExpectedRevision   *string `json:"expected_revision"`
 	}
 	c.Header("Cache-Control", "private, no-store")
 	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 2048)
-	if c.ShouldBindJSON(&req) != nil || req.ExpectedRevision == nil {
+	if c.ShouldBindJSON(&req) != nil || req.ExpectedRevision == nil ||
+		(req.YunxinPoints == nil) != (req.XcloudNominalUSD == nil) ||
+		(req.YunxinPoints == nil && req.QianxingNominalUSD == nil) {
 		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "invalid supplier balance payload"})
-		return
-	}
-	next, err := operating.NewManualSupplierSnapshot(req.YunxinPoints, req.XcloudNominalUSD, time.Now())
-	if err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "invalid supplier balances"})
 		return
 	}
 	prev, raw, err := operating.ReadManualSupplierSnapshot(model.DB.WithContext(c.Request.Context()))
@@ -134,6 +132,30 @@ func SetAdminOperatingSupplierBalances(c *gin.Context) {
 	if revision != *req.ExpectedRevision {
 		c.JSON(http.StatusConflict, gin.H{"success": false, "message": "supplier balance snapshot changed"})
 		return
+	}
+	now := time.Now()
+	var next operating.ManualSupplierSnapshot
+	if prev != nil {
+		next = *prev
+		next.Revision = ""
+	}
+	if req.YunxinPoints != nil {
+		legacy, validationErr := operating.NewManualSupplierSnapshot(*req.YunxinPoints, *req.XcloudNominalUSD, now)
+		if validationErr != nil {
+			c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "invalid supplier balances"})
+			return
+		}
+		next.YunxinPoints, next.XcloudNominalUSD, next.ObservedAt = legacy.YunxinPoints, legacy.XcloudNominalUSD, legacy.ObservedAt
+	} else if prev == nil {
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "legacy supplier balances required for first snapshot"})
+		return
+	}
+	if req.QianxingNominalUSD != nil {
+		next, err = next.WithQianxingBalance(*req.QianxingNominalUSD, now)
+		if err != nil {
+			c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "invalid Qianxing supplier balance"})
+			return
+		}
 	}
 	encoded, err := common.Marshal(next)
 	if err == nil {
@@ -151,7 +173,8 @@ func SetAdminOperatingSupplierBalances(c *gin.Context) {
 	operatingCache.revision++
 	operatingCache.Unlock()
 	recordManageAudit(c, "settings.operating_supplier_balances", map[string]interface{}{
-		"yunxin_points": next.YunxinPoints, "xcloud_nominal_usd": next.XcloudNominalUSD, "previous_revision": revision,
+		"yunxin_points": next.YunxinPoints, "xcloud_nominal_usd": next.XcloudNominalUSD,
+		"qianxing_nominal_usd": next.QianxingNominalUSD, "previous_revision": revision,
 	})
 	common.ApiSuccess(c, next)
 }

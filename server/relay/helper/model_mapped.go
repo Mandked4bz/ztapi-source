@@ -20,6 +20,13 @@ func ModelMappedHelper(c *gin.Context, info *common.RelayInfo, request dto.Reque
 		if err != nil || info.ZTAPIPublicationSnapshot == nil {
 			return
 		}
+		if s := info.ZTAPIPublicationSnapshot; s.QianxingCostSourceID != 0 {
+			if !model.ValidateZTAPIQianxingFrozenRoute(s.PublicName, s.SourceModel, info.UpstreamModelName,
+				info.ChannelBaseUrl, info.ChannelId, s.AllowedChannelIDs, s.PriceSourceID, s.QianxingCostSourceID) {
+				err = errors.New("qianxing_frozen_route_mismatch")
+			}
+			return
+		}
 		if types.IsZTAPIXcloud20261128Policy(info.ZTAPIPublicationSnapshot.PricePolicy) {
 			allowed := info.ZTAPIPublicationSnapshot.AllowedChannelIDs
 			if len(allowed) != 1 || allowed[0] != info.ChannelId {

@@ -38,6 +38,28 @@ func IsXcloudNativeClaudeRoute(info *rc.RelayInfo, channelType, id int, baseURL,
 	return err == nil && s.PublicName == public && (info.RelayFormat == types.RelayFormatClaude || info.OriginModelName == public)
 }
 
+func IsZTAPINativeClaudeMessagesRoute(info *rc.RelayInfo, channelType, id int, baseURL, physical string) bool {
+	if IsXcloudNativeClaudeRoute(info, channelType, id, baseURL, physical) {
+		return true
+	}
+	if info == nil || channelType != constant.ChannelTypeOpenAI || (info.RelayFormat != types.RelayFormatClaude &&
+		!(info.RelayFormat == types.RelayFormatOpenAI && info.RelayMode == relayconstant.RelayModeChatCompletions)) {
+		return false
+	}
+	s := info.ZTAPIPublicationSnapshot
+	if s != nil && info.RelayFormat == types.RelayFormatClaude && s.PublicationID > 0 && s.Version > 0 &&
+		s.PriceSourceID > 0 && s.PriceSourceVersion > 0 && s.XcloudCostSourceID > 0 &&
+		s.Modality == "text" && s.PricePolicy == types.ZTAPIYunxinBTierPolicy20261210 &&
+		s.PublicName == "zt-claude-haiku-5.5" && s.SourceModel == "claude-haiku-5-5" && physical == s.SourceModel &&
+		len(s.AllowedChannelIDs) == 1 && s.AllowedChannelIDs[0] == id && model.ZTAPIXcloudNativeClaudeRoute20261129(physical, id, baseURL) {
+		// Haiku's Xcloud route uses native Messages without changing its frozen retail policy.
+		return true
+	}
+	return s != nil && s.Modality == "text" && types.IsZTAPIQianxingClaudeModel(s.SourceModel) &&
+		model.ValidateZTAPIQianxingFrozenRoute(s.PublicName, s.SourceModel, physical, baseURL, id,
+			s.AllowedChannelIDs, s.PriceSourceID, s.QianxingCostSourceID)
+}
+
 // ShouldXcloudResponsesStreamUpstream keeps Cloudflare-fronted Xcloud sample
 // routes streaming on the upstream leg even when the downstream Responses
 // client requested a non-streaming JSON envelope, preventing ~125s HTTP 524

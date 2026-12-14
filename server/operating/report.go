@@ -150,7 +150,7 @@ func (b *book) receipt(t time.Time, u decimal.Decimal, offline bool) {
 }
 
 func (b *book) usage(e costEvent, a allocated, internal bool) {
-	if (e.provider == "Yunxin" || e.provider == "Xcloud") && !e.posted.Before(b.weekStart) && e.posted.Before(b.weekEnd) {
+	if (e.provider == "Yunxin" || e.provider == "Xcloud" || e.provider == "Qianxing") && !e.posted.Before(b.weekStart) && e.posted.Before(b.weekEnd) {
 		week := b.supplierWeek[e.provider]
 		week.settled++
 		if e.quote.present && !e.quote.upper && a.quota == e.amount {

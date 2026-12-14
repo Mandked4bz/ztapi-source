@@ -19,10 +19,12 @@ const ManualSupplierOption = "ZTAPIOperatingManualSupplierBalances"
 var supplierDecimal = regexp.MustCompile(`^[0-9]{1,10}(?:\.[0-9]{1,12})?$`)
 
 type ManualSupplierSnapshot struct {
-	YunxinPoints     string    `json:"yunxin_points"`
-	XcloudNominalUSD string    `json:"xcloud_nominal_usd"`
-	ObservedAt       time.Time `json:"observed_at"`
-	Revision         string    `json:"revision,omitempty"`
+	YunxinPoints       string     `json:"yunxin_points"`
+	XcloudNominalUSD   string     `json:"xcloud_nominal_usd"`
+	ObservedAt         time.Time  `json:"observed_at"`
+	QianxingNominalUSD string     `json:"qianxing_nominal_usd,omitempty"`
+	QianxingObservedAt *time.Time `json:"qianxing_observed_at,omitempty"`
+	Revision           string     `json:"revision,omitempty"`
 }
 
 type manualSupplierDraft struct {
@@ -55,6 +57,16 @@ func NewManualSupplierSnapshot(points, nominal string, now time.Time) (ManualSup
 	return ManualSupplierSnapshot{YunxinPoints: a.String(), XcloudNominalUSD: b.String(), ObservedAt: now.UTC()}, nil
 }
 
+func (s ManualSupplierSnapshot) WithQianxingBalance(nominal string, at time.Time) (ManualSupplierSnapshot, error) {
+	value, err := decimal.NewFromString(nominal)
+	if !supplierDecimal.MatchString(nominal) || err != nil || !saneSupplierNum(&value) || at.IsZero() {
+		return ManualSupplierSnapshot{}, errors.New("invalid Qianxing supplier balance")
+	}
+	at = at.UTC()
+	s.QianxingNominalUSD, s.QianxingObservedAt = value.String(), &at
+	return s, nil
+}
+
 func ReadManualSupplierSnapshot(db *gorm.DB) (*ManualSupplierSnapshot, string, error) {
 	var entry model.Option
 	if err := db.Take(&entry, &model.Option{Key: ManualSupplierOption}).Error; err != nil {
@@ -70,6 +82,18 @@ func ReadManualSupplierSnapshot(db *gorm.DB) (*ManualSupplierSnapshot, string, e
 	snapshot, err := NewManualSupplierSnapshot(wire.YunxinPoints, wire.XcloudNominalUSD, wire.ObservedAt)
 	if err != nil {
 		return nil, "", err
+	}
+	if wire.QianxingNominalUSD != "" {
+		at := wire.ObservedAt
+		if wire.QianxingObservedAt != nil {
+			at = *wire.QianxingObservedAt
+		}
+		snapshot, err = snapshot.WithQianxingBalance(wire.QianxingNominalUSD, at)
+		if err != nil {
+			return nil, "", err
+		}
+	} else if wire.QianxingObservedAt != nil {
+		return nil, "", errors.New("invalid stored Qianxing observation")
 	}
 	digest := sha256.Sum256([]byte(entry.Value))
 	snapshot.Revision = hex.EncodeToString(digest[:])
@@ -94,10 +118,22 @@ func (b *book) manualSupplierEvidence(s *ManualSupplierSnapshot) {
 		u := nominal.Mul(*fx).Round(12)
 		x.CashBalanceU = &u
 	}
-	for _, row := range []struct {
+	type supplierRow struct {
 		a        *supplierWatermark
 		provider string
-	}{{&y, "Yunxin"}, {&x, "Xcloud"}} {
+	}
+	rows := []supplierRow{{&y, "Yunxin"}, {&x, "Xcloud"}}
+	if s.QianxingNominalUSD != "" && s.QianxingObservedAt != nil && !s.QianxingObservedAt.After(b.window.cutoff) {
+		balance, _ := decimal.NewFromString(s.QianxingNominalUSD)
+		q := &supplierWatermark{Supplier: "qianxing", Currency: "USD_CREDIT", ObservedAt: *s.QianxingObservedAt,
+			Balance: &balance, Source: "manual", Stale: b.window.cutoff.Sub(*s.QianxingObservedAt) > 24*time.Hour}
+		if fx := b.report.Totals.CNYPerU; fx != nil {
+			cash := balance.DivRound(*fx, 12)
+			q.CashBalanceU = &cash
+		}
+		rows = append(rows, supplierRow{q, "Qianxing"})
+	}
+	for _, row := range rows {
 		a := row.a
 		w := b.supplierWeek[row.provider]
 		a.QuoteCount, a.SettledCount = w.quoted, w.settled
@@ -124,6 +160,8 @@ func (b *book) manualSupplierEvidence(s *ManualSupplierSnapshot) {
 			b.report.SupplierBalances = append(b.report.SupplierBalances, *a)
 		}
 	}
-	b.report.Coverage.SupplierBalanceFresh = len(b.report.SupplierBalances) == 2 &&
-		!b.report.SupplierBalances[0].Stale && !b.report.SupplierBalances[1].Stale
+	b.report.Coverage.SupplierBalanceFresh = len(b.report.SupplierBalances) == len(rows)
+	for _, balance := range b.report.SupplierBalances {
+		b.report.Coverage.SupplierBalanceFresh = b.report.Coverage.SupplierBalanceFresh && !balance.Stale
+	}
 }

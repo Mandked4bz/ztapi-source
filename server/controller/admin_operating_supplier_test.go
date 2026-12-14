@@ -41,4 +41,22 @@ func TestOperatingSupplierBalanceCASAndPermission(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, "0", last.XcloudNominalUSD)
 	require.NotEqual(t, first.Revision, last.Revision)
+
+	qianxingUpdate := fmt.Sprintf(`{"qianxing_nominal_usd":"498.25","expected_revision":"%s"}`, last.Revision)
+	require.Equal(t, http.StatusOK, write(qianxingUpdate))
+	withQianxing, _, err := operating.ReadManualSupplierSnapshot(db)
+	require.NoError(t, err)
+	require.Equal(t, "498.25", withQianxing.QianxingNominalUSD)
+	require.NotNil(t, withQianxing.QianxingObservedAt)
+	require.Equal(t, last.ObservedAt, withQianxing.ObservedAt)
+	require.Equal(t, last.YunxinPoints, withQianxing.YunxinPoints)
+	require.Equal(t, last.XcloudNominalUSD, withQianxing.XcloudNominalUSD)
+	require.Equal(t, http.StatusConflict, write(qianxingUpdate))
+	require.Equal(t, http.StatusBadRequest, write(fmt.Sprintf(`{"qianxing_nominal_usd":"-1","expected_revision":"%s"}`, withQianxing.Revision)))
+
+	require.Equal(t, http.StatusOK, write(fmt.Sprintf(`{"yunxin_points":"2","xcloud_nominal_usd":"1","expected_revision":"%s"}`, withQianxing.Revision)))
+	legacyEdit, _, err := operating.ReadManualSupplierSnapshot(db)
+	require.NoError(t, err)
+	require.Equal(t, withQianxing.QianxingNominalUSD, legacyEdit.QianxingNominalUSD)
+	require.Equal(t, withQianxing.QianxingObservedAt, legacyEdit.QianxingObservedAt)
 }

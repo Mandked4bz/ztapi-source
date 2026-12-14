@@ -80,3 +80,34 @@ func TestDashboardSnapshotValidationAndMissingRunway(t *testing.T) {
 	require.Nil(t, b.report.SupplierBalances[0].RunwayDays)
 	require.Nil(t, b.report.SupplierBalances[1].CashBalanceU)
 }
+
+func TestDashboardQianxingBalanceUsesCNYAndOwnObservation(t *testing.T) {
+	require.Equal(t, "Qianxing", operatingSupplier("https://fast.qianxing.pro"))
+	require.Equal(t, "Qianxing", operatingSupplier("https://qianxing.pro/"))
+	require.Empty(t, operatingSupplier("https://fast.qianxing.pro.example.org"))
+	now := time.Date(2026, time.December, 15, 6, 0, 0, 0, time.UTC)
+	w, err := NewWindow("today", "", "", now)
+	require.NoError(t, err)
+	b := newBook(w)
+	fx := decimal.RequireFromString("6.63")
+	b.report.Totals.CNYPerU = &fx
+	legacyAt := now.Add(-25 * time.Hour)
+	s, err := NewManualSupplierSnapshot("108", "35", legacyAt)
+	require.NoError(t, err)
+	s, err = s.WithQianxingBalance("497.25", now)
+	require.NoError(t, err)
+	b.supplierWeek["Qianxing"] = supplierQuoteWeek{cost: decimal.NewFromInt(21), quoted: 3, settled: 4}
+	b.manualSupplierEvidence(&s)
+	balances := b.report.SupplierBalances
+	require.Len(t, balances, 3)
+	require.True(t, balances[0].Stale)
+	require.Equal(t, legacyAt, balances[1].ObservedAt)
+	q := balances[2]
+	require.Equal(t, "qianxing", q.Supplier)
+	require.False(t, q.Stale)
+	require.Equal(t, "75", q.CashBalanceU.String())
+	require.Equal(t, "25", q.RunwayDays.String())
+	require.Equal(t, 3, q.QuoteCount)
+	require.Equal(t, 4, q.SettledCount)
+	require.False(t, b.report.Coverage.SupplierBalanceFresh)
+}

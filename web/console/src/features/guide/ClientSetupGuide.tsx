@@ -5,6 +5,8 @@ import { apiClient, getAuthSession, subscribeAuthSession } from '../../api/clien
 import { parseUserModelCatalog, type UserModelCatalogItem } from '../../api/contracts';
 import { useLocale } from '../../i18n/locale';
 import { getClientSetup, guideClients, type GuideClient } from './client-setup';
+import { codexQualifiedModel, codexRootNotice } from './codex-setup';
+import { CodexKeySetup, CodexMissingKeyNotes } from './CodexKeySetup';
 import { copyTextToClipboard } from '../../utils/clipboard';
 
 export function ClientSetupGuide() {
@@ -26,7 +28,7 @@ export function ClientSetupGuide() {
   const model = selection.account === account
     ? models.find((item) => item.model_name === selection.modelID)
     : undefined;
-  const setup = getClientSetup(model, client);
+  const setup = getClientSetup(model, client, t(codexRootNotice));
 
   useEffect(() => {
     let active = true;
@@ -47,7 +49,7 @@ export function ClientSetupGuide() {
     copyAttempt.current += 1;
     setCopyStatus('idle');
     return () => { copyAttempt.current += 1; };
-  }, [account, client, model?.model_name, reload]);
+  }, [account, client, setup.snippet, reload]);
 
   async function copyConfig() {
     if (!setup.snippet) return;
@@ -120,6 +122,9 @@ export function ClientSetupGuide() {
           <p>{t(client === 'codex' ? 'env_key 是环境变量名称，不是密钥本身；固定保留 ZTAPI_API_KEY，真实 Key 在启动终端中隐藏输入。' : '配置已使用所选公开模型 ID；将 YOUR_ZTAPI_API_KEY 替换为你的密钥，不要使用供应商模型别名。')}</p>
           {setup.endpoint === 'images' && <p>{t('Cherry Studio、LobeChat 和 Dify 等客户端，仅在所用版本支持 OpenAI Images 接口且提供绘图面板时可按上方地址配置；未逐一验收。')}</p>}
           {client === 'codex' && <p>{t('将 TOML 配置合并到本机 Codex 配置文件，在启动 Codex 的终端设置 ZTAPI_API_KEY；不要覆盖已有配置或使用 ChatGPT 登录凭据。')}</p>}
+          {client === 'codex' && <p>{t(model?.model_name === codexQualifiedModel
+            ? '此模板包含 web_search = "live"；仅 zt-claude-opus-5 的指定 CLI 版本已验收托管搜索。'
+            : '此模板不自动开启 web_search = "live"。切换到此模型时，请移除从 Opus 5 配置保留的该行；目录声明不代表搜索已验收。')}</p>}
           {client === 'codex' && <p><Link to="/docs/codex">{t('查看 Codex 完整接入说明')}</Link></p>}
           {client === 'claude-code' && <p>{t('Claude Code 使用不带 /v1 的 Base URL，客户端会追加 /v1/messages。示例清除当前终端中冲突的 ANTHROPIC_AUTH_TOKEN，使用 API Key。')}</p>}
           <div className="guide-code-workbench">
@@ -137,6 +142,18 @@ export function ClientSetupGuide() {
               </span>
             </div>
           </div>
+          {client === 'codex' && (
+            <div className="guide-code-workbench">
+              <details>
+                <summary>{t('永久保存密钥')}</summary>
+                <CodexKeySetup />
+              </details>
+              <details>
+                <summary>{t('先解决 Missing environment variable')}</summary>
+                <CodexMissingKeyNotes />
+              </details>
+            </div>
+          )}
         </>
       )}
 

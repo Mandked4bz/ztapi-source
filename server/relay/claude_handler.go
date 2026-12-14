@@ -40,7 +40,7 @@ func claudeModelRejectsCustomSampling(model string) bool {
 
 func selectXcloudNativeClaudeMessages(info *relaycommon.RelayInfo) bool {
 	if info == nil || info.ChannelMeta == nil || info.ApiType != constant.APITypeOpenAI ||
-		!helper.IsXcloudNativeClaudeRoute(info, info.ChannelType, info.ChannelId, info.ChannelBaseUrl, info.UpstreamModelName) {
+		!helper.IsZTAPINativeClaudeMessagesRoute(info, info.ChannelType, info.ChannelId, info.ChannelBaseUrl, info.UpstreamModelName) {
 		return false
 	}
 	info.ApiType = constant.APITypeAnthropic

@@ -579,8 +579,8 @@ func loadZTAPIPublicationsForQuotation(db *gorm.DB, allowStaleABPrice bool) ([]Z
 	}
 	result := make([]ZTAPIRuntimePublication, 0, len(publications))
 	for _, publication := range publications {
-		if err := ValidateZTAPIQuotationIdentity(publication.SourceModel, publication.PublicName,
-			publication.Protocol, publication.ProviderFamily, checksums[publication.SnapshotID]); err == nil {
+		if validZTAPIQuotedIdentity(publication.SourceModel, publication.PublicName, publication.Protocol,
+			publication.ProviderFamily, checksums[publication.SnapshotID], publication.QianxingCostSourceID) {
 			result = append(result, publication)
 		}
 	}
@@ -595,6 +595,19 @@ func ztapiQuotationChecksumsAllowingStaleABPrice(db *gorm.DB, ids []int64, allow
 	if db == nil {
 		return nil, errors.New("ZTAPI database is not initialized")
 	}
+	var derived []ZTAPIModelPublicationSnapshot
+	if err := db.Where("id IN ? AND (qianxing_retail_snapshot_id <> 0 OR qianxing_cost_source_id <> 0)", ids).Find(&derived).Error; err != nil {
+		return nil, err
+	}
+	checkedIDs := append([]int64(nil), ids...)
+	retailIDs := make(map[int64]int64, len(derived))
+	for i := range derived {
+		retail, err := ztapiQianxingRetailSnapshot(db, &derived[i])
+		if err == nil {
+			retailIDs[derived[i].ID] = retail.ID
+			checkedIDs = append(checkedIDs, retail.ID)
+		}
+	}
 	var evidence []struct {
 		ZTAPIModelPriceSource       `gorm:"embedded"`
 		SnapshotID                  int64
@@ -608,7 +621,7 @@ func ztapiQuotationChecksumsAllowingStaleABPrice(db *gorm.DB, ids []int64, allow
 	err := db.Table("ztapi_model_publication_snapshots AS p").
 		Select("s.*, p.id AS snapshot_id, p.price_policy AS snapshot_price_policy, p.token_price_rules_json AS snapshot_token_price_rules_json, p.cache_read_ratio, p.cache_creation_ratio, p.cache_creation5m_ratio AS cache_creation_5m_ratio, p.cache_creation1h_ratio AS cache_creation_1h_ratio").
 		Joins("JOIN ztapi_model_price_sources AS s ON s.id = p.price_source_id AND s.model_config_id = p.model_config_id AND s.source_model = p.source_model").
-		Where("p.id IN ?", ids).Scan(&evidence).Error
+		Where("p.id IN ? AND p.qianxing_retail_snapshot_id = 0 AND p.qianxing_cost_source_id = 0", checkedIDs).Scan(&evidence).Error
 	if err != nil {
 		return nil, err
 	}
@@ -651,7 +664,17 @@ func ztapiQuotationChecksumsAllowingStaleABPrice(db *gorm.DB, ids []int64, allow
 			checksums[row.SnapshotID] = row.SourceDocumentChecksum
 		}
 	}
+	for id, retailID := range retailIDs {
+		checksums[id] = checksums[retailID]
+	}
 	return checksums, nil
+}
+
+func validZTAPIQuotedIdentity(source, public, protocol, provider, checksum string, qianxingCostSourceID int64) bool {
+	if qianxingCostSourceID > 0 && source == "gpt-6.3-astra" && public == "zt-gpt-6.3-astra" && checksum != "" {
+		source, public = "gpt-6.2-astra", "zt-gpt-6.2-astra"
+	}
+	return ValidateZTAPIQuotationIdentity(source, public, protocol, provider, checksum) == nil
 }
 
 // Official/original resources remain the default price basis. Pool pricing is
@@ -700,8 +723,8 @@ func filterZTAPIQuotationAliasCache() error {
 		return ErrZTAPIModelVersionConflict
 	}
 	valid := func(p ztapiPublishedModel) bool {
-		return ValidateZTAPIQuotationIdentity(p.SourceModel, p.PublicName, p.Protocol,
-			p.ProviderFamily, checksums[p.SnapshotID]) == nil
+		return validZTAPIQuotedIdentity(p.SourceModel, p.PublicName, p.Protocol,
+			p.ProviderFamily, checksums[p.SnapshotID], p.QianxingCostSourceID)
 	}
 	for name, publication := range ztapiAliasCache.aliases {
 		if !valid(publication) {

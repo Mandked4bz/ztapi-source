@@ -113,6 +113,7 @@ var ztapiReasoningCapabilities = map[string]ZTAPIReasoningCapability{
 	"gpt-6.1-sol":              sol61DeclaredReasoningCapability(),
 	"gpt-6.1-terra":            pendingTextReasoningCapability("gpt-6.1-terra"),
 	"gpt-6.2-astra":            pendingTextReasoningCapability("gpt-6.2-astra"),
+	"gpt-6.3-astra":            pendingTextReasoningCapability("gpt-6.3-astra"),
 	"gpt-6.2-sol":              pendingTextReasoningCapability("gpt-6.2-sol"),
 	"kimi-k2.5":                verifiedSixLevelChatCapability("kimi-k2.5", "47f15d4f-7f55-468a-a483-3ccc1808785e"),
 	"kimi-k2.6":                verifiedSixLevelChatCapability("kimi-k2.6", "cdfd16aa-ee44-41bc-b939-d4a7f8ce6990"),

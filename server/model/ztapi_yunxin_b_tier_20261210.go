@@ -630,8 +630,8 @@ func ztapiValidateYunxinBTierSnapshot20261210(source *ZTAPIModelPriceSource, sna
 	}
 	channels := snapshot.ChannelIDs()
 	singleton := len(channels) == 1 && channels[0] == 2 && snapshot.XcloudCostSourceID == 0
-	dualRoute := ztapiStabilityDualPair20261211(source.SourceModel, channels) && snapshot.XcloudCostSourceID > 0
-	if (!singleton && !dualRoute) ||
+	xcloudRoute := ZTAPIUsesXcloudAlternateCost(source.SourceModel, channels) && snapshot.XcloudCostSourceID > 0
+	if (!singleton && !xcloudRoute) ||
 		snapshot.ModelConfigID != source.ModelConfigID ||
 		snapshot.PriceSourceID != source.ID ||
 		snapshot.SourceModel != spec.sourceModel ||

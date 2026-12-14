@@ -515,6 +515,13 @@ func doRequest(c *gin.Context, req *http.Request, info *common.RelayInfo) (*http
 		return nil, types.NewError(err, types.ErrorCodeDoRequestFailed, types.ErrOptionWithSkipRetry(), types.ErrOptionWithNoRecordErrorLog())
 	}
 	req = req.WithContext(c.Request.Context())
+	qianxing := isQianxingTextTransport(req)
+	if qianxing {
+		if err := stripQianxingOutboundControls(req); err != nil {
+			return nil, err
+		}
+		common.CaptureZTAPIOutboundRequestMetering(info, req.ContentLength)
+	}
 	guarded := usesTokenGuardTransport(info)
 	transportOwnsBody := false
 	if guarded {
@@ -538,7 +545,7 @@ func doRequest(c *gin.Context, req *http.Request, info *common.RelayInfo) (*http
 	} else {
 		client = service.GetHttpClient()
 	}
-	if guarded || (info != nil && info.ZTAPIPublicationSnapshot != nil && info.ZTAPIPublicationSnapshot.Modality == "image") {
+	if qianxing || guarded || (info != nil && info.ZTAPIPublicationSnapshot != nil && info.ZTAPIPublicationSnapshot.Modality == "image") {
 		// These contracts freeze the exact upstream path. Clone the
 		// selected client so shared and proxy clients retain legacy behavior.
 		managedClient := *client

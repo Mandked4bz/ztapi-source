@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	basecommon "github.com/QuantumNous/new-api/common"
+	"github.com/QuantumNous/new-api/constant"
 	"github.com/QuantumNous/new-api/dto"
 	"github.com/QuantumNous/new-api/types"
 	"github.com/gin-gonic/gin"
@@ -41,9 +42,9 @@ func ObserveZTAPIOpenAIUsage(c *gin.Context, info *RelayInfo, raw []byte) *dto.U
 	return observeZTAPIOpenAIUsage(c, info, raw, nil)
 }
 
-// The verified Yunxin GPT Responses receipt includes two redundant zero
-// counters. Nonzero writes need a separate, verified pricing interpretation.
-func ztapiYunxinZeroCacheWriteDetails(info *RelayInfo, prefix string, fields map[string]json.RawMessage, raw json.RawMessage) bool {
+// Verified GPT Responses receipts can include two redundant zero counters.
+// Nonzero writes need a separate, verified pricing interpretation.
+func ztapiVerifiedZeroCacheWriteDetails(info *RelayInfo, prefix string, fields map[string]json.RawMessage, raw json.RawMessage) bool {
 	if info.GetFinalRequestRelayFormat() != types.RelayFormatOpenAIResponses ||
 		prefix != "input_tokens_details." || strings.TrimSpace(string(fields["cache_write_tokens"])) != "0" ||
 		!ztapiVerifiedGPTReceiptRoute(info) {
@@ -63,7 +64,35 @@ func ztapiVerifiedGPTReceiptRoute(info *RelayInfo) bool {
 	}
 	baseURL := strings.TrimRight(info.ChannelBaseUrl, "/")
 	return (info.ChannelId == 2 && baseURL == "https://ai.yunxinapi.com/hub" && info.UpstreamModelName == snapshot.SourceModel+"-hc") ||
-		((info.ChannelId == 6 || info.ChannelId == 7 || info.ChannelId == 8) && baseURL == "https://www.xcloudtoken.com" && info.UpstreamModelName == snapshot.SourceModel)
+		((info.ChannelId == 6 || info.ChannelId == 7 || info.ChannelId == 8) && baseURL == "https://www.xcloudtoken.com" && info.UpstreamModelName == snapshot.SourceModel) ||
+		ztapiQianxingCodexReceiptRoute(info)
+}
+
+func ztapiQianxingCodexReceiptRoute(info *RelayInfo) bool {
+	if info == nil || info.ChannelMeta == nil || info.ChannelType != constant.ChannelTypeOpenAI || info.ChannelId <= 0 {
+		return false
+	}
+	snapshot := info.ZTAPIPublicationSnapshot
+	if snapshot == nil || snapshot.Modality != "text" || snapshot.PriceSourceID <= 0 ||
+		snapshot.QianxingCostSourceID <= 0 || snapshot.QianxingCostSourceID == snapshot.PriceSourceID ||
+		!types.IsZTAPIQianxingCodexModel(snapshot.SourceModel) ||
+		snapshot.PublicName != "zt-"+snapshot.SourceModel || info.UpstreamModelName != snapshot.SourceModel ||
+		len(snapshot.AllowedChannelIDs) != 1 || snapshot.AllowedChannelIDs[0] != info.ChannelId {
+		return false
+	}
+	baseURL := strings.TrimRight(info.ChannelBaseUrl, "/")
+	return baseURL == "https://fast.qianxing.pro"
+}
+
+func ztapiIsCacheWriteCounter(name string) bool {
+	switch strings.ToLower(name) {
+	case "cache_write_tokens", "cached_creation_tokens", "cache_creation_tokens", "cache_creation_input_tokens",
+		"claude_cache_creation_5_m_tokens", "claude_cache_creation_1_h_tokens", "ephemeral_5m_input_tokens",
+		"ephemeral_1h_input_tokens", "cache_write_5m_tokens", "cache_write_1h_tokens":
+		return true
+	default:
+		return false
+	}
 }
 
 func ztapiXcloudDeepSeekV41FlashResponsesReceipt(info *RelayInfo) bool {
@@ -493,10 +522,16 @@ func observeZTAPIOpenAIUsage(c *gin.Context, info *RelayInfo, raw []byte, chatHe
 	}
 	trustedInputDetails := (!hasEmbeddedBilling || embeddedClaude) && ztapiTrustedInputDetailsRoute(info, embeddedClaude)
 	deepSeekResponses := !hasEmbeddedBilling && ztapiXcloudDeepSeekV41FlashResponsesReceipt(info)
+	qianxingCodex := ztapiQianxingCodexReceiptRoute(info)
 	numbers := make(map[string]int64)
 	var readNumbers func(map[string]json.RawMessage, string)
 	readNumbers = func(fields map[string]json.RawMessage, prefix string) {
 		for name, value := range fields {
+			if qianxingCodex && ztapiIsCacheWriteCounter(name) && strings.TrimSpace(string(value)) != "0" {
+				// Scope is limited to the verified zero-write wire contract.
+				describeIncomplete("usage_unsupported_cache_field")
+				continue
+			}
 			// DTO decoding accepts case-insensitive JSON keys; do not let an
 			// unvalidated spelling overwrite a billed input detail.
 			if trustedInputDetails && ztapiHasCaseVariantUsageAlias(name) {
@@ -524,7 +559,7 @@ func observeZTAPIOpenAIUsage(c *gin.Context, info *RelayInfo, raw []byte, chatHe
 					}
 				}
 			case "cache_write_tokens_details":
-				if !ztapiYunxinZeroCacheWriteDetails(info, prefix, fields, value) {
+				if !ztapiVerifiedZeroCacheWriteDetails(info, prefix, fields, value) {
 					describeIncomplete("usage_unsupported_cache_field")
 				}
 			case "prompt_tokens_details", "input_tokens_details", "completion_tokens_details", "output_tokens_details", "cache_creation":

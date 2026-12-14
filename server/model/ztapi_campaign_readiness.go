@@ -118,9 +118,19 @@ func ZTAPIReferralCatalogIdentity(ctx context.Context, db *gorm.DB) (string, []s
 		if len(item.Sources) == 0 {
 			return "", nil, ErrZTAPIReferralNotReady
 		}
+		if snap.QianxingCostSourceID != 0 || snap.QianxingRetailSnapshotID != 0 {
+			if _, err := ztapiQianxingRetailSnapshot(db, &snap); err != nil {
+				return "", nil, err
+			}
+			var procurement ZTAPIModelPriceSource
+			if err := db.First(&procurement, snap.QianxingCostSourceID).Error; err != nil {
+				return "", nil, err
+			}
+			item.Sources = append(item.Sources, procurement)
+		}
 		if snap.XcloudCostSourceID != 0 {
 			if snap.XcloudCostSourceID < 0 || seen[snap.XcloudCostSourceID] ||
-				!ztapiStabilityDualPair20261211(snap.SourceModel, snap.ChannelIDs()) {
+				!ZTAPIUsesXcloudAlternateCost(snap.SourceModel, snap.ChannelIDs()) {
 				return "", nil, ErrZTAPIReferralNotReady
 			}
 			var alternate ZTAPIModelPriceSource
