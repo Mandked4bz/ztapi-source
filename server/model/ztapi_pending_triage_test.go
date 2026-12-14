@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/QuantumNous/new-api/common"
+	"github.com/QuantumNous/new-api/types"
 	"github.com/stretchr/testify/require"
 )
 
@@ -25,6 +26,12 @@ func TestZTAPIPendingTriageNeverReleasesUnobservedOrPartialStreams(t *testing.T)
 		{"partial text then upstream failure", `{"downstream_bytes_written":11,"upstream_terminal":"error","downstream_write_state":"not_completed"}`, "wire", 200, "C"},
 		{"client disconnect", `{"downstream_bytes_written":0,"downstream_write_state":"disconnected"}`, "", 0, "C"},
 		{"HTTP 200 without usage", `{"downstream_bytes_written":0}`, "wire", 200, "C"},
+		{"fast first-frame response failure", `{"downstream_bytes_written":103,"responses_failed_before_output":true,"upstream_terminal":"response.failed","downstream_write_state":"not_completed","upstream_attempt_ms":2999}`, "wire", 200, "A"},
+		{"fast zero-delivery response failure", `{"downstream_bytes_written":0,"upstream_terminal":"response.failed","downstream_write_state":"failed","upstream_attempt_ms":2999}`, "wire", 200, "A"},
+		{"slow response failure", `{"downstream_bytes_written":100,"responses_failed_before_output":true,"upstream_terminal":"response.failed","downstream_write_state":"not_completed","upstream_attempt_ms":3000}`, "wire", 200, "C"},
+		{"missing response terminal", `{"downstream_bytes_written":0,"upstream_terminal":"missing","downstream_write_state":"not_completed","upstream_attempt_ms":15}`, "wire", 200, "C"},
+		{"response failure after delivery", `{"downstream_bytes_written":30,"upstream_terminal":"response.failed","downstream_write_state":"not_completed","upstream_attempt_ms":15}`, "wire", 200, "C"},
+		{"response failure with usage observation", `{"downstream_bytes_written":0,"responses_failed_before_output":true,"upstream_terminal":"response.failed","downstream_write_state":"not_completed","upstream_attempt_ms":15,"usage_observations":1}`, "wire", 200, "C"},
 		{"complete with raw usage", `{"downstream_write_state":"complete","unverified_usage_observation":{"raw_numeric_usage":{"input_tokens":3}}}`, "wire", 200, "B"},
 		{"unpriced upstream work", `{"downstream_bytes_written":0,"unverified_usage_observation":{"raw_numeric_usage":{"input_tokens":3}}}`, "wire", 503, "C"},
 	}
@@ -66,6 +73,21 @@ func TestZTAPIPendingTriageNeverReleasesUnobservedOrPartialStreams(t *testing.T)
 			require.Error(t, err)
 			assertZTAPISettlementBalances(t, db, *row, 1000, 1000)
 		})
+	}
+}
+
+func TestZTAPIPendingResponsesFailureRejectsAnyNonzeroOrOmittedUsage(t *testing.T) {
+	n, ms, statement := int64(0), int64(15), false
+	e := &types.ZTAPIMeteringEvidence{DownstreamBytesWritten: &n, UpstreamAttemptMS: &ms,
+		NeedsSupplierStatement: &statement, UpstreamTerminal: "response.failed", DownstreamWriteState: "not_completed"}
+	a := ZTAPIRequestAttempt{HTTPStatus: 200, Protocol: "/hub/v1/responses"}
+	for _, body := range []string{
+		`{"prompt_tokens":1}`,
+		`{"input_tokens_details":{"cached_tokens":-1}}`,
+		`{"ztapi_billing_dimension_evidence":{"dimensions":[{"dimension":"tool_search","quantity":1}]}}`,
+		`{"ztapi_billing_dimension_evidence":{"omitted_dimensions":1}}`,
+	} {
+		require.False(t, ztapiPendingFastResponsesFailure(ZTAPIRequestSettlement{UsageJSON: body}, e, a))
 	}
 }
 

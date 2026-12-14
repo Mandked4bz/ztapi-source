@@ -146,6 +146,7 @@ func ResponsesHelper(c *gin.Context, info *relaycommon.RelayInfo) (newAPIError *
 	}
 
 	var httpResp *http.Response
+	attemptStarted := time.Now()
 	resp, err := adaptor.DoRequest(c, info, requestBody)
 	if err != nil {
 		return types.NewOpenAIError(err, types.ErrorCodeDoRequestFailed, http.StatusInternalServerError)
@@ -180,6 +181,7 @@ func ResponsesHelper(c *gin.Context, info *relaycommon.RelayInfo) (newAPIError *
 	usage, newAPIError := adaptor.DoResponse(c, httpResp, info)
 	if newAPIError != nil {
 		if usageDto, ok := usage.(*dto.Usage); ok && usageDto != nil && info.ZTAPIPublicationSnapshot != nil {
+			service.RecordZTAPIResponsesFailureDelivery(c, info, time.Since(attemptStarted))
 			service.PostTextConsumeQuota(c, info, usageDto, nil)
 		}
 		// reset status code 重置状态码
