@@ -280,6 +280,7 @@ describe('model-aware client setup', () => {
     const guide = await setup();
     select(guide, 'public-responses', 'codex');
     const code = guide.getByTestId('client-setup-code');
+    expect(code.textContent?.split('\n')[0]).toMatch(/^# .*第 1 行.*zt-/);
     expect(code).toHaveTextContent('model_provider = "ztapi"');
     expect(code).toHaveTextContent('model = "public-responses"');
     expect(code).toHaveTextContent('[model_providers.ztapi]');
@@ -291,6 +292,21 @@ describe('model-aware client setup', () => {
     expect(code).not.toHaveTextContent(/chat.completions|model_catalog_json|OPENAI_API_KEY|approval_policy/);
     expect(guide.getByRole('note', { name: '客户端接入状态' })).toHaveTextContent('未验证');
     expect(guide.getByText('POST /v1/responses')).toBeVisible();
+  });
+
+  it('offers the same persistent, hidden key setup and both diagnostics in the console', async () => {
+    const writeText = clipboard();
+    const guide = await setup();
+    select(guide, 'zt-claude-opus-5', 'codex');
+    expect(guide.getByTestId('client-setup-code')).toHaveTextContent('web_search = "live"');
+    guide.getByText('永久保存密钥').closest('details')?.setAttribute('open', '');
+    guide.getByText('先解决 Missing environment variable').closest('details')?.setAttribute('open', '');
+    fireEvent.click(guide.getByRole('button', { name: '复制 Linux / macOS / SSH 永久配置 示例' }));
+    await waitFor(() => expect(writeText).toHaveBeenCalledTimes(1));
+    expect(writeText.mock.calls[0][0]).toContain('read -r -s ztapi_key');
+    expect(writeText.mock.calls[0][0]).not.toMatch(/\becho\b|Set-ExecutionPolicy/);
+    expect(guide.getByText('A. 缺少 OPENAI_API_KEY')).toBeVisible();
+    expect(guide.getByText('B. 缺少 ZTAPI_API_KEY')).toBeVisible();
   });
 
   it('uses the origin without /v1 and API-key auth for Claude Code Messages', async () => {

@@ -28,6 +28,9 @@ export function SourceOffer() {
   const { t } = useLocale();
   const [attempt, setAttempt] = useState(0);
   const [state, setState] = useState<SourceState>({ status: 'loading' });
+  const frontSource = typeof document === 'undefined' ? null :
+    document.querySelector<HTMLMetaElement>('meta[name="ztapi-frontend-source"]')?.content;
+  const frontCommit = frontSource && /^[a-f0-9]{40}$/.test(frontSource) ? frontSource : null;
 
   useEffect(() => {
     let current = true;
@@ -68,6 +71,11 @@ export function SourceOffer() {
 
   return (
     <div className="docs-source-offer">
+      {frontCommit && (
+        <a href={`${sourceRepository}/tree/${frontCommit}`} target="_blank" rel="noopener noreferrer">
+          {t('获取本页前端对应源码')}<ExternalLink aria-hidden="true" size={16} />
+        </a>
+      )}
       {state.status === 'loading' && <p role="status">{t('正在加载对应源码...')}</p>}
       {state.status === 'error' && (
         <div role="alert">
@@ -81,7 +89,7 @@ export function SourceOffer() {
       {state.status === 'ready' && (
         <>
           <a href={state.url} target="_blank" rel="noopener noreferrer">
-            {t('获取当前版本对应源码')}<ExternalLink aria-hidden="true" size={16} />
+            {t(frontCommit && frontCommit !== state.commit ? '获取当前后端对应源码' : '获取当前版本对应源码')}<ExternalLink aria-hidden="true" size={16} />
           </a>
           <dl><div><dt>{t('源码提交')}</dt><dd><code>{state.commit}</code></dd></div></dl>
         </>

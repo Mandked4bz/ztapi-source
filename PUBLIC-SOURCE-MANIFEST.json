@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
-  "release_commit": "34c1620ef46dce873046245e5ae6b5173620916c",
+  "release_commit": "064c38f1a5836bfdb74c70bb309ed22fa2cce60e",
   "source_repository": "https://github.com/ffff582/ztapi-source",
-  "source_tag": "production-34c1620ef46dce873046245e5ae6b5173620916c",
+  "source_tag": "production-064c38f1a5836bfdb74c70bb309ed22fa2cce60e",
   "files": [
     {
       "path": ".dockerignore",
@@ -51,7 +51,7 @@
     },
     {
       "path": "MODIFICATIONS.md",
-      "sha256": "7c489ed1c4bb7e9603f6f8c706e293a3528f24e8665c2983007624d7a3c2ec5e",
+      "sha256": "9b25a982231862c2b273d5acc56138d75c87541a10ed61b8c7bd15614bcd9218",
       "size": 695
     },
     {
@@ -66,7 +66,7 @@
     },
     {
       "path": "SOURCE-OFFER.md",
-      "sha256": "87036d9f4c9061d0575775a807f31382792ba5c0c9c7642cb09b929c01d66b06",
+      "sha256": "72335b752cd047215675145165dcfa14850aff8a5e8d4820f17ffef12a0d9444",
       "size": 942
     },
     {
@@ -14341,13 +14341,13 @@
     },
     {
       "path": "web/console/src/features/docs/PublicDocsPage.test.tsx",
-      "sha256": "e08ebe7d680dae0d1fdb29cc645a4665312da7f997cda0fbd7743d8514726f90",
-      "size": 15799
+      "sha256": "5a5e5d709dac01a96fda11cc2e61a809a695b08a9d8cab08844c5b7f2da3d6ec",
+      "size": 18931
     },
     {
       "path": "web/console/src/features/docs/PublicDocsPage.tsx",
-      "sha256": "d0190d9e72101280bbc824b927e85c67d079f136323f8170ebc18c835090cb40",
-      "size": 33265
+      "sha256": "61f48b2c9a7ed15873be856eaa3a5611bad8fc6a1ad7c8b77e35f9c3b99919d3",
+      "size": 32964
     },
     {
       "path": "web/console/src/features/docs/SourceOffer.test.tsx",
@@ -14356,8 +14356,8 @@
     },
     {
       "path": "web/console/src/features/docs/SourceOffer.tsx",
-      "sha256": "2678c17b02350ad33c06c212a207958b87a39f35df38cac69f3ec5bc3deb8851",
-      "size": 3205
+      "sha256": "cac7631a8fde4bd2c160b8de64a713e6f29b81926c845623da837d66ca7b45b3",
+      "size": 3777
     },
     {
       "path": "web/console/src/features/docs/docs-manifest.json",
@@ -14366,13 +14366,18 @@
     },
     {
       "path": "web/console/src/features/docs/docs.css",
-      "sha256": "b19521ffc3a08c20e99c080f9ea4c40b4b6c8a8b9d1b6f0ba9762c1daaf0d82c",
-      "size": 11976
+      "sha256": "ee0a6f1d8b8306062cefb233640f53430bef7622b62bac87057b70d220f51a91",
+      "size": 13152
     },
     {
       "path": "web/console/src/features/guide/ClientSetupGuide.tsx",
-      "sha256": "fce0929aac0a02501c22f9768163d90069ee855777aff4c382322ee7cb73e8d8",
-      "size": 8491
+      "sha256": "73f7d3d20c0e08c69933c8b80110c523b3edd068ff2551d2a37b70947f800482",
+      "size": 9460
+    },
+    {
+      "path": "web/console/src/features/guide/CodexKeySetup.tsx",
+      "sha256": "dbb1958f01b72c8eab93e1a3dc13ececd6404418ecc602b498017a7d8cdc36f9",
+      "size": 3521
     },
     {
       "path": "web/console/src/features/guide/UsageGuidePage.test.tsx",
@@ -14386,18 +14391,18 @@
     },
     {
       "path": "web/console/src/features/guide/client-setup.test.tsx",
-      "sha256": "82d8194ae4165e5542444bf0462a068361d8f63f99fedb27d7e171be2733ca7b",
-      "size": 24986
+      "sha256": "5e9a1eb4fff11fef9d93ee2f978f69694c810500b7cce7e370ba10051c8ec975",
+      "size": 26054
     },
     {
       "path": "web/console/src/features/guide/client-setup.ts",
-      "sha256": "8e7de88e3804b01275d90aff99fc9dcafd43287f29c2c3823707eb85d49df43f",
-      "size": 15350
+      "sha256": "fa3a105c3959f9f5913093c4d5bb8d4bf8f96a22be7d5c2a02958a635753400d",
+      "size": 15393
     },
     {
       "path": "web/console/src/features/guide/codex-setup.ts",
-      "sha256": "0bfbbe8992e3ee79db935d5a1dfb8a543fc7354e78cae4e5ae018200e307fee7",
-      "size": 2034
+      "sha256": "0a53d79a288e5e4888924d6f69ea824f2e72f642afa7cff36681a7af23d8a820",
+      "size": 4791
     },
     {
       "path": "web/console/src/features/home/DashboardPreview.tsx",
@@ -15031,8 +15036,8 @@
     },
     {
       "path": "web/console/src/i18n/locale.tsx",
-      "sha256": "452d9f822fd6de4067d2b0345cbc2cc91cb051238d0500e578c22394879bb8c7",
-      "size": 106102
+      "sha256": "b0ff24571f080269c00789ce99ae1bab202534483952a3fb55ba60ee64d4e8e1",
+      "size": 113432
     },
     {
       "path": "web/console/src/main.tsx",

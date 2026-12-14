@@ -229,6 +229,76 @@
   overflow-wrap: anywhere;
 }
 
+.docs-codex-models {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  min-width: 0;
+}
+
+.docs-codex-models button {
+  display: grid;
+  gap: 2px;
+  min-height: 48px;
+  max-width: 100%;
+  padding: 6px 14px;
+  border: 1px solid var(--border);
+  border-radius: 28px;
+  background: var(--surface-2);
+  color: var(--text);
+  text-align: start;
+  font: inherit;
+  font-weight: 650;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+
+.docs-codex-models button small {
+  color: var(--text-2);
+  font-weight: 500;
+}
+
+.docs-codex-models button:hover,
+.docs-codex-models button[aria-pressed='true'] {
+  background: var(--brand-soft);
+  border-color: var(--brand);
+}
+
+.docs-codex-models button:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 2px;
+}
+
+.docs-codex-diagnosis {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.docs-codex-diagnosis ol {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.docs-codex-diagnosis li + li {
+  margin-top: 14px;
+}
+
+.docs-codex-key-setup pre {
+  max-height: 330px;
+}
+
+.docs-codex-key-setup p,
+.docs-codex-temporary p {
+  margin: 12px 0;
+  line-height: 1.7;
+  overflow-wrap: anywhere;
+}
+
+.docs-codex-temporary {
+  margin-top: 16px;
+}
+
 .docs-client-grid {
   display: grid;
   gap: 16px;
