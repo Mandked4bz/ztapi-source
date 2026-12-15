@@ -104,7 +104,7 @@ func (c haikuCounts) read(obj haikuObject, scope string) bool {
 		path := scope + name
 		var key string
 		switch path {
-		case "prompt_tokens_details", "input_tokens_details", "completion_tokens_details", "output_tokens_details",
+		case "prompt_tokens_details", "input_tokens_details", "completion_tokens_details", "output_tokens_details", "native.output_tokens_details",
 			"cache_creation", "native.cache_creation", "prompt_tokens_details.cache_creation", "input_tokens_details.cache_creation":
 			if string(raw) == "null" && (strings.HasSuffix(path, "_tokens_details") || strings.HasSuffix(path, "cache_creation")) {
 				continue
@@ -166,7 +166,9 @@ func (c haikuCounts) read(obj haikuObject, scope string) bool {
 			key = "5m"
 		case "claude_cache_creation_1_h_tokens", "cache_write_1h_tokens", "native.claude_cache_creation_1_h_tokens", "cache_creation.ephemeral_1h_input_tokens", "native.cache_creation.ephemeral_1h_input_tokens", "prompt_tokens_details.cache_creation.ephemeral_1h_input_tokens", "input_tokens_details.cache_creation.ephemeral_1h_input_tokens":
 			key = "1h"
-		case "prompt_tokens_details.text_tokens", "prompt_tokens_details.image_tokens", "prompt_tokens_details.audio_tokens", "input_tokens_details.text_tokens", "input_tokens_details.image_tokens", "input_tokens_details.audio_tokens", "completion_tokens_details.text_tokens", "completion_tokens_details.reasoning_tokens", "completion_tokens_details.image_tokens", "completion_tokens_details.audio_tokens", "output_tokens_details.text_tokens", "output_tokens_details.image_tokens", "output_tokens_details.audio_tokens", "output_tokens_details.reasoning_tokens":
+		case "native.output_tokens_details.thinking_tokens", "completion_tokens_details.reasoning_tokens", "output_tokens_details.reasoning_tokens":
+			key = "thinking"
+		case "prompt_tokens_details.text_tokens", "prompt_tokens_details.image_tokens", "prompt_tokens_details.audio_tokens", "input_tokens_details.text_tokens", "input_tokens_details.image_tokens", "input_tokens_details.audio_tokens", "completion_tokens_details.text_tokens", "completion_tokens_details.image_tokens", "completion_tokens_details.audio_tokens", "output_tokens_details.text_tokens", "output_tokens_details.image_tokens", "output_tokens_details.audio_tokens":
 			if string(raw) != "0" {
 				return false
 			}
@@ -232,7 +234,7 @@ func (p *HTTPProvider) haikuQuantities(raw json.RawMessage) (HaikuQuoteEvidence,
 		delete(c, "total")
 		delete(c, "output_alias")
 		c["input"] = inclusive
-		for _, k := range []string{"read", "write", "5m", "1h", "output"} {
+		for _, k := range []string{"read", "write", "5m", "1h", "output", "thinking"} {
 			if value, ok := n[k]; ok && !c.put(k, value) {
 				return q, false
 			}
@@ -260,6 +262,10 @@ func (p *HTTPProvider) haikuQuantities(raw json.RawMessage) (HaikuQuoteEvidence,
 	w1, has1 := c["1h"]
 	write, hasWrite := c["write"]
 	if !hasIn || !hasOut || !hasRead || ((!has5 || !has1) && !(hasWrite && write == w5+w1)) || hasWrite && write != w5+w1 {
+		return q, false
+	}
+	// Thinking is already part of the quoted output, never a new charge.
+	if c["thinking"] > out {
 		return q, false
 	}
 	if p.native {

@@ -204,3 +204,65 @@ func TestGrayHaikuNativeMessages(t *testing.T) {
 	_, err = NewHTTPProvider(cfg, nil)
 	require.Error(t, err)
 }
+
+func TestGrayHaikuNativeThinkingIsIncludedInOutput(t *testing.T) {
+	cfg := grayPriceConfig(t, nil)
+	cfg.Endpoint = strings.TrimSuffix(cfg.Endpoint, "/chat/completions") + "/messages"
+	var baseline string
+	for _, tc := range []struct {
+		name, extra string
+		ok          bool
+	}{
+		{"legacy", "", true},
+		{"zero", `,"output_tokens_details":{"thinking_tokens":0}`, true},
+		{"subset", `,"output_tokens_details":{"thinking_tokens":7}`, true},
+		{"negative", `,"output_tokens_details":{"thinking_tokens":-1}`, false},
+		{"over_output", `,"output_tokens_details":{"thinking_tokens":18}`, false},
+		{"unknown", `,"output_tokens_details":{"thinking_tokens":0,"new_meter":0}`, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			rt := grayTransport(func(req *http.Request) (*http.Response, error) {
+				require.Equal(t, "/v1/messages", req.URL.Path)
+				body := `{"type":"message","role":"assistant","content":[{"type":"text","text":"synthetic reply"}],"usage":{"input_tokens":13,"output_tokens":17,"cache_read_input_tokens":0,"cache_creation_input_tokens":0,"cache_creation":{},"service_tier":"standard","inference_geo":"global"` + tc.extra + `}}`
+				return &http.Response{StatusCode: 200, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(body))}, nil
+			})
+			p, err := NewHTTPProvider(cfg, &http.Client{Transport: rt})
+			require.NoError(t, err)
+			r, err := p.Complete(context.Background(), ProviderInput{})
+			if !tc.ok {
+				require.ErrorIs(t, err, errHaikuUsage)
+				require.Nil(t, r.QuoteCostU)
+				return
+			}
+			require.NoError(t, err)
+			q, ok := ReadHaikuQuote(FinancialUsage{Model: HaikuModel, InputTokenScope: "inclusive",
+				InputTokens: r.InputTokens, OutputTokens: r.OutputTokens, CacheReadTokens: r.CacheReadTokens,
+				UpstreamCredit: r.UpstreamCredit, QuoteCostU: r.QuoteCostU, QuoteEvidence: r.QuoteEvidence})
+			require.True(t, ok)
+			require.EqualValues(t, 17, q.Output)
+			if tc.name == "legacy" {
+				baseline = r.QuoteEvidence
+			} else {
+				require.Equal(t, baseline, r.QuoteEvidence)
+			}
+		})
+	}
+}
+
+func TestGrayHaikuWrappedThinkingMustAgree(t *testing.T) {
+	native := strings.TrimSuffix(grayNative, "}}") + `,"output_tokens_details":{"thinking_tokens":7}}}`
+	prefix := `{"prompt_tokens":28,"completion_tokens":17,"output_tokens_details":{"reasoning_tokens":`
+	for _, tc := range []struct {
+		count string
+		ok    bool
+	}{{"7", true}, {"8", false}} {
+		r, err := grayMock(t, prefix+tc.count+`},`+native+"}", nil).Complete(context.Background(), ProviderInput{})
+		if !tc.ok {
+			require.ErrorIs(t, err, errHaikuUsage)
+			require.Nil(t, r.QuoteCostU)
+			continue
+		}
+		require.NoError(t, err)
+		require.Equal(t, "0.00008288", *r.QuoteCostU)
+	}
+}

@@ -4,7 +4,6 @@ package telegram
 import (
 	"context"
 	"crypto/sha256"
-	"encoding/binary"
 	"encoding/hex"
 	"errors"
 	"fmt"
@@ -158,9 +157,6 @@ func (w *Worker) Step(ctx context.Context) (stepErr error) {
 	if err = w.ingest(ctx, updates); err != nil {
 		return err
 	}
-	if err = w.prepareContextBatches(ctx); err != nil {
-		return err
-	}
 	var rows []inbox
 	if w.db.WithContext(ctx).Where("state IN ?", []string{"queued", "admitted", "dispatched"}).Order("update_id ASC").Limit(20).Find(&rows).Error != nil {
 		return errors.New("Telegram inbox unavailable")
@@ -227,9 +223,6 @@ func (w *Worker) persistCapture(ctx context.Context, tx *gorm.DB, row inbox, not
 	if insert.Error != nil || insert.RowsAffected == 0 {
 		return insert.Error
 	}
-	if row.Command == "welcome" {
-		return w.queueWelcome(ctx, tx, row)
-	}
 	state, kind, body := "held", "reply", interruptedReply
 	if notice != "" {
 		state, kind, body = "pending", "notice", notice
@@ -240,12 +233,9 @@ func (w *Worker) persistCapture(ctx context.Context, tx *gorm.DB, row inbox, not
 }
 
 func (w *Worker) capture(update Update) inbox {
-	if row, handled := w.captureWelcome(update); handled {
-		return row
-	}
 	row := inbox{UpdateID: update.UpdateID, State: "done", CreatedAt: w.now()}
 	m := update.Message
-	if m == nil || m.From == nil || m.From.IsBot || m.From.ID <= 0 || int64(int(m.From.ID)) != m.From.ID {
+	if m == nil || len(m.NewChatMembers) > 0 || m.From == nil || m.From.IsBot || m.From.ID <= 0 || int64(int(m.From.ID)) != m.From.ID {
 		return row
 	}
 	row.ChatID, row.SenderID, row.MessageID, row.ThreadID, row.Date = m.Chat.ID, m.From.ID, m.MessageID, m.MessageThreadID, m.Date
@@ -260,6 +250,10 @@ func (w *Worker) capture(update Update) inbox {
 		entities = m.CaptionEntities
 	}
 	row.Command = w.command(text)
+	row.Directed = !row.IsGroup || w.mentioned(text, entities) || (m.ReplyToMessage != nil && m.ReplyToMessage.From != nil && m.ReplyToMessage.From.ID == w.cfg.BotID)
+	if w.stopRequested(text) || row.IsGroup && !row.Directed && !groupControl(row.Command) {
+		return inbox{UpdateID: update.UpdateID, State: "done", CreatedAt: row.CreatedAt}
+	}
 	if !row.IsGroup && row.Command == "start" {
 		parts := strings.Fields(text)
 		row.BindingAttempt = len(parts) > 1
@@ -274,7 +268,6 @@ func (w *Worker) capture(update Update) inbox {
 			}
 		}
 	}
-	row.Directed = !row.IsGroup || w.mentioned(text, entities) || (m.ReplyToMessage != nil && m.ReplyToMessage.From != nil && m.ReplyToMessage.From.ID == w.cfg.BotID)
 	row.OtherTarget = m.ReplyToMessage != nil && m.ReplyToMessage.From != nil && m.ReplyToMessage.From.ID != w.cfg.BotID && m.ReplyToMessage.From.ID != m.From.ID
 	for _, entity := range entities {
 		if entity.Type == "text_mention" && entity.User != nil && entity.User.ID != w.cfg.BotID && entity.User.ID != m.From.ID {
@@ -293,7 +286,7 @@ func (w *Worker) capture(update Update) inbox {
 			}
 		}
 	}
-	row.Credential = w.hasCredentials(text)
+	row.Credential = w.hasCredentials(text) || (row.IsGroup || row.Command != "start") && bindingSecretOutput.MatchString(text)
 	row.Sensitive = sensitive(text)
 	row.Invalid = !utf8.ValidString(text) || utf8.RuneCountInString(text) > 4000
 	row.Text = w.clean(text)
@@ -303,6 +296,8 @@ func (w *Worker) capture(update Update) inbox {
 	if row.Credential {
 		row.Text = "[credential omitted]"
 		row.BindToken = ""
+	} else if row.IsGroup && privateGroupInput(text) {
+		row.Text = privateInputOmitted
 	}
 	if len(m.Photo) > 0 {
 		var largest int64
@@ -349,6 +344,9 @@ func (w *Worker) process(ctx context.Context, row inbox) error {
 		return w.complete(cleanup, row, text, "answer")
 	}
 	gray := w.isGray(row)
+	if w.stopRequested(row.Text) || row.IsGroup && !groupControl(row.Command) && (!row.Directed || row.CreatedAt.Before(w.startedAt)) {
+		return w.ignore(ctx, row)
+	}
 	if gray && row.Command != "support_on" && row.Command != "support_off" && !row.ContextPrepared {
 		return w.complete(ctx, row, busyReply, "notice")
 	}
@@ -390,8 +388,8 @@ func (w *Worker) process(ctx context.Context, row inbox) error {
 	var proof grayAdmission
 	if gray {
 		// Old/uninspected inbox rows must never inherit authorization on upgrade.
-		if !row.Directed || row.OtherTarget || !w.freshContext(row) {
-			return w.complete(ctx, row, busyReply, "notice")
+		if !w.freshContext(row) {
+			return w.ignore(ctx, row)
 		}
 		err = w.db.WithContext(ctx).Where("update_id = ? AND sender_id = ? AND approved = ?", row.UpdateID, row.SenderID, true).Take(&proof).Error
 		if errors.Is(err, gorm.ErrRecordNotFound) {
@@ -402,26 +400,11 @@ func (w *Worker) process(ctx context.Context, row inbox) error {
 		}
 	}
 	route := w.routeFor(row)
-	if !row.Directed {
-		if err := w.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error { return w.activateFollowup(tx, &row) }); err != nil {
-			return errors.New("Telegram continuation admission unavailable")
-		}
-	}
-	if !row.Directed {
-		fresh := time.Unix(row.Date, 0)
-		if row.OtherTarget || strings.HasPrefix(strings.TrimSpace(row.Text), "/") || row.FileID != "" || fresh.Before(w.now().Add(-2*time.Minute)) || fresh.Before(w.startedAt.Add(-30*time.Second)) || fresh.After(w.now().Add(30*time.Second)) || !casualSelected(w.cfg.BotID, row.UpdateID, row.ChatID, row.MessageID) {
-			return w.ignore(ctx, row)
-		}
-		claim := w.db.WithContext(ctx).Model(&group{}).Where("chat_id = ? AND enabled = ? AND (last_casual_at IS NULL OR last_casual_at <= ?)", row.ChatID, true, w.now().Add(-30*time.Minute)).Update("last_casual_at", w.now())
-		if claim.Error != nil {
-			return errors.New("Telegram casual admission unavailable")
-		}
-		if claim.RowsAffected != 1 {
-			return w.ignore(ctx, row)
-		}
-	}
 	if row.Credential {
 		return w.complete(ctx, row, credentialReply, "notice")
+	}
+	if row.IsGroup && (row.Text == privateInputOmitted || privateGroupInput(row.Text)) {
+		return w.complete(ctx, row, privateReply, "notice")
 	}
 	if row.Invalid {
 		return w.complete(ctx, row, "消息过长或附件格式不支持。"+imageReply, "notice")
@@ -442,9 +425,6 @@ func (w *Worker) process(ctx context.Context, row inbox) error {
 			return e
 		}
 	}
-	if gray && publicPrivateField.MatchString(row.Text) {
-		return w.complete(ctx, row, privateReply, "notice")
-	}
 	if w.cfg.AdmitWrite != nil && w.cfg.AdmitWrite() != nil {
 		return w.complete(ctx, row, busyReply, "notice")
 	}
@@ -458,6 +438,11 @@ func (w *Worker) process(ctx context.Context, row inbox) error {
 	if knowledgeErr != nil || len(knowledge) > 60*1024 {
 		_ = w.alert(ctx, "knowledge", "Telegram 客服公开知识源暂时不可用。")
 		return w.complete(ctx, row, "公开业务资料暂时不可用，无法确认动态信息。请稍后再试或登录站内咨询。", "notice")
+	}
+	if row.IsGroup && row.FileID == "" && publicPriceQuestion.MatchString(row.Text) {
+		if quote := support.PublicModelPriceReply(knowledge, row.Text); quote != "" {
+			return w.complete(ctx, row, quote, "notice")
+		}
 	}
 	var image *support.ImageInput
 	var ocr string
@@ -608,7 +593,12 @@ func (w *Worker) completeWithGeneration(ctx context.Context, row inbox, text, ki
 }
 
 func (w *Worker) ignore(ctx context.Context, row inbox) error {
-	if w.db.WithContext(ctx).Model(&inbox{}).Where("update_id = ?", row.UpdateID).Updates(map[string]any{"state": "done", "file_id": ""}).Error != nil {
+	if w.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if err := tx.Model(&outbox{}).Where("update_id = ? AND state = ?", row.UpdateID, "held").Update("state", "suppressed").Error; err != nil {
+			return err
+		}
+		return tx.Model(&inbox{}).Where("update_id = ?", row.UpdateID).Updates(map[string]any{"state": "done", "file_id": "", "bind_token": ""}).Error
+	}) != nil {
 		return errors.New("Telegram inbox completion failed")
 	}
 	return nil
@@ -647,16 +637,10 @@ func (w *Worker) flush(ctx context.Context) error {
 			return ctx.Err()
 		}
 		if row.Kind == "welcome" {
-			enabled, err := w.enabled(ctx, row.ChatID)
-			if err != nil {
-				return err
+			if err := w.db.WithContext(ctx).Model(&outbox{}).Where("key = ? AND state = ?", row.Key, "pending").Update("state", "suppressed").Error; err != nil {
+				return errors.New("Telegram welcome suppression failed")
 			}
-			if !enabled {
-				if err := w.db.WithContext(ctx).Model(&outbox{}).Where("key = ? AND state = ?", row.Key, "pending").Update("state", "suppressed").Error; err != nil {
-					return errors.New("Telegram welcome suppression failed")
-				}
-				continue
-			}
+			continue
 		}
 		if (row.Kind == "alert" || row.Kind == "intake_owner" || pollStatusKind(row.Kind)) && row.ChatID != w.cfg.OwnerID {
 			return errors.New("Telegram private alert target rejected")
@@ -741,11 +725,7 @@ func conversationKey(message *Message) string {
 }
 func callKey(botID, updateID int64) string { return fmt.Sprintf("tg-update:%d:%d", botID, updateID) }
 func replyKey(updateID int64) string       { return fmt.Sprintf("reply:%d", updateID) }
-func casualSelected(botID, updateID, chatID int64, messageID int) bool {
-	sum := sha256.Sum256([]byte(fmt.Sprintf("%d:%d:%d:%d", botID, updateID, chatID, messageID)))
-	return binary.BigEndian.Uint64(sum[:8])%40 == 0
-}
-func (w *Worker) now() time.Time { return w.cfg.Now().UTC() }
+func (w *Worker) now() time.Time           { return w.cfg.Now().UTC() }
 
 func (w *Worker) command(text string) string {
 	parts := strings.Fields(text)

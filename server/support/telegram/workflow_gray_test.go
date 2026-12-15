@@ -471,7 +471,7 @@ func TestGrayOCRRequestIDUsesPublicWorkflowBeforeInference(t *testing.T) {
 						user.WriteString(body)
 					}
 				}
-				if !strings.Contains(sys.String(), "<trusted_public_diagnosis>") || !strings.Contains(sys.String(), "zt-model") || !strings.Contains(sys.String(), "待核") || strings.Contains(sys.String(), "synthetic-untrusted-marker") || strings.Contains(sys.String(), "hidden-private-marker") || !strings.Contains(user.String(), ocr) || !strings.Contains(user.String(), "fixture-caption") {
+				if !strings.Contains(sys.String(), "<trusted_public_diagnosis>") || !strings.Contains(sys.String(), "zt-model") || !strings.Contains(sys.String(), "HTTP 503") || strings.Contains(sys.String(), "待核") || strings.Contains(sys.String(), "synthetic-untrusted-marker") || strings.Contains(sys.String(), "hidden-private-marker") || !strings.Contains(user.String(), ocr) || !strings.Contains(user.String(), "fixture-caption") {
 					t.Fatal("public evidence, screenshot caption and OCR were not kept in their correct roles")
 				}
 				switch mode {
@@ -498,7 +498,7 @@ func TestGrayOCRRequestIDUsesPublicWorkflowBeforeInference(t *testing.T) {
 					replies = append(replies, m.Text)
 				}
 			}
-			if len(replies) != 1 || !strings.Contains(replies[0], "HTTP 503") || !strings.Contains(replies[0], "结算：待核") || strings.Contains(replies[0], "已结算") || strings.Contains(replies[0], "123.45") || strings.Contains(replies[0], "hidden-private-marker") {
+			if len(replies) != 1 || !strings.Contains(replies[0], "HTTP 503") || !strings.Contains(replies[0], bindingURL) || strings.Contains(replies[0], "结算") || strings.Contains(replies[0], "待核") || strings.Contains(replies[0], "123.45") || strings.Contains(replies[0], "hidden-private-marker") {
 				t.Fatal("missing or corrupted deterministic public diagnosis")
 			}
 			if mode == "technical" && !strings.Contains(replies[0], "接口地址") {

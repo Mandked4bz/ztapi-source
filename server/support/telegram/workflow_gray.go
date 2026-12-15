@@ -116,6 +116,9 @@ func (w *Worker) grayWorkflow(ctx context.Context, row inbox) (bool, error) {
 		return false, nil
 	}
 	say := func(text string) (bool, error) { return true, w.grayComplete(ctx, row, "gray_notice", text, "") }
+	if row.IsGroup && privateGroupInput(row.Text) {
+		return say(privateReply)
+	}
 	id, hasID := grayReadID(row)
 	modelText := row.Text
 	if id != "" {
@@ -162,10 +165,10 @@ func (w *Worker) grayWorkflow(ctx context.Context, row inbox) (bool, error) {
 		}
 		return say(s)
 	}
-	if publicPrivateField.MatchString(row.Text) || bindingSecretOutput.MatchString(row.Text) || grayCapabilityInText.MatchString(row.Text) || internalDisclosure.MatchString(row.Text) {
-		return say("请移除个人账户、金额、联系方式和内部信息后，仅提供排障所需的报错。")
+	if grayCapabilityInText.MatchString(row.Text) {
+		return say(privateReply)
 	}
-	if model != "" && (grayFault.MatchString(row.Text) || grayHealthAsk.MatchString(row.Text)) {
+	if model != "" && !publicPriceQuestion.MatchString(row.Text) && (grayFault.MatchString(row.Text) || grayHealthAsk.MatchString(row.Text)) {
 		s, e := w.grayHealth(ctx, row, model, "")
 		if e != nil {
 			return true, e
@@ -186,27 +189,19 @@ func (w *Worker) grayPublicSummary(ctx context.Context, row inbox, id string) (s
 	if err != nil || d == nil || w.grayModel(d.Model) == "" {
 		return grayNoRecord, nil
 	}
-	date, status, settlement := "未知", "未知", "未知"
+	date, status := "未知", "未知"
 	if at, e := time.Parse(time.RFC3339, d.Time); e == nil {
 		date = at.UTC().Format(time.RFC3339)
 	}
 	if d.HTTPStatus >= 100 && d.HTTPStatus <= 599 {
 		status = strconv.Itoa(d.HTTPStatus)
 	}
-	switch d.Settlement {
-	case "settled":
-		settlement = "已结算"
-	case "released":
-		settlement = "已全额释放"
-	case "pending":
-		settlement = "待核"
-	}
 	if d.HTTPStatus == 403 || d.HTTPStatus >= 500 && d.HTTPStatus <= 599 {
 		if _, e := w.grayHealth(ctx, row, d.Model, id); e != nil {
 			return "", e
 		}
 	}
-	return fmt.Sprintf("公开请求状态：模型 %s；时间 %s；HTTP %s；结算：%s。", d.Model, date, status, settlement), nil
+	return fmt.Sprintf("公开请求状态：模型 %s；时间 %s；HTTP %s。账务详情请登录 %s 查看。", d.Model, date, status, bindingURL), nil
 }
 
 func (w *Worker) grayImageReference(ctx context.Context, row inbox, ocr string) (string, error) {

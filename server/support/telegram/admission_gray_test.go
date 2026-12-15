@@ -52,49 +52,16 @@ func grayPhoto(h *harness, id, sender int64, caption string) Update {
 	return u
 }
 
-func TestGrayLocalIntent(t *testing.T) {
-	for _, s := range strings.Split("用不了|发不出去|没反应|一直转圈|卡死|卡住|断流|连不上|超时|怎么填|怎么配|接口地址|中转地址|base url|充了没到|没到账|怎么充|客服|有人吗|API 报错|模型价格|客户端接入|HTTP 429|request_id|充值|扣款|余额", "|") {
-		if !grayIntent(s) {
-			t.Fatal("missing synthetic support intent:", s)
-		}
-	}
-	if grayIntent("晚上吃什么") {
-		t.Fatal("ordinary chatter admitted")
-	}
-}
-
-func TestGrayUndirectedPhrasesReachInbox(t *testing.T) {
-	h, _, _ := grayHarness(t, func(context.Context, *support.ImageInput) (string, error) { return "", nil })
-	items := strings.Fields("用不了 发不出去 没反应 一直转圈 卡死 卡住 断流 连不上 超时 怎么填 怎么配 接口地址 中转地址 充了没到 没到账 怎么充 客服 有人吗 请求号 截图 支付失败")
-	items = append(items, "base url", "Claude Code", "Cursor", "Cherry Studio", "GPT-5.6", "/v1/messages")
-	var batch []Update
-	for i, s := range items {
-		batch = append(batch, h.message(int64(i+2), int64(100+i), s))
-	}
-	if err := h.worker.ingest(context.Background(), batch); err != nil {
-		t.Fatal(err)
-	}
+func TestGrayUndirectedPhrasesDoNotConsumeAdmission(t *testing.T) {
+	h, p, downloads := grayHarness(t, func(context.Context, *support.ImageInput) (string, error) { return "HTTP 503", nil })
+	h.step(h.message(2, h.cfg.OwnerID, "🔥 ZTAPI 更新 | 新旗舰 zt-gpt-6.3-astra 上线，$2 / 10 U / 9 元，Codex / Claude / 客户端 / 渠道"),
+		h.message(3, 9, "Claude Code 报错 HTTP 429"), grayPhoto(h, 4, 10, "接口错误"))
 	var n int64
-	if err := h.db.Model(&inbox{}).Where("update_id >= ? AND directed = ? AND state = ?", 2, true, "queued").Count(&n).Error; err != nil || n != int64(len(items)) {
-		t.Fatal("unmentioned support phrase or client did not reach durable intake")
+	if err := h.db.Model(&grayAdmission{}).Count(&n).Error; err != nil || n != 0 || p.calls != 0 || h.provider.calls != 0 || *downloads != 0 || len(h.sent) != 0 {
+		t.Fatal("unaddressed traffic took a slot, downloaded media or received a reply")
 	}
-}
-
-func TestGrayClientModelAndProtocolAliases(t *testing.T) {
-	for _, s := range []string{
-		"Codex CLI", "Claude Code", "Claude Desktop", "Cursor", "Cherry Studio", "cherry-studio", "CherryStudio",
-		"OpenAI SDK", "Anthropic SDK", "OpenCode", "Cline", "Roo Code", "OpenClaw", "Chatbox",
-		"GPT-5.6", "gpt4o", "ChatGPT", "claude-haiku-5-5", "Sonnet", "Opus", "DeepSeek-V4", "Gemini 3", "Grok", "Qwen3", "千问", "GLM-5", "Kimi", "MiniMax",
-		"zt-claude-opus-5", "/v1/chat/completions", "/v1/messages", "/v1/responses", "bc805c91-265c-41b6-809b-d8f258f6b3af",
-	} {
-		if !grayIntent(s) {
-			t.Error("missing synthetic client/model/protocol alias:", s)
-		}
-	}
-	for _, s := range []string{"晚饭吃什么", "pseudocursorish", "gptastic", "纸上画了一个圆"} {
-		if grayIntent(s) {
-			t.Error("admitted unrelated text")
-		}
+	if err := h.db.Model(&inbox{}).Where("update_id >= ? AND state = ? AND text = ?", 2, "done", "").Count(&n).Error; err != nil || n != 3 {
+		t.Fatal("silent updates were not durably consumed")
 	}
 }
 
@@ -123,6 +90,7 @@ func TestGrayImagePrivacyBeforePersistence(t *testing.T) {
 			case "ordinary":
 				u.Message.Caption = ""
 			case "other-target":
+				u.Message.Caption = ""
 				u.Message.ReplyToMessage = &Message{From: &User{ID: 99}}
 			case "stale":
 				u.Message.Date -= 180
@@ -144,7 +112,7 @@ func TestGrayImagePrivacyBeforePersistence(t *testing.T) {
 				t.Fatal("rejected update retained content or reached a provider")
 			}
 			switch mode {
-			case "caption-secret", "other-target", "stale", "bot", "disabled", "outside":
+			case "caption-secret", "other-target", "ordinary", "stale", "bot", "disabled", "outside":
 				if *downloads != 0 {
 					t.Fatal("retrieved excluded media")
 				}
@@ -160,7 +128,7 @@ func TestGrayImagePrivacyBeforePersistence(t *testing.T) {
 func TestGrayFullImageAndOCRReachOnlyGrayRoute(t *testing.T) {
 	h, p, _ := grayHarness(t, func(context.Context, *support.ImageInput) (string, error) { return "HTTP 502 gateway error", nil })
 	h.fileData = append(h.fileData, []byte("synthetic-trailing-metadata")...)
-	h.step(grayPhoto(h, 2, 9, ""))
+	h.step(grayPhoto(h, 2, 9, "@ztapi_bot"))
 	if p.calls != 1 || h.provider.calls != 0 {
 		t.Fatal("wrong model routing")
 	}
@@ -192,19 +160,19 @@ func TestGrayFullImageAndOCRReachOnlyGrayRoute(t *testing.T) {
 	}
 }
 
-func TestGrayPhotoNeedsSameTroubleshootingActor(t *testing.T) {
+func TestGrayPhotoNeedsDirectAddressEvenInTroubleshootingContext(t *testing.T) {
 	h, p, _ := grayHarness(t, func(context.Context, *support.ImageInput) (string, error) { return "neutral synthetic screenshot", nil })
-	h.step(h.message(2, 9, "连不上"))
+	h.step(h.message(2, 9, "@ztapi_bot 连不上"))
 	other := grayPhoto(h, 3, 10, "")
 	topic := grayPhoto(h, 4, 9, "")
 	topic.Message.MessageThreadID = 2
 	h.step(other, topic, grayPhoto(h, 5, 9, ""))
-	if p.calls != 2 || p.inputs[1].Image == nil {
-		t.Fatal("incorrect context scope")
+	if p.calls != 1 {
+		t.Fatal("history authorized an undirected image")
 	}
 	h.now = h.now.Add(3 * time.Minute)
 	h.step(grayPhoto(h, 6, 9, ""))
-	if p.calls != 2 {
+	if p.calls != 1 {
 		t.Fatal("expired context admitted image")
 	}
 }
@@ -215,7 +183,7 @@ func TestGraySlidingWindowsBeforeMediaAndReplay(t *testing.T) {
 	start := h.now
 	for batch := 0; batch < 5; batch++ {
 		for j := 0; j < 4; j++ {
-			u := grayPhoto(h, id, 9, "")
+			u := grayPhoto(h, id, 9, "@ztapi_bot")
 			h.step(u)
 			h.step(u)
 			id++
@@ -226,18 +194,18 @@ func TestGraySlidingWindowsBeforeMediaAndReplay(t *testing.T) {
 		h.now = h.now.Add(time.Minute)
 		h.restart()
 	}
-	h.step(grayPhoto(h, id, 9, ""))
+	h.step(grayPhoto(h, id, 9, "@ztapi_bot"))
 	id++
 	if *downloads != 15 {
 		t.Fatal("hourly limit lost on restart")
 	}
-	h.step(grayPhoto(h, id, 10, ""))
+	h.step(grayPhoto(h, id, 10, "@ztapi_bot"))
 	id++
 	if *downloads != 16 {
 		t.Fatal("different actor throttled")
 	}
 	h.now = start.Add(time.Hour)
-	h.step(grayPhoto(h, id, 9, ""))
+	h.step(grayPhoto(h, id, 9, "@ztapi_bot"))
 	if *downloads != 17 {
 		t.Fatal("hour boundary failed")
 	}
@@ -247,8 +215,8 @@ func TestGrayHistoryOnlyRecentTrouble(t *testing.T) {
 	h, p, _ := grayHarness(t, func(context.Context, *support.ImageInput) (string, error) { return "HTTP 503", nil })
 	h.step(h.message(2, 9, "@ztapi_bot synthetic-old-marker"))
 	h.now = h.now.Add(4 * time.Minute)
-	h.step(h.message(3, 9, "连不上 synthetic-recent-marker"))
-	h.step(grayPhoto(h, 4, 9, ""))
+	h.step(h.message(3, 9, "@ztapi_bot 连不上 synthetic-recent-marker"))
+	h.step(grayPhoto(h, 4, 9, "@ztapi_bot"))
 	if p.calls != 3 {
 		t.Fatal("missing gray request")
 	}
@@ -260,23 +228,24 @@ func TestGrayHistoryOnlyRecentTrouble(t *testing.T) {
 
 func TestGrayRecoveryChangedImageNeverDispatched(t *testing.T) {
 	h, p, downloads := grayHarness(t, func(context.Context, *support.ImageInput) (string, error) { return "HTTP 503", nil })
-	u := grayPhoto(h, 2, 9, "")
+	u := grayPhoto(h, 2, 9, "@ztapi_bot")
 	if err := h.worker.ingest(context.Background(), []Update{u}); err != nil {
 		t.Fatal(err)
 	}
+	h.now = h.now.Add(time.Second)
 	h.restart()
 	h.fileData = testImage(t, "jpeg")
 	h.step(u)
-	if p.calls != 0 || *downloads != 2 {
+	if p.calls != 0 || *downloads != 1 {
 		t.Fatal("recovery reused unverified replacement image")
 	}
 }
 
 func TestGrayProductReplyKeepsTroubleshootingContext(t *testing.T) {
 	h, p, _ := grayHarness(t, func(context.Context, *support.ImageInput) (string, error) { return "neutral synthetic screenshot", nil })
-	h.step(h.message(2, 9, "一直转圈"))
-	h.step(h.message(3, 9, "Cherry Studio"))
-	h.step(grayPhoto(h, 4, 9, ""))
+	h.step(h.message(2, 9, "@ztapi_bot 一直转圈"))
+	h.step(h.message(3, 9, "@ztapi_bot Cherry Studio"))
+	h.step(grayPhoto(h, 4, 9, "@ztapi_bot"))
 	if p.calls != 3 || p.inputs[2].Image == nil {
 		t.Fatal("client-only answer broke recent troubleshooting context")
 	}
