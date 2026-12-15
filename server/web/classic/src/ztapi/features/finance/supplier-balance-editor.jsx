@@ -3,6 +3,12 @@ import { Pencil } from 'lucide-react';
 import { adminRequest } from '../../auth/admin-session.js';
 
 const valid = (s) => /^[0-9]{1,10}(?:\.[0-9]{1,12})?$/.test(s) && Number(s) <= 1_000_000_000;
+const canonical = (s) => s.replace(/^0+(?=\d)/, '').replace(/(\.\d*?)0+$/, '$1').replace(/\.$/, '');
+const balanceFields = [
+  ['yunxin_points', '云信剩余积分', '积分'],
+  ['xcloud_nominal_usd', 'Xcloud 剩余名义美元', '名义美元'],
+  ['qianxing_nominal_usd', '乾行面板美元', '面板美元'],
+];
 
 export default function SupplierBalanceEditor({ current, initialDraft, onSaved, saving, onSaving }) {
   const [draft, setDraft] = useState(null);
@@ -12,6 +18,13 @@ export default function SupplierBalanceEditor({ current, initialDraft, onSaved, 
   const modal = useRef(null);
   const title = useId();
   const isOpen = draft !== null;
+  const changes = draft ? Object.fromEntries(balanceFields.flatMap(([key]) => {
+    const before = draft.initial[key] ?? '';
+    const value = draft.values[key];
+    return (!draft.revision && key !== 'qianxing_nominal_usd') || canonical(before) !== canonical(value)
+      ? [[key, value]] : [];
+  })) : {};
+  const canSave = Object.keys(changes).length > 0 && Object.values(changes).every(valid);
 
   useEffect(() => {
     const el = modal.current;
@@ -33,7 +46,7 @@ export default function SupplierBalanceEditor({ current, initialDraft, onSaved, 
   };
   const save = async (event) => {
     event.preventDefault();
-    if (!draft || saving || conflict || !valid(draft.points) || !valid(draft.nominal)) return;
+    if (!draft || saving || conflict || !canSave) return;
     onSaving(true);
     setError('');
     try {
@@ -41,7 +54,7 @@ export default function SupplierBalanceEditor({ current, initialDraft, onSaved, 
         method: 'PUT',
         url: '/api/admin/operating-pnl/supplier-balances',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ yunxin_points: draft.points, xcloud_nominal_usd: draft.nominal, expected_revision: draft.revision }),
+        body: JSON.stringify({ ...changes, expected_revision: draft.revision }),
       });
       setDraft(null);
       onSaved();
@@ -57,8 +70,8 @@ export default function SupplierBalanceEditor({ current, initialDraft, onSaved, 
   return (
     <>
       <button ref={opener} type='button' className='ztapi-user-secondary-button' disabled={saving} onClick={() => setDraft({
-        points: current?.yunxin_points ?? initialDraft?.yunxin_points ?? '',
-        nominal: current?.xcloud_nominal_usd ?? initialDraft?.xcloud_nominal_usd ?? '',
+        values: Object.fromEntries(balanceFields.map(([key]) => [key, String(current?.[key] ?? initialDraft?.[key] ?? '')])),
+        initial: current ?? {},
         revision: current?.revision ?? '',
       })}>
         <Pencil size={14} aria-hidden='true' />登记余额快照
@@ -71,25 +84,19 @@ export default function SupplierBalanceEditor({ current, initialDraft, onSaved, 
           <form className='ztapi-user-inline-form ztapi-pnl-supplier-form' onSubmit={save}>
             <h2 id={title}>登记供应商余额</h2>
             <p className='v3-sub'>手工登记的快照只用于估算可用天数，不会记账。</p>
-            <div className='v3-field'>
-              <label htmlFor={`${title}-points`}>云信剩余积分</label>
+            {balanceFields.map(([key, label, unit]) => <div className='v3-field' key={key}>
+              <label htmlFor={`${title}-${key}`}>{label}</label>
               <span className='v3-input'>
-              <input id={`${title}-points`} inputMode='decimal' maxLength={23} required value={draft.points} disabled={saving || conflict}
-                onChange={(event) => setDraft({ ...draft, points: event.target.value })} />
-              <span className='v3-unit' aria-hidden='true'>积分</span></span>
-            </div>
-            <div className='v3-field'>
-              <label htmlFor={`${title}-nominal`}>Xcloud 剩余名义美元</label>
-              <span className='v3-input'>
-              <input id={`${title}-nominal`} inputMode='decimal' maxLength={23} required value={draft.nominal} disabled={saving || conflict}
-                onChange={(event) => setDraft({ ...draft, nominal: event.target.value })} />
-              <span className='v3-unit' aria-hidden='true'>名义美元</span></span>
-            </div>
+                <input id={`${title}-${key}`} inputMode='decimal' maxLength={23} required={key !== 'qianxing_nominal_usd'} value={draft.values[key]} disabled={saving || conflict}
+                  onChange={(event) => setDraft({ ...draft, values: { ...draft.values, [key]: event.target.value } })} />
+                <span className='v3-unit' aria-hidden='true'>{unit}</span>
+              </span>
+            </div>)}
             <p className='v3-hint'>按近 7 个完整日的报价成本估算，超过 24 小时的快照会标为过期。</p>
             {error ? <p role='alert'>{error}</p> : null}
             <div className='ztapi-ops-actions v3-dialog-actions'>
               <button type='button' className='ztapi-user-secondary-button v3-btn' disabled={saving} onClick={dismiss}>取消</button>
-              <button type='submit' className='ztapi-user-primary-button v3-btn v3-primary' disabled={saving || conflict || !valid(draft.points) || !valid(draft.nominal)}>
+              <button type='submit' className='ztapi-user-primary-button v3-btn v3-primary' disabled={saving || conflict || !canSave}>
                 {saving ? '正在保存…' : '保存快照'}
               </button>
             </div>

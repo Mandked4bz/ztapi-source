@@ -16,6 +16,7 @@ import (
 	"github.com/google/uuid"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
+	"gorm.io/gorm/logger"
 )
 
 var ErrZTAPIFinanceAlertInvalid = errors.New("invalid finance alert operation")
@@ -53,6 +54,11 @@ func MigrateZTAPIFinanceAlerts(db *gorm.DB) error {
 	return db.AutoMigrate(&ZTAPIHealthRequest{}, &ZTAPIFinanceAlertOutbox{})
 }
 
+func ztapiInternalAlertOwners(db *gorm.DB) *gorm.DB {
+	q, expr, args := AdminFundingTagProjection(db.Table("users"))
+	return q.Select("1").Where("("+expr+") = ?", append(args, FundingInternalTest)...)
+}
+
 // QueuePendingZTAPIFinanceAlerts accounts for at most 100 pending source
 // revisions. Exclusion happens in SQL before LIMIT, so old queued records
 // cannot hide newer pending requests/refunds/attempts. No source payload is persisted.
@@ -71,7 +77,16 @@ func QueuePendingZTAPIFinanceAlerts(ctx context.Context, db *gorm.DB, now time.T
 		SourceAttempt      int
 		RequestRaw         string
 	}
-	err := db.WithContext(ctx).Raw(`
+	// The projection may include names from the protected funding configuration.
+	db = db.WithContext(ctx).Session(&gorm.Session{Logger: logger.Discard})
+	settlementOwners := ztapiInternalAlertOwners(db).Where("users.id = r.user_id")
+	refundOwners := ztapiInternalAlertOwners(db).
+		Joins("JOIN ztapi_supplier_refund_charges ch ON ch.user_id = users.id").
+		Where("ch.id = r.charge_id AND ch.request_id = r.request_id")
+	attemptOwners := ztapiInternalAlertOwners(db).
+		Joins("JOIN ztapi_request_settlements owner_s ON owner_s.user_id = users.id").
+		Where("owner_s.id = r.settlement_id AND owner_s.request_id = r.request_id")
+	err := db.Raw(`
 SELECT 'settlement' AS source_kind, r.id AS source_record_id, r.updated_at AS source_updated_at,
  CASE WHEN r.status = ? THEN '["stale_reserved_hold"]' ELSE r.missing_dimensions_json END AS reason_raw,
  0 AS source_settlement_id, 0 AS source_attempt, '' AS request_raw
@@ -80,12 +95,14 @@ WHERE (r.status = ? OR (r.status = ? AND COALESCE(r.created_at, r.updated_at, ?)
  SELECT 1 FROM ztapi_finance_alert_outboxes o WHERE o.source_kind = 'settlement' AND o.source_record_id = r.id AND o.source_updated_at >= r.updated_at)
  AND NOT EXISTS (
  SELECT 1 FROM ztapi_health_requests h WHERE h.request_id = r.request_id AND h.source = 'acceptance')
+ AND NOT EXISTS (?)
 UNION ALL
 SELECT 'refund' AS source_kind, r.id AS source_record_id, r.updated_at AS source_updated_at, r.pending_reason AS reason_raw,
  0 AS source_settlement_id, 0 AS source_attempt, '' AS request_raw
 FROM ztapi_supplier_refunds r
 WHERE r.status = ? AND NOT EXISTS (
  SELECT 1 FROM ztapi_finance_alert_outboxes o WHERE o.source_kind = 'refund' AND o.source_record_id = r.id AND o.source_updated_at >= r.updated_at)
+ AND NOT EXISTS (?)
 UNION ALL
 SELECT 'attempt_review' AS source_kind, r.id AS source_record_id, r.updated_at AS source_updated_at, r.pending_reason AS reason_raw,
  r.settlement_id AS source_settlement_id, r.attempt AS source_attempt, r.request_id AS request_raw
@@ -95,8 +112,10 @@ WHERE r.status = ? AND NOT EXISTS (
  AND NOT EXISTS (
  SELECT 1 FROM ztapi_request_settlements s JOIN ztapi_health_requests h ON h.request_id = s.request_id AND h.source = 'acceptance'
  WHERE s.id = r.settlement_id)
+ AND NOT EXISTS (?)
 ORDER BY source_updated_at ASC, source_kind ASC, source_record_id ASC LIMIT ?`, ZTAPISettlementReserved, ZTAPISettlementPending,
-		ZTAPISettlementReserved, time.Unix(0, 0).UTC(), now.Add(-ZTAPIFinanceStaleReservationAge), "pending", "pending", limit).Scan(&sources).Error
+		ZTAPISettlementReserved, time.Unix(0, 0).UTC(), now.Add(-ZTAPIFinanceStaleReservationAge), settlementOwners,
+		"pending", refundOwners, "pending", attemptOwners, limit).Scan(&sources).Error
 	if err != nil {
 		return 0, err
 	}
@@ -253,7 +272,20 @@ const (
 )
 
 func ztapiIsMergeableParentBillingReason(reason string) bool {
-	return reason == ztapiFinanceParentBillingReason || reason == "usage_zero_unconfirmed" || reason == "upstream_usage_missing"
+	shared := false
+	for _, code := range strings.Split(reason, ",") {
+		code = strings.TrimSpace(code)
+		switch code {
+		case ztapiFinanceParentBillingReason, "usage_zero_unconfirmed", "upstream_usage_missing":
+			shared = true
+		default:
+			// An independent missing price/dimension still needs its own alert.
+			if len(types.SanitizeZTAPIUsageIntegrityReasons([]string{code})) == 0 {
+				return false
+			}
+		}
+	}
+	return shared
 }
 
 // Keep both reconciliation sources. Only their notification jobs share a

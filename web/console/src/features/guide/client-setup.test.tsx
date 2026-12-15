@@ -30,6 +30,7 @@ const sizeOnlyImage = {
 const models = [
   model('public-chat', ['openai', 'anthropic']),
   model('public-responses', ['openai-response']),
+  model('zt-gpt-6.3-astra', ['openai-response']),
   model('zt-claude-opus-5', ['openai', 'anthropic'], { provider_family: 'anthropic' }),
   model('public-native-messages', ['anthropic'], { protocol: 'anthropic' }),
   model('claude-misleading-name', ['gemini'], { protocol: 'gemini', provider_family: 'google' }),
@@ -94,6 +95,17 @@ afterEach(() => {
 });
 
 describe('model-aware client setup', () => {
+  it('recommends Astra in Codex when the account has Responses access', async () => {
+    const guide = await setup();
+    select(guide, 'zt-gpt-6.3-astra', 'codex');
+    expect(within(guide.getByRole('group', { name: '常用推荐模型' }))
+      .getByRole('option', { name: 'zt-gpt-6.3-astra' })).toHaveProperty('selected', true);
+    const code = guide.getByTestId('client-setup-code');
+    expect(code).toHaveTextContent('model = "zt-gpt-6.3-astra"');
+    expect(code).toHaveTextContent('model_catalog_url = "https://ztapi.vip/codex/models"');
+    expect(code).not.toHaveTextContent('web_search = "live"');
+  });
+
   it('loads only the account catalog and keeps configuration unavailable until a model is selected', async () => {
     const guide = await setup();
     expect(fetch).toHaveBeenCalledTimes(1);

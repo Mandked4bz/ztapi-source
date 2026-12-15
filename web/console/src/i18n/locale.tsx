@@ -384,6 +384,7 @@ const english: Record<string, string> = {
   '日常高性价比主力': 'Everyday value',
   '特惠主力': 'Budget option',
   '复杂架构与长任务': 'Complex architecture and long tasks',
+  '新旗舰 · 五档推理': 'New flagship · Five reasoning levels',
   '托管搜索已验收': 'Hosted search verified',
   '此模板包含 web_search = "live"；仅 zt-claude-opus-5 的指定 CLI 版本已验收托管搜索。': 'This template includes web_search = "live". Hosted search was verified only for zt-claude-opus-5 on the specified CLI version.',
   '此模板不自动开启 web_search = "live"。切换到此模型时，请移除从 Opus 5 配置保留的该行；目录声明不代表搜索已验收。': 'This template does not set web_search = "live". When switching to this model, remove that line from the Opus 5 configuration. A catalog entry does not certify search support.',

@@ -559,6 +559,7 @@ func doRequest(c *gin.Context, req *http.Request, info *common.RelayInfo) (*http
 		return nil, err
 	}
 	if info != nil {
+		info.UpstreamRequestPath = req.URL.EscapedPath()
 		info.ZTAPIResponsesReceiptDrain = nil
 		if info.IsStream && info.RelayMode == constant.RelayModeResponses &&
 			strings.HasSuffix(req.URL.Path, "/responses") &&

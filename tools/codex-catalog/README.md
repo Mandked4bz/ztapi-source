@@ -13,6 +13,7 @@ inference, hosted tools, generation endpoints, or client-supplied upstream URLs.
   `GET /v1/models`. Existing main-API TokenAuth, group, model, and IP restrictions
   remain authoritative. No authentication or visibility results are cached.
 - Only the exact ID `zt-claude-opus-5` can reveal the supplied ModelInfo entry.
+- `zt-gpt-6.3-astra` returns built-in Codex metadata for the five verified reasoning levels, only when the authenticated listing includes that exact ID. It does not advertise hosted search.
   Success is exactly `{"models":[entry]}` or `{"models":[]}`. No other models
   are inferred or described.
 - Upstream 401/403 remain sanitized 401/403. All other upstream errors,

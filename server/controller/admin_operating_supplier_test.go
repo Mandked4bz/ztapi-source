@@ -59,4 +59,14 @@ func TestOperatingSupplierBalanceCASAndPermission(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, withQianxing.QianxingNominalUSD, legacyEdit.QianxingNominalUSD)
 	require.Equal(t, withQianxing.QianxingObservedAt, legacyEdit.QianxingObservedAt)
+
+	require.Equal(t, http.StatusOK, write(fmt.Sprintf(`{"yunxin_points":"3","expected_revision":"%s"}`, legacyEdit.Revision)))
+	onlyYunxin, _, err := operating.ReadManualSupplierSnapshot(db)
+	require.NoError(t, err)
+	require.Equal(t, "3", onlyYunxin.YunxinPoints)
+	require.NotNil(t, onlyYunxin.YunxinObservedAt)
+	require.Equal(t, legacyEdit.ObservedAt, onlyYunxin.ObservedAt)
+	require.Equal(t, legacyEdit.XcloudNominalUSD, onlyYunxin.XcloudNominalUSD)
+	require.Nil(t, onlyYunxin.XcloudObservedAt)
+	require.Equal(t, legacyEdit.QianxingObservedAt, onlyYunxin.QianxingObservedAt)
 }

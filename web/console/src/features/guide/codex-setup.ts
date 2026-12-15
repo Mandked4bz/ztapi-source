@@ -6,6 +6,7 @@ export const codexRecommendedModels = [
   { id: 'zt-gpt-6.2-sol', description: '日常高性价比主力' },
   { id: 'zt-gpt-6.1-sol', description: '特惠主力' },
   { id: 'zt-gpt-6.2-astra', description: '复杂架构与长任务' },
+  { id: 'zt-gpt-6.3-astra', description: '新旗舰 · 五档推理' },
   { id: codexQualifiedModel, description: '托管搜索已验收' },
 ] as const;
 

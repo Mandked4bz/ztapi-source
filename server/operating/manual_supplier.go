@@ -22,6 +22,8 @@ type ManualSupplierSnapshot struct {
 	YunxinPoints       string     `json:"yunxin_points"`
 	XcloudNominalUSD   string     `json:"xcloud_nominal_usd"`
 	ObservedAt         time.Time  `json:"observed_at"`
+	YunxinObservedAt   *time.Time `json:"yunxin_observed_at,omitempty"`
+	XcloudObservedAt   *time.Time `json:"xcloud_observed_at,omitempty"`
 	QianxingNominalUSD string     `json:"qianxing_nominal_usd,omitempty"`
 	QianxingObservedAt *time.Time `json:"qianxing_observed_at,omitempty"`
 	Revision           string     `json:"revision,omitempty"`
@@ -67,6 +69,31 @@ func (s ManualSupplierSnapshot) WithQianxingBalance(nominal string, at time.Time
 	return s, nil
 }
 
+func (s ManualSupplierSnapshot) WithLegacyBalances(points, nominal *string, at time.Time) (ManualSupplierSnapshot, error) {
+	y, x := s.YunxinPoints, s.XcloudNominalUSD
+	if points != nil {
+		y = *points
+	}
+	if nominal != nil {
+		x = *nominal
+	}
+	updated, err := NewManualSupplierSnapshot(y, x, at)
+	if err != nil {
+		return ManualSupplierSnapshot{}, err
+	}
+	s.YunxinPoints, s.XcloudNominalUSD = updated.YunxinPoints, updated.XcloudNominalUSD
+	switch {
+	case points != nil && nominal != nil:
+		s.ObservedAt = updated.ObservedAt
+		s.YunxinObservedAt, s.XcloudObservedAt = nil, nil
+	case points != nil:
+		s.YunxinObservedAt = &updated.ObservedAt
+	case nominal != nil:
+		s.XcloudObservedAt = &updated.ObservedAt
+	}
+	return s, nil
+}
+
 func ReadManualSupplierSnapshot(db *gorm.DB) (*ManualSupplierSnapshot, string, error) {
 	var entry model.Option
 	if err := db.Take(&entry, &model.Option{Key: ManualSupplierOption}).Error; err != nil {
@@ -83,6 +110,12 @@ func ReadManualSupplierSnapshot(db *gorm.DB) (*ManualSupplierSnapshot, string, e
 	if err != nil {
 		return nil, "", err
 	}
+	for _, at := range []*time.Time{wire.YunxinObservedAt, wire.XcloudObservedAt} {
+		if at != nil && at.IsZero() {
+			return nil, "", errors.New("invalid stored supplier observation")
+		}
+	}
+	snapshot.YunxinObservedAt, snapshot.XcloudObservedAt = wire.YunxinObservedAt, wire.XcloudObservedAt
 	if wire.QianxingNominalUSD != "" {
 		at := wire.ObservedAt
 		if wire.QianxingObservedAt != nil {
@@ -107,9 +140,15 @@ func (b *book) manualSupplierEvidence(s *ManualSupplierSnapshot) {
 	b.report.ManualSupplierSnapshot = s
 	points, _ := decimal.NewFromString(s.YunxinPoints)
 	nominal, _ := decimal.NewFromString(s.XcloudNominalUSD)
-	stale := b.window.cutoff.Sub(s.ObservedAt) > 24*time.Hour
-	y := supplierWatermark{Supplier: "yunxin", Currency: "CNY_POINT", ObservedAt: s.ObservedAt, Balance: &points, Source: "manual", Stale: stale}
-	x := supplierWatermark{Supplier: "xcloud", Currency: "USD_CREDIT", ObservedAt: s.ObservedAt, Balance: &nominal, Source: "manual", Stale: stale}
+	yAt, xAt := s.ObservedAt, s.ObservedAt
+	if s.YunxinObservedAt != nil {
+		yAt = *s.YunxinObservedAt
+	}
+	if s.XcloudObservedAt != nil {
+		xAt = *s.XcloudObservedAt
+	}
+	y := supplierWatermark{Supplier: "yunxin", Currency: "CNY_POINT", ObservedAt: yAt, Balance: &points, Source: "manual", Stale: b.window.cutoff.Sub(yAt) > 24*time.Hour}
+	x := supplierWatermark{Supplier: "xcloud", Currency: "USD_CREDIT", ObservedAt: xAt, Balance: &nominal, Source: "manual", Stale: b.window.cutoff.Sub(xAt) > 24*time.Hour}
 	if fx := b.report.Totals.CNYPerU; fx != nil {
 		u := points.Shift(-2).DivRound(*fx, 12)
 		y.CashBalanceU = &u
@@ -135,6 +174,9 @@ func (b *book) manualSupplierEvidence(s *ManualSupplierSnapshot) {
 	}
 	for _, row := range rows {
 		a := row.a
+		if a.ObservedAt.After(b.window.cutoff) {
+			continue
+		}
 		w := b.supplierWeek[row.provider]
 		a.QuoteCount, a.SettledCount = w.quoted, w.settled
 		a.RunwayBasis = "quote_7_closed_days"

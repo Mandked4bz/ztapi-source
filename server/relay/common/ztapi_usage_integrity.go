@@ -84,6 +84,20 @@ func ztapiQianxingCodexReceiptRoute(info *RelayInfo) bool {
 	return baseURL == "https://fast.qianxing.pro"
 }
 
+func ztapiQianxingClaudeChatReceiptRoute(info *RelayInfo) bool {
+	if info == nil || info.ChannelMeta == nil || info.ChannelId != 14 ||
+		info.ChannelType != constant.ChannelTypeOpenAI ||
+		info.UpstreamRequestPath != "/v1/chat/completions" ||
+		strings.TrimRight(info.ChannelBaseUrl, "/") != "https://fast.qianxing.pro" {
+		return false
+	}
+	s := info.ZTAPIPublicationSnapshot
+	return s != nil && s.Modality == "text" && types.IsZTAPIQianxingClaudeModel(s.SourceModel) &&
+		s.PublicName == types.ZTAPIQianxingPublicName(s.SourceModel) && info.UpstreamModelName == s.SourceModel &&
+		s.PriceSourceID > 0 && s.QianxingCostSourceID > 0 && s.QianxingCostSourceID != s.PriceSourceID &&
+		slices.Equal(s.AllowedChannelIDs, []int{info.ChannelId})
+}
+
 func ztapiIsCacheWriteCounter(name string) bool {
 	switch strings.ToLower(name) {
 	case "cache_write_tokens", "cached_creation_tokens", "cache_creation_tokens", "cache_creation_input_tokens",
@@ -523,6 +537,7 @@ func observeZTAPIOpenAIUsage(c *gin.Context, info *RelayInfo, raw []byte, chatHe
 	trustedInputDetails := (!hasEmbeddedBilling || embeddedClaude) && ztapiTrustedInputDetailsRoute(info, embeddedClaude)
 	deepSeekResponses := !hasEmbeddedBilling && ztapiXcloudDeepSeekV41FlashResponsesReceipt(info)
 	qianxingCodex := ztapiQianxingCodexReceiptRoute(info)
+	qianxingClaudeChat := !hasEmbeddedBilling && ztapiQianxingClaudeChatReceiptRoute(info)
 	numbers := make(map[string]int64)
 	var readNumbers func(map[string]json.RawMessage, string)
 	readNumbers = func(fields map[string]json.RawMessage, prefix string) {
@@ -534,7 +549,7 @@ func observeZTAPIOpenAIUsage(c *gin.Context, info *RelayInfo, raw []byte, chatHe
 			}
 			// DTO decoding accepts case-insensitive JSON keys; do not let an
 			// unvalidated spelling overwrite a billed input detail.
-			if trustedInputDetails && ztapiHasCaseVariantUsageAlias(name) {
+			if (trustedInputDetails || qianxingClaudeChat) && ztapiHasCaseVariantUsageAlias(name) {
 				fail("usage_alias_conflict")
 				continue
 			}
@@ -665,7 +680,20 @@ func observeZTAPIOpenAIUsage(c *gin.Context, info *RelayInfo, raw []byte, chatHe
 		return value, found
 	}
 	input, hasInput := alias("prompt_tokens", "input_tokens")
-	output, hasOutput := alias("completion_tokens", "output_tokens")
+	prompt, hasPrompt := numbers["prompt_tokens"]
+	responsesInput, hasResponsesInput := numbers["input_tokens"]
+	completion, hasCompletion := numbers["completion_tokens"]
+	responsesOutput, hasResponsesOutput := numbers["output_tokens"]
+	wireTotal, hasWireTotal := numbers["total_tokens"]
+	output, hasOutput := completion, hasCompletion
+	// The verified Chat wire may include a zero Responses output placeholder.
+	// All cache aliases and billable dimensions still undergo normal validation.
+	zeroChatOutputAlias := qianxingClaudeChat && hasPrompt && hasResponsesInput && prompt == responsesInput &&
+		hasCompletion && completion > 0 && hasResponsesOutput && responsesOutput == 0 &&
+		hasWireTotal && wireTotal >= completion && wireTotal-completion == prompt
+	if !zeroChatOutputAlias {
+		output, hasOutput = alias("completion_tokens", "output_tokens")
+	}
 	cacheRead, hasRead := alias("prompt_tokens_details.cached_tokens", "input_tokens_details.cached_tokens", "prompt_cache_hit_tokens", "cached_tokens")
 	// Kimi Chat/Responses documents cache_write_tokens as an inclusive input
 	// bucket; normalize it to the existing generic write counter, not a new fee.
@@ -804,6 +832,9 @@ func observeZTAPIOpenAIUsage(c *gin.Context, info *RelayInfo, raw []byte, chatHe
 		}
 	}
 	usage.PromptTokens, usage.CompletionTokens = int(input), int(output)
+	if zeroChatOutputAlias {
+		usage.OutputTokens = int(output)
+	}
 	usage.TotalTokens = int(input + output)
 	usage.PromptTokensDetails.CachedTokens = int(cacheRead)
 	usage.PromptTokensDetails.CachedCreationTokens = int(cacheWrite)

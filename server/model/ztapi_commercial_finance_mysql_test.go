@@ -273,7 +273,7 @@ func TestZTAPICommercialMySQLImageIntegration(t *testing.T) {
 		DB, common.RedisEnabled = oldDB, oldRedis
 	})
 	if err := db.AutoMigrate(
-		&User{}, &Token{}, &Channel{}, &BalanceLedger{}, &ZTAPIRequestSettlement{},
+		&User{}, &Token{}, &Channel{}, &BalanceLedger{}, &AdminFundingTag{}, &ZTAPIRequestSettlement{},
 		&ZTAPISettlementFinalizationIntent{}, &ZTAPIRequestAttempt{}, &ZTAPIAttemptBillingReview{},
 		&ZTAPIAttemptBillingProof{}, &ZTAPIAttemptBillingApproval{}, &ZTAPIPendingResolution{},
 		&ZTAPIMediaTask{}, &ZTAPISettlementLogReceipt{}, &Log{},

@@ -223,7 +223,7 @@ describe('public documentation', () => {
     Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } });
     renderDocs('codex');
     const group = within(screen.getByRole('group', { name: '常用推荐模型' }));
-    const values = ['zt-gpt-6.2-sol', 'zt-gpt-6.1-sol', 'zt-gpt-6.2-astra', 'zt-claude-opus-5'];
+    const values = ['zt-gpt-6.2-sol', 'zt-gpt-6.1-sol', 'zt-gpt-6.2-astra', 'zt-gpt-6.3-astra', 'zt-claude-opus-5'];
     for (const [index, id] of values.entries()) {
       const option = group.getByRole('button', { name: new RegExp(id.replaceAll('.', '\\.')) });
       fireEvent.click(option);
@@ -232,6 +232,7 @@ describe('public documentation', () => {
       await waitFor(() => expect(writeText).toHaveBeenCalledTimes(index + 1));
       const copied = writeText.mock.calls[index][0] as string;
       expect(copied).toContain(`model = "${id}"`);
+      expect(copied).toContain('model_catalog_url = "https://ztapi.vip/codex/models"');
       expect(copied.includes('\nweb_search = "live"')).toBe(id === 'zt-claude-opus-5');
     }
   });

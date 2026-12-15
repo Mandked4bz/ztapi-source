@@ -20,7 +20,7 @@ type catalog struct {
 	client         *http.Client
 	upstreamURL    string
 	trustedProxies []netip.Prefix
-	modelsJSON     []byte
+	opusEntry      []byte
 	slots          chan struct{}
 }
 
@@ -47,7 +47,7 @@ func newCatalog(cfg config, entry []byte) *catalog {
 		},
 		upstreamURL:    cfg.upstream.String(),
 		trustedProxies: append([]netip.Prefix(nil), cfg.trustedProxies...),
-		modelsJSON:     []byte(`{"models":[` + string(entry) + "]}\n"),
+		opusEntry:      entry,
 		slots:          make(chan struct{}, maxConcurrentRequests),
 	}
 }
@@ -159,20 +159,24 @@ func (c *catalog) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusServiceUnavailable, "upstream_unavailable")
 		return
 	}
-	found := false
+	var opus, astra bool
 	for _, model := range listing {
 		var id string
 		if json.Unmarshal(model["id"], &id) != nil || id == "" {
 			writeError(w, http.StatusServiceUnavailable, "upstream_unavailable")
 			return
 		}
-		found = found || id == modelSlug
+		opus = opus || id == modelSlug
+		astra = astra || id == astraModelSlug
 	}
-	if found {
-		_, _ = w.Write(c.modelsJSON)
-		return
+	var entries []string
+	if opus {
+		entries = append(entries, string(c.opusEntry))
 	}
-	_, _ = w.Write([]byte("{\"models\":[]}\n"))
+	if astra {
+		entries = append(entries, astraModelInfo)
+	}
+	_, _ = io.WriteString(w, `{"models":[`+strings.Join(entries, ",")+"]}\n")
 }
 
 func bearerAuthorization(values []string) (string, bool) {

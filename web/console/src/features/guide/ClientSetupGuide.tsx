@@ -5,7 +5,7 @@ import { apiClient, getAuthSession, subscribeAuthSession } from '../../api/clien
 import { parseUserModelCatalog, type UserModelCatalogItem } from '../../api/contracts';
 import { useLocale } from '../../i18n/locale';
 import { getClientSetup, guideClients, type GuideClient } from './client-setup';
-import { codexQualifiedModel, codexRootNotice } from './codex-setup';
+import { codexQualifiedModel, codexRecommendedModels, codexRootNotice } from './codex-setup';
 import { CodexKeySetup, CodexMissingKeyNotes } from './CodexKeySetup';
 import { copyTextToClipboard } from '../../utils/clipboard';
 
@@ -29,6 +29,10 @@ export function ClientSetupGuide() {
     ? models.find((item) => item.model_name === selection.modelID)
     : undefined;
   const setup = getClientSetup(model, client, t(codexRootNotice));
+  const availableRecommendations = client === 'codex'
+    ? codexRecommendedModels.filter(({ id }) => models.some((item) =>
+      item.model_name === id && getClientSetup(item, 'codex').snippet !== null))
+    : [];
 
   useEffect(() => {
     let active = true;
@@ -79,7 +83,11 @@ export function ClientSetupGuide() {
             disabled={status !== 'ready' || models.length === 0}
             onChange={(event) => setSelection({ account, modelID: event.target.value })}>
             <option value="">{t('选择模型 ID')}</option>
-            {models.map((item) => <option key={item.model_name} value={item.model_name}>{item.model_name}</option>)}
+            {availableRecommendations.length > 0 && <optgroup label={t('常用推荐模型')}>
+              {availableRecommendations.map(({ id }) => <option key={id} value={id}>{id}</option>)}
+            </optgroup>}
+            {models.filter((item) => !availableRecommendations.some(({ id }) => id === item.model_name))
+              .map((item) => <option key={item.model_name} value={item.model_name}>{item.model_name}</option>)}
           </select>
         </div>
         <div className="console-field">

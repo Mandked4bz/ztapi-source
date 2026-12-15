@@ -10,9 +10,85 @@ import (
 	"time"
 
 	"github.com/QuantumNous/new-api/common"
+	"github.com/QuantumNous/new-api/types"
 	"github.com/stretchr/testify/require"
 	"gorm.io/gorm"
 )
+
+func setupFinanceAlertOwnersTest(t *testing.T) *gorm.DB {
+	t.Helper()
+	db, _, _, _ := setupZTAPISettlementLogTest(t)
+	require.NoError(t, db.AutoMigrate(&User{}, &AdminFundingTag{}, &BalanceLedger{}, &ZTAPISupplierRefundCharge{}))
+	return db
+}
+
+func TestZTAPIFinanceAndHealthAlertsRespectFundingClassification(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		id       int
+		username string
+		role     int
+		tag      FundingClass
+		silent   bool
+		absent   bool
+	}{
+		{"internal default", 107, "ztapi", 1, "", true, false},
+		{"explicit paid override", 107, "ztapi", 1, FundingOfflinePaid, false, false},
+		{"admin stays internal", 207, "staff", common.RoleAdminUser, FundingOfflinePaid, true, false},
+		{"tagged internal", 208, "external-name", 1, FundingInternalTest, true, false},
+		{"prefix internal", 209, "e2efixture", 1, "", true, false},
+		{"unclassified customer", 210, "external-a", 1, "", false, false},
+		{"offline customer", 211, "external-b", 1, FundingOfflinePaid, false, false},
+		{"free-grant customer", 212, "external-c", 1, FundingFreeGrant, false, false},
+		{"missing owner", 213, "", 1, "", false, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			db := setupFinanceAlertOwnersTest(t)
+			require.NoError(t, db.AutoMigrate(&ZTAPISupplierRefund{}, &ZTAPIAttemptBillingReview{}, &ZTAPIHealthRequest{}, &ZTAPIHealthOutbox{}))
+			require.NoError(t, MigrateZTAPIFinanceAlerts(db))
+			if !tc.absent {
+				require.NoError(t, db.Create(&User{Id: tc.id, Username: tc.username, Role: tc.role}).Error)
+			}
+			if tc.tag != "" {
+				require.NoError(t, db.Create(&AdminFundingTag{UserID: tc.id, FundingTag: tc.tag}).Error)
+			}
+			now := time.Unix(2000000000, 0).UTC()
+			row := ZTAPIRequestSettlement{OperationID: "funding-alert-op", RequestID: "funding-alert-request",
+				UserID: tc.id, Status: ZTAPISettlementPending, ReservedQuota: 250, MissingDimensionsJSON: `["upstream_usage_missing"]`}
+			require.NoError(t, db.Create(&row).Error)
+			charge := ZTAPISupplierRefundCharge{UserID: tc.id, RequestID: row.RequestID, SettlementID: row.ID, Attempt: 1}
+			require.NoError(t, db.Create(&charge).Error)
+			require.NoError(t, db.Create(&ZTAPISupplierRefund{ChargeID: charge.ID, RequestID: row.RequestID, ProofKey: "funding-refund", Status: "pending"}).Error)
+			require.NoError(t, db.Create(&ZTAPIAttemptBillingReview{SettlementID: row.ID, RequestID: row.RequestID, Attempt: 1, Status: "pending"}).Error)
+			person := ZTAPIHealthRequest{UserID: tc.id, Source: "real"}
+			event := ZTAPIHealthEvent{ID: 1, ChannelID: 2}
+			outcome := types.ZTAPIHealthOutcome{Result: "suspected", Dispatched: true}
+			require.NoError(t, db.Transaction(func(tx *gorm.DB) error {
+				return enqueueZTAPICustomerAlertTx(tx, &person, event, outcome, now.Unix())
+			}))
+			count, err := QueuePendingZTAPIFinanceAlerts(context.Background(), db, now, 100)
+			require.NoError(t, err)
+			var healthCount int64
+			require.NoError(t, db.Model(&ZTAPIHealthOutbox{}).Count(&healthCount).Error)
+			if tc.silent {
+				require.Zero(t, count)
+				require.Zero(t, healthCount)
+			} else {
+				require.Equal(t, 3, count)
+				require.EqualValues(t, 1, healthCount)
+			}
+			var stored ZTAPIRequestSettlement
+			require.NoError(t, db.First(&stored, row.ID).Error)
+			require.Equal(t, ZTAPISettlementPending, stored.Status)
+			require.EqualValues(t, 250, stored.ReservedQuota)
+			var pending int64
+			require.NoError(t, db.Model(&ZTAPIAttemptBillingReview{}).Where("status = ?", "pending").Count(&pending).Error)
+			require.EqualValues(t, 1, pending)
+			require.NoError(t, db.Model(&ZTAPISupplierRefund{}).Where("status = ?", "pending").Count(&pending).Error)
+			require.EqualValues(t, 1, pending)
+		})
+	}
+}
 
 func TestZTAPIFinanceAlertRequestReferenceDoesNotLeakArbitraryIDs(t *testing.T) {
 	canonical := "01a07c2d-1d46-44a1-b294-2c3bea4912fd"
@@ -62,7 +138,7 @@ func TestZTAPIFinanceAlertMigrationAddsAttemptContextWithoutResettingDelivery(t 
 }
 
 func TestZTAPIFinanceAlertQueueExcludesQueuedRowsBeforeLimit(t *testing.T) {
-	db, _, _, _ := setupZTAPISettlementLogTest(t)
+	db := setupFinanceAlertOwnersTest(t)
 	require.NoError(t, db.AutoMigrate(&ZTAPISupplierRefund{}, &ZTAPIAttemptBillingReview{}))
 	require.NoError(t, MigrateZTAPIFinanceAlerts(db))
 	now := time.Unix(2000000000, 0).UTC()
@@ -84,7 +160,7 @@ func TestZTAPIFinanceAlertQueueExcludesQueuedRowsBeforeLimit(t *testing.T) {
 }
 
 func TestZTAPIFinanceAlertQueueDeduplicatesReasonAndSanitizesSecrets(t *testing.T) {
-	db, _, _, _ := setupZTAPISettlementLogTest(t)
+	db := setupFinanceAlertOwnersTest(t)
 	require.NoError(t, db.AutoMigrate(&ZTAPISupplierRefund{}, &ZTAPIAttemptBillingReview{}))
 	require.NoError(t, MigrateZTAPIFinanceAlerts(db))
 	now := time.Unix(2000000000, 0).UTC()
@@ -207,7 +283,7 @@ func TestZTAPIFinanceAlertResolvedSourcePreservesSentReceipt(t *testing.T) {
 }
 
 func TestZTAPIFinanceAlertChangedReasonCannotDiscardUnsentWarning(t *testing.T) {
-	db, _, _, _ := setupZTAPISettlementLogTest(t)
+	db := setupFinanceAlertOwnersTest(t)
 	require.NoError(t, db.AutoMigrate(&ZTAPISupplierRefund{}, &ZTAPIAttemptBillingReview{}))
 	require.NoError(t, MigrateZTAPIFinanceAlerts(db))
 	now := time.Unix(2000000000, 0).UTC()
@@ -258,7 +334,7 @@ func TestZTAPIFinanceAlertResolvedSourceCancelsExpiredLease(t *testing.T) {
 }
 
 func TestZTAPIFinanceAlertStaleReservedAgeBoundaryAndNoRelease(t *testing.T) {
-	db, _, _, _ := setupZTAPISettlementLogTest(t)
+	db := setupFinanceAlertOwnersTest(t)
 	require.NoError(t, db.AutoMigrate(&ZTAPISupplierRefund{}, &ZTAPIAttemptBillingReview{}))
 	require.NoError(t, MigrateZTAPIFinanceAlerts(db))
 	now := time.Unix(2000000000, 0).UTC()
@@ -304,7 +380,7 @@ func TestZTAPIFinanceAlertStaleReservedAgeBoundaryAndNoRelease(t *testing.T) {
 }
 
 func TestZTAPIFinanceAlertAttemptReviewSurvivesSettledParent(t *testing.T) {
-	db, _, _, _ := setupZTAPISettlementLogTest(t)
+	db := setupFinanceAlertOwnersTest(t)
 	require.NoError(t, db.AutoMigrate(&ZTAPISupplierRefund{}, &ZTAPIAttemptBillingReview{}))
 	require.NoError(t, MigrateZTAPIFinanceAlerts(db))
 	now := time.Unix(2000000000, 0).UTC()
@@ -347,7 +423,7 @@ func TestZTAPIFinanceAlertAttemptReviewSurvivesSettledParent(t *testing.T) {
 }
 
 func TestZTAPIFinanceAlertQueueKeepsInternalAcceptanceForReconciliationWithoutTelegram(t *testing.T) {
-	db, _, _, _ := setupZTAPISettlementLogTest(t)
+	db := setupFinanceAlertOwnersTest(t)
 	require.NoError(t, db.AutoMigrate(&ZTAPISupplierRefund{}, &ZTAPIAttemptBillingReview{}, &ZTAPIHealthRequest{}))
 	require.NoError(t, MigrateZTAPIFinanceAlerts(db))
 	now := time.Unix(2000000000, 0).UTC()
@@ -384,7 +460,7 @@ func TestZTAPIFinanceAlertQueueKeepsInternalAcceptanceForReconciliationWithoutTe
 }
 
 func TestZTAPIFinanceAlertAttemptQueueRemainsBoundedAndRedactsIDs(t *testing.T) {
-	db, _, _, _ := setupZTAPISettlementLogTest(t)
+	db := setupFinanceAlertOwnersTest(t)
 	require.NoError(t, db.AutoMigrate(&ZTAPISupplierRefund{}, &ZTAPIAttemptBillingReview{}))
 	require.NoError(t, MigrateZTAPIFinanceAlerts(db))
 	now := time.Unix(2000000000, 0).UTC()

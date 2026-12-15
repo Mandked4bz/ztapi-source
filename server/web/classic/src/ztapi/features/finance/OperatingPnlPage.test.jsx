@@ -155,6 +155,41 @@ it('does not expose the homepage balance editor to finance readers', async () =>
   expect(within(panel).queryByRole('button', { name: '登记余额快照' })).toBeNull();
 });
 
+it('shows all supplier watermarks and saves only the edited balance at the opened revision', async () => {
+  useRole(100, '/overview');
+  adminRequest.mockImplementation(async ({ method }) => method === 'PUT' ? {} : {
+    currency: 'U', totals: {},
+    manual_supplier_snapshot: {
+      yunxin_points: '125224.63', xcloud_nominal_usd: '1053.38',
+      qianxing_nominal_usd: '499.59', revision: 'captured-revision',
+    },
+    supplier_balances: [
+      { supplier: 'yunxin', currency: 'CNY_POINT', balance: '125224.63' },
+      { supplier: 'xcloud', currency: 'USD_CREDIT', balance: '1053.38' },
+      { supplier: 'qianxing', currency: 'USD_CREDIT', balance: '499.59', cash_balance_u: '75.35', estimated_days: null,
+        runway_basis: 'quote_7_closed_days', daily_quote_u: null },
+    ],
+  });
+  render(<AdminApp />);
+  const panel = within(await screen.findByRole('region', { name: '供应商余额水位' }));
+  for (const name of ['云信', 'Xcloud', '乾行']) expect(panel.getByRole('heading', { name })).toBeVisible();
+  expect(panel.getByText('499.59 面板美元')).toBeVisible();
+  expect(panel.getByText('75.35 U')).toBeVisible();
+  expect(panel.getByText(/缺报价成本/)).toBeVisible();
+  expect(panel.queryByText(/NaN|Infinity/)).toBeNull();
+  fireEvent.click(panel.getByRole('button', { name: '登记余额快照' }));
+  const dialog = within(screen.getByRole('dialog', { name: '登记供应商余额' }));
+  expect(dialog.getByLabelText('乾行面板美元')).toHaveValue('499.59');
+  expect(dialog.getByRole('button', { name: '保存快照' })).toBeDisabled();
+  fireEvent.change(dialog.getByLabelText('乾行面板美元'), { target: { value: '498.1' } });
+  fireEvent.click(dialog.getByRole('button', { name: '保存快照' }));
+  expect(await screen.findByText('供应商余额快照已保存。')).toBeVisible();
+  expect(adminRequest).toHaveBeenCalledWith(expect.objectContaining({
+    method: 'PUT', url: '/api/admin/operating-pnl/supplier-balances',
+    body: JSON.stringify({ qianxing_nominal_usd: '498.1', expected_revision: 'captured-revision' }),
+  }));
+});
+
 it.each([['0.35', '0.35'], [null, '']])('sends the authoritative expected factor %s and re-reads the report', async (before, expected) => {
   let factor = before;
   adminRequest.mockImplementation(async ({ url, method }) => {

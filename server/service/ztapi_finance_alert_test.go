@@ -29,6 +29,7 @@ func setupZTAPIFinanceServiceTest(t *testing.T, count int) (*gorm.DB, ZTAPIHealt
 	pool.SetMaxOpenConns(8)
 	t.Cleanup(func() { _ = pool.Close() })
 	require.NoError(t, db.AutoMigrate(&model.ZTAPIRequestSettlement{}, &model.ZTAPISupplierRefund{}, &model.ZTAPIAttemptBillingReview{}))
+	require.NoError(t, db.AutoMigrate(&model.User{}, &model.AdminFundingTag{}, &model.BalanceLedger{}, &model.ZTAPISupplierRefundCharge{}))
 	require.NoError(t, model.MigrateZTAPIFinanceAlerts(db))
 	c := telegramTestConfig(t)
 	now := c.Now()
@@ -98,6 +99,8 @@ func TestZTAPIFinanceAlertsMergeMatchingSettlementAndAttempt(t *testing.T) {
 		delivered   int
 	}{
 		{name: "same cause", parentCodes: model.ZTAPIMissingUpstreamBillingUnconfirmed, attempts: 1, delivered: 1},
+		{name: "chat usage alias", parentCodes: `["upstream_usage_missing","usage_alias_conflict"]`, attempts: 1, delivered: 1},
+		{name: "reverse order", parentCodes: `["usage_alias_conflict","upstream_usage_missing"]`, attempts: 1, delivered: 1},
 		{name: "send retry", parentCodes: model.ZTAPIMissingUpstreamBillingUnconfirmed, attempts: 1, failFirst: true, delivered: 1},
 		{name: "late review", parentCodes: model.ZTAPIMissingUpstreamBillingUnconfirmed, attempts: 1, late: true, delivered: 1},
 		{name: "distinct cause", parentCodes: `["cache_write"]`, attempts: 1, delivered: 2},

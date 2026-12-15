@@ -1,5 +1,7 @@
 package types
 
+import "strings"
+
 const ZTAPIQianxingCostPolicy20261215 = "qianxing_cost_20261215"
 
 // IsZTAPIQianxingCodexModel identifies the frozen physical model allowlist.
@@ -20,5 +22,19 @@ func IsZTAPIQianxingClaudeModel(model string) bool {
 		return true
 	default:
 		return false
+	}
+}
+
+func ZTAPIQianxingPublicName(source string) string {
+	if !IsZTAPIQianxingCodexModel(source) && !IsZTAPIQianxingClaudeModel(source) {
+		return ""
+	}
+	switch source {
+	case "claude-opus-4-6", "claude-opus-4-7", "claude-opus-4-8",
+		"claude-opus-5-5", "claude-sonnet-4-6":
+		i := strings.LastIndexByte(source, '-')
+		return "zt-" + source[:i] + "." + source[i+1:]
+	default:
+		return "zt-" + source
 	}
 }

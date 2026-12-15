@@ -119,6 +119,42 @@ func TestTokenRestrictedOrUnlistedModelReturnsEmptyCatalog(t *testing.T) {
 	}
 }
 
+func TestAstraCatalogEntryRespectsModelEntitlement(t *testing.T) {
+	for _, tt := range []struct {
+		data string
+		n    int
+	}{
+		{`[{"id":"zt-gpt-6.3-astra"}]`, 1},
+		{`[{"id":"zt-claude-opus-5"},{"id":"zt-gpt-6.3-astra"},{"id":"zt-gpt-6.3-astra"}]`, 2},
+	} {
+		h := testCatalog(t, "", func(*http.Request) (*http.Response, error) {
+			return upstreamResponse(200, `{"data":`+tt.data+`}`), nil
+		})
+		w := serve(h, catalogRequest())
+		assertSafeResponse(t, w)
+		var got struct {
+			Models []struct {
+				Slug   string
+				Levels []struct{ Effort string } `json:"supported_reasoning_levels"`
+				Search bool                      `json:"supports_search_tool"`
+			}
+		}
+		if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &got) != nil || len(got.Models) != tt.n {
+			t.Fatalf("unexpected catalog: %d %s", w.Code, w.Body)
+		}
+		entry := got.Models[tt.n-1]
+		want := []string{"low", "medium", "high", "xhigh", "max"}
+		if entry.Slug != astraModelSlug || entry.Search || len(entry.Levels) != len(want) {
+			t.Fatalf("unexpected Astra model metadata: %+v", entry)
+		}
+		for i, level := range entry.Levels {
+			if level.Effort != want[i] {
+				t.Fatalf("effort %d = %q, want %q", i, level.Effort, want[i])
+			}
+		}
+	}
+}
+
 func TestEachRequestRechecksTokenVisibilityWithoutCaching(t *testing.T) {
 	var calls int
 	h := testCatalog(t, "", func(r *http.Request) (*http.Response, error) {

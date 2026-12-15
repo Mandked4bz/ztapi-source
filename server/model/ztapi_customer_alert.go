@@ -14,6 +14,14 @@ func enqueueZTAPICustomerAlertTx(tx *gorm.DB, r *ZTAPIHealthRequest, event ZTAPI
 	if r.Source != "real" || r.UserID <= 0 || outcome.Result != "suspected" || !outcome.Dispatched || outcome.ClientCancelled {
 		return nil
 	}
+	var internal int
+	// If classification is unavailable, keep the alert rather than losing
+	// the health event or suppressing a potentially external customer.
+	if err := tx.Transaction(func(lookup *gorm.DB) error {
+		return ztapiInternalAlertOwners(lookup).Where("users.id = ?", r.UserID).Limit(1).Scan(&internal).Error
+	}); err == nil && internal == 1 {
+		return nil
+	}
 	prefix := fmt.Sprintf("customer:%d:%d:%d:", r.ModelID, r.UserID, event.ChannelID)
 	var existing ZTAPIHealthOutbox
 	err := tx.Where("kind = ? AND dedup_key LIKE ? AND created_at > ?", "customer_alert", prefix+"%", now-600).

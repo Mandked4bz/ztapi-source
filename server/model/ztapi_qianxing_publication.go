@@ -14,27 +14,8 @@ import (
 
 const ztapiQianxingProductionOrigin = "https://fast.qianxing.pro"
 
-func ztapiQianxingPublicName(source string) string {
-	if types.IsZTAPIQianxingCodexModel(source) {
-		return "zt-" + source
-	}
-	if !types.IsZTAPIQianxingClaudeModel(source) {
-		return ""
-	}
-	switch source {
-	case "claude-fable-5-1":
-		return "zt-" + source
-	case "claude-opus-4-6", "claude-opus-4-7", "claude-opus-4-8",
-		"claude-opus-5-5", "claude-sonnet-4-6":
-		i := strings.LastIndexByte(source, '-')
-		return "zt-" + source[:i] + "." + source[i+1:]
-	default:
-		return "zt-" + source
-	}
-}
-
 func ValidateZTAPIQianxingFrozenRoute(public, source, physical, origin string, channelID int, routes []int, retailID, costID int64) bool {
-	return public != "" && public == ztapiQianxingPublicName(source) && physical == source &&
+	return public != "" && public == types.ZTAPIQianxingPublicName(source) && physical == source &&
 		strings.TrimRight(origin, "/") == ztapiQianxingProductionOrigin &&
 		channelID > 8 && slices.Equal(routes, []int{channelID}) && retailID > 0 && costID > 0 && costID != retailID
 }
@@ -83,7 +64,7 @@ func ztapiQianxingRetailSnapshot(db *gorm.DB, row *ZTAPIModelPublicationSnapshot
 
 func sameZTAPIQianxingRetail(current, retail *ZTAPIModelPublicationSnapshot) bool {
 	if retail.ID <= 0 || current.ID == retail.ID || retail.QianxingCostSourceID != 0 || retail.QianxingRetailSnapshotID != 0 ||
-		current.PublicName != ztapiQianxingPublicName(current.SourceModel) {
+		current.PublicName != types.ZTAPIQianxingPublicName(current.SourceModel) {
 		return false
 	}
 	proposed := *current

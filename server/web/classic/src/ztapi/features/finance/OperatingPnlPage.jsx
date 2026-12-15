@@ -47,7 +47,7 @@ const measure = (value, field) => formatMetric(value, metricUnit(field));
 const observedTime = new Intl.DateTimeFormat('zh-CN', {
   timeZone: 'Asia/Shanghai', dateStyle: 'short', timeStyle: 'short',
 });
-const supplierNames = { yunxin: '云信', xcloud: 'Xcloud' };
+const supplierNames = { yunxin: '云信', xcloud: 'Xcloud', qianxing: '乾行' };
 const currencyLabels = { CNY_POINT: '积分', USD_CREDIT: '名义美元' };
 const beijingDate = new Intl.DateTimeFormat('en-CA', {
   timeZone: 'Asia/Shanghai', year: 'numeric', month: '2-digit', day: '2-digit',
@@ -66,14 +66,16 @@ function operatingURL(period) {
 }
 
 function SupplierWatermarks({ rows, fresh, editor, rings = false }) {
+  const balanceUnit = (row) => row.supplier === 'qianxing' ? '面板美元' : currencyLabels[row.currency] ?? row.currency;
   if (rings) return <section className='v3-glass v3-panel' aria-label='供应商余额水位' onPointerMove={trackLight}>
     <div className='v3-panel-head v3-supplier-head'><h2>供应商余额水位</h2>{editor}</div>
     {rows?.length ? <div className='v3-rings'>{rows.filter(Boolean).map((row, index) => (
       <div className='v3-ring-card' key={row.supplier ?? index}>
         <BalanceRing days={row.estimated_days} index={index} />
         <div className='v3-ring-meta'><h3>{supplierNames[row.supplier] ?? row.supplier ?? '未核'}{row.stale ? <span className='v3-pill v3-warn'>快照过期</span> : null}</h3>
-          <div className='v3-amount' title={row.currency ? metricTitle(row.balance, currencyLabels[row.currency] ?? row.currency) : undefined}>{row.currency ? formatMetric(row.balance, currencyLabels[row.currency] ?? row.currency) : '未核'}</div>
+          <div className='v3-amount' title={row.currency ? metricTitle(row.balance, balanceUnit(row)) : undefined}>{row.currency ? formatMetric(row.balance, balanceUnit(row)) : '未核'}</div>
           <div className='v3-small'>{row.source === 'manual' ? '人工登记' : '原币余额'}</div>
+          {row.runway_basis === 'quote_7_closed_days' ? <div className='v3-small' title={metricTitle(row.daily_quote_u, 'U')}>近 7 完整日 · {row.daily_quote_u == null ? '缺报价成本' : `${formatMetric(row.daily_quote_u, 'U')}/天`}</div> : null}
         </div>
         <div className='v3-ring-side'><div className='v3-amount' title={metricTitle(row.cash_balance_u, 'U')}>{formatMetric(row.cash_balance_u, 'U')}</div><div className='v3-small'>折算现金</div></div>
       </div>
@@ -106,7 +108,7 @@ function SupplierWatermarks({ rows, fresh, editor, rings = false }) {
                 return (
                   <tr key={`${row.supplier}:${index}`}>
                     <th scope='row'>{supplierNames[row.supplier] ?? row.supplier ?? '未核'}</th>
-                    <td title={row.currency ? metricTitle(row.balance, currencyLabels[row.currency] ?? row.currency) : undefined}>{row.currency ? formatMetric(row.balance, currencyLabels[row.currency] ?? row.currency) : '未核'}</td>
+                    <td title={row.currency ? metricTitle(row.balance, balanceUnit(row)) : undefined}>{row.currency ? formatMetric(row.balance, balanceUnit(row)) : '未核'}</td>
                     <td title={metricTitle(row.cash_balance_u, 'U')}>{formatMetric(row.cash_balance_u, 'U')}</td>
                     <td><span>{formatMetric(row.estimated_days, '天')}</span>
                       {row.runway_basis === 'quote_7_closed_days' ? <small className='ztapi-pnl-subvalue' title={metricTitle(row.daily_quote_u, 'U')}>
