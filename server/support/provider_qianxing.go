@@ -128,6 +128,34 @@ func qianxingZeroWrites(write, details json.RawMessage) bool {
 	return string(d["ttl_30m_tokens"]) == "0" && string(d["ttl_12h_tokens"]) == "0"
 }
 
+func qianxingAttributionHasOnlyZeroCacheCharges(node any) bool {
+	switch value := node.(type) {
+	case map[string]any:
+		for key, child := range value {
+			key = strings.ToLower(key)
+			if strings.Contains(key, "cache_write") || strings.Contains(key, "ttl_") || strings.Contains(key, "ephemeral_") {
+				number, ok := child.(json.Number)
+				if !ok {
+					return false
+				}
+				exact, err := decimal.NewFromString(number.String())
+				if err != nil || !exact.IsZero() {
+					return false
+				}
+			} else if !qianxingAttributionHasOnlyZeroCacheCharges(child) {
+				return false
+			}
+		}
+	case []any:
+		for _, child := range value {
+			if !qianxingAttributionHasOnlyZeroCacheCharges(child) {
+				return false
+			}
+		}
+	}
+	return true
+}
+
 func qianxingQuantities(raw json.RawMessage) (qianxingUsage, bool) {
 	var u qianxingUsage
 	fields, ok := qianxingFields(raw, "input_tokens", "output_tokens", "total_tokens", "cache_write_tokens",
@@ -156,33 +184,13 @@ func qianxingQuantities(raw json.RawMessage) (qianxingUsage, bool) {
 			return u, false
 		}
 	}
-	if len(u.Attribution) != 0 {
-		diagnostics, ok := qianxingFields(u.Attribution, "items")
-		var items map[string]json.RawMessage
-		if !ok || common.Unmarshal(diagnostics["items"], &items) != nil || items == nil {
+	if a := bytes.TrimSpace(u.Attribution); len(a) != 0 && !bytes.Equal(a, []byte("null")) {
+		// Keep diagnostic shapes open while rejecting hidden cache charges.
+		// DecodeJsonStrict uses json.Number, so a tiny nonzero value cannot underflow to zero.
+		var diagnostics map[string]any
+		if common.DecodeJsonStrict(bytes.NewReader(a), &diagnostics) != nil || diagnostics == nil ||
+			!qianxingAttributionHasOnlyZeroCacheCharges(diagnostics) {
 			return u, false
-		}
-		var a struct {
-			Items map[string]struct {
-				Input  *int64          `json:"input_tokens"`
-				Cached *int64          `json:"cached_tokens"`
-				Output *int64          `json:"output_tokens"`
-				Write  json.RawMessage `json:"cache_write_tokens"`
-			} `json:"items"`
-		}
-		if common.DecodeJsonStrict(bytes.NewReader(u.Attribution), &a) != nil || a.Items == nil {
-			return u, false
-		}
-		for id, row := range a.Items {
-			if _, ok := qianxingFields(items[id], "input_tokens", "cached_tokens", "output_tokens", "cache_write_tokens"); !ok {
-				return u, false
-			}
-			if !safeUpstreamID.MatchString(id) || !boundedQianxingTokens(row.Input) ||
-				!boundedQianxingTokens(row.Cached) || !boundedQianxingTokens(row.Output) ||
-				*row.Cached > *row.Input || *row.Input > *u.Input || *row.Output > *u.Output ||
-				!qianxingZeroWrites(row.Write, nil) {
-				return u, false
-			}
 		}
 	}
 	return u, true

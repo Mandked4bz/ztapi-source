@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
-  "release_commit": "74c5bd467ba07429f5ce1c0ae466210edc49fe51",
+  "release_commit": "f2fa6d8c34b1e0bb78d59ae90a03f352071d4189",
   "source_repository": "https://github.com/ffff582/ztapi-source",
-  "source_tag": "production-74c5bd467ba07429f5ce1c0ae466210edc49fe51",
+  "source_tag": "production-f2fa6d8c34b1e0bb78d59ae90a03f352071d4189",
   "files": [
     {
       "path": ".dockerignore",
@@ -51,7 +51,7 @@
     },
     {
       "path": "MODIFICATIONS.md",
-      "sha256": "c1ce2a3025c0e1fe728ecd743b4e3b097bfbe03d859e6438055254364d8ba1dd",
+      "sha256": "d34afda3b52b570035387f74dfdd267abb046d3ddf0c3bf9b82584c26b3b3693",
       "size": 695
     },
     {
@@ -66,7 +66,7 @@
     },
     {
       "path": "SOURCE-OFFER.md",
-      "sha256": "a34f81c38cfc61adfdd2f52c0e0e6c29b660bd38798954675c39fb6fbc6c1042",
+      "sha256": "ece0258b30dee81501f6d30600d96b674b86719d3a0edc50a6fdfb6085240547",
       "size": 942
     },
     {
@@ -7916,13 +7916,13 @@
     },
     {
       "path": "server/support/provider_qianxing.go",
-      "sha256": "306fc0d1682bdf0933ef447f329bdc50780681f2319fa201b7ebd77522296452",
-      "size": 9604
+      "sha256": "b869dc4cdc48de4e347b842541d3e877a8913d60765bc6237c751967a11e18bf",
+      "size": 9687
     },
     {
       "path": "server/support/provider_qianxing_test.go",
-      "sha256": "6bc4317cb32a3b4b156319ae2f0eaaffc537aee81e35a2f8a540811fa90254a4",
-      "size": 6932
+      "sha256": "c53bdce69d9f282d81fbfed11fb7744ee7147cf39eada2c2971c43e7b6e42e40",
+      "size": 11720
     },
     {
       "path": "server/support/provider_test.go",

@@ -8,6 +8,7 @@ import (
 	"image/png"
 	"io"
 	"net/http"
+	"os"
 	"strings"
 	"testing"
 
@@ -23,7 +24,7 @@ func qianxingFixtureConfig() ProviderConfig {
 
 // Counts and attribution structure from supplier-matrix.jsonl: low and stream_image.
 const qianxingLowUsage = `{"input_tokens":40,"input_tokens_details":{"cached_tokens":0,"cache_write_tokens":0,"cache_write_tokens_details":{"ttl_30m_tokens":0,"ttl_12h_tokens":0}},"output_tokens":114,"output_tokens_details":{"reasoning_tokens":53},"total_tokens":154,"attribution":{"items":{"msg_fixture_input":{"input_tokens":38,"cached_tokens":0,"cache_write_tokens":0,"output_tokens":0},"msg_fixture_output":{"input_tokens":0,"cached_tokens":0,"cache_write_tokens":0,"output_tokens":61},"rs_fixture":{"input_tokens":2,"cached_tokens":0,"cache_write_tokens":0,"output_tokens":53}}}}`
-const qianxingImageUsage = `{"input_tokens":21,"input_tokens_details":{"cached_tokens":0,"cache_write_tokens":0,"cache_write_tokens_details":{"ttl_30m_tokens":0,"ttl_12h_tokens":0}},"output_tokens":5,"output_tokens_details":{"reasoning_tokens":0},"total_tokens":26,"attribution":{"items":{"msg_fixture_input":{"input_tokens":19,"cached_tokens":0,"cache_write_tokens":0,"output_tokens":0},"msg_fixture_output":{"input_tokens":2,"cached_tokens":0,"cache_write_tokens":0,"output_tokens":5}}}}`
+const qianxingImageUsage = `{"input_tokens":21,"input_tokens_details":{"cached_tokens":0,"cache_write_tokens":0,"cache_write_tokens_details":{"ttl_30m_tokens":0,"ttl_12h_tokens":0}},"output_tokens":5,"output_tokens_details":{"reasoning_tokens":0},"total_tokens":26,"attribution":{"items":{"msg_fixture_input":{"input_tokens":17,"cached_tokens":0,"cache_write_tokens":0,"output_tokens":0,"content":[{"type":"input_text","input_tokens":4,"cache_write_tokens":0},{"type":"input_image","input_tokens":13,"cache_write_tokens":0}]},"msg_fixture_output":{"input_tokens":2,"cached_tokens":0,"cache_write_tokens":0,"output_tokens":5}},"request_fields":{"instructions":{"input_tokens":2,"cache_write_tokens":0}}}}`
 const qianxingResponse = `{"id":"resp_fixture","status":"completed","output":[{"type":"reasoning","content":[{"type":"output_text","text":"private thoughts"}]},{"type":"message","role":"assistant","content":[{"type":"output_text","text":"fixture answer"}]}],"usage":`
 
 func TestQianxingSupportResponsesUseFrozenWireAndRates(t *testing.T) {
@@ -70,6 +71,7 @@ func TestQianxingSupportResponsesUseFrozenWireAndRates(t *testing.T) {
 			require.NoError(t, err)
 			require.Equal(t, 1, calls)
 			require.Equal(t, "fixture answer", out.Content)
+			require.Equal(t, "completed", out.Outcome)
 			require.Equal(t, "req_fixture", out.UpstreamRequestID)
 			require.Equal(t, tc.cost, *out.QuoteCostU)
 			require.Nil(t, out.UpstreamCredit)
@@ -77,6 +79,82 @@ func TestQianxingSupportResponsesUseFrozenWireAndRates(t *testing.T) {
 	}
 	require.Equal(t, "0.01638612368", qianxingSupportCost(272000, 1000, 100))
 	require.Equal(t, "0.032772368024", qianxingSupportCost(272001, 1000, 100))
+}
+
+func TestQianxingSupportInstructionsAttribution(t *testing.T) {
+	// The public fixture mirrors the capture's usage and reply without publishing
+	// its safety identifier, cache key or supplier request IDs.
+	const publicFixture = `{"id":"resp_fixture","status":"completed","output":[{"type":"message","role":"assistant","content":[{"type":"output_text","text":"\u6211\u662f\u5c0f Z\uff0c\u65e0\u6cd5\u8bfb\u53d6\u5b9e\u65f6\u949f\u8868\u3002\u4f60\u53ef\u4ee5\u770b\u4e00\u4e0b\u624b\u673a\u6216\u7535\u8111\u53f3\u4e0a\u89d2\u7684\u65f6\u95f4\u3002"}]}],"usage":{"input_tokens":24,"input_tokens_details":{"cached_tokens":0,"cache_write_tokens":0,"cache_write_tokens_details":{"ttl_30m_tokens":0,"ttl_12h_tokens":0}},"output_tokens":27,"output_tokens_details":{"reasoning_tokens":0},"total_tokens":51,"attribution":{"request_fields":{"instructions":{"input_tokens":15,"cached_tokens":0,"cache_write_tokens":0,"output_tokens":0}},"items":{"msg_input":{"input_tokens":7,"cached_tokens":0,"cache_write_tokens":0,"output_tokens":0,"content":[{"input_tokens":7,"cached_tokens":0,"cache_write_tokens":0,"output_tokens":0}]},"msg_output":{"input_tokens":2,"cached_tokens":0,"cache_write_tokens":0,"output_tokens":27,"content":[{"input_tokens":2,"cached_tokens":0,"cache_write_tokens":0,"output_tokens":27}]}}}}}`
+	check := func(t *testing.T, raw []byte) {
+		calls := 0
+		p, err := NewHTTPProvider(qianxingFixtureConfig(), &http.Client{Transport: grayTransport(func(r *http.Request) (*http.Response, error) {
+			calls++
+			require.Equal(t, "https://fast.qianxing.pro/v1/responses", r.URL.String())
+			return &http.Response{StatusCode: 200, Body: io.NopCloser(bytes.NewReader(raw))}, nil
+		})})
+		require.NoError(t, err)
+		out, err := p.Complete(context.Background(), ProviderInput{Messages: []PromptMessage{
+			{"system", "ZTAPI support instructions"}, {"user", "What time is it?"}, {"assistant", "Prior reply"}, {"user", "Can you see the current time?"},
+		}})
+		require.NoError(t, err)
+		require.Equal(t, 1, calls)
+		require.Equal(t, "completed", out.Outcome)
+		require.Equal(t, "\u6211\u662f\u5c0f Z\uff0c\u65e0\u6cd5\u8bfb\u53d6\u5b9e\u65f6\u949f\u8868\u3002\u4f60\u53ef\u4ee5\u770b\u4e00\u4e0b\u624b\u673a\u6216\u7535\u8111\u53f3\u4e0a\u89d2\u7684\u65f6\u95f4\u3002", out.Content)
+		require.EqualValues(t, 24, *out.InputTokens)
+		require.EqualValues(t, 27, *out.OutputTokens)
+		require.Equal(t, "0.00000959276", *out.QuoteCostU)
+		require.Nil(t, out.UpstreamCredit)
+	}
+	t.Run("public_fixture", func(t *testing.T) { check(t, []byte(publicFixture)) })
+	if path := os.Getenv("ZTAPI_QIANXING_INSTRUCTIONS_FIXTURE"); path != "" {
+		t.Run("captured_response_exact_bytes", func(t *testing.T) {
+			raw, err := os.ReadFile(path)
+			require.NoError(t, err)
+			check(t, raw)
+		})
+	}
+}
+
+func TestQianxingSupportAttributionScansNestedCacheCounters(t *testing.T) {
+	base := strings.Split(qianxingLowUsage, `,"attribution":`)[0]
+	for _, tc := range []struct {
+		name, data string
+		valid      bool
+	}{
+		{"absent", "", true},
+		{"null", "null", true},
+		{"empty object", "{}", true},
+		{"arbitrary diagnostics and exact zero", `{"request_fields":{"instructions":{"content":[{"summary":"cache_write is a label"},{"meter":{"CACHE_WRITE_tokens":0.00,"ttl_12h_tokens":0e5,"ephemeral_write_tokens":-0}}]}}}`, true},
+		{"array root", "[]", false},
+		{"string root", `"diagnostic"`, false},
+		{"nonzero cache write", `{"items":{"msg":{"content":[[{"new_cache_write_bucket":1}]]}}}`, false},
+		{"negative TTL", `{"items":[{"stats":{"ttl_other_tokens":-1}}]}`, false},
+		{"ephemeral underflow", `{"items":[{"Ephemeral_write_tokens":1e-10000}]}`, false},
+		{"zero string", `{"cache_write_tokens":"0"}`, false},
+		{"null TTL", `{"ttl_future":null}`, false},
+		{"boolean ephemeral", `{"ephemeral_write_tokens":false}`, false},
+		{"object under billing key", `{"cache_write_details":{"ttl_1h":0}}`, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			usage := base + "}"
+			if tc.data != "" {
+				usage = base + `,"attribution":` + tc.data + "}"
+			}
+			p, err := NewHTTPProvider(qianxingFixtureConfig(), nil)
+			require.NoError(t, err)
+			out, err := p.qianxingResult([]byte(qianxingResponse+usage+"}"), ProviderResult{})
+			if tc.valid {
+				require.NoError(t, err)
+				require.Equal(t, "completed", out.Outcome)
+				require.Equal(t, "0.000036802413", *out.QuoteCostU)
+			} else {
+				require.Error(t, err)
+				require.Equal(t, "usage_conflict", out.Outcome)
+				require.Nil(t, out.QuoteCostU)
+				require.Empty(t, out.Content)
+			}
+		})
+	}
 }
 
 func TestQianxingSupportUnknownUsageNeverQuotesZero(t *testing.T) {
@@ -89,7 +167,7 @@ func TestQianxingSupportUnknownUsageNeverQuotesZero(t *testing.T) {
 		strings.Replace(qianxingLowUsage, `"total_tokens":154`, `"total_tokens":155`, 1),
 		strings.Replace(qianxingLowUsage, `"input_tokens":40`, `"input_tokens":-1`, 1),
 		strings.Replace(qianxingLowUsage, `"input_tokens":40`, `"input_tokens":40,"undocumented_meter":0`, 1),
-		strings.Replace(qianxingLowUsage, `"output_tokens":61`, `"output_tokens":61,"undocumented_fee":0`, 1),
+		strings.Replace(qianxingLowUsage, `"reasoning_tokens":53`, `"reasoning_tokens":53,"undocumented_fee":0`, 1),
 	} {
 		p, err := NewHTTPProvider(qianxingFixtureConfig(), nil)
 		require.NoError(t, err)
