@@ -177,16 +177,17 @@ func ztapiHasCaseVariantUsageAlias(name string) bool {
 	return false
 }
 
-// normalizeZTAPIEmbeddedClaudeBillingUsage validates all Xcloud receipt
-// evidence before converting native exclusive input to inclusive input.
+// normalizeZTAPIEmbeddedClaudeBillingUsage validates the supplier receipt
+// before converting native exclusive input to inclusive input.
 func normalizeZTAPIEmbeddedClaudeBillingUsage(info *RelayInfo, usageRaw json.RawMessage) (json.RawMessage, bool, string) {
 	if info == nil || info.ChannelMeta == nil {
 		return usageRaw, false, ""
 	}
 	channel := info.ChannelMeta
-	if (channel.ChannelId != 4 && channel.ChannelId != 5 && channel.ChannelId != 6) ||
+	qianxingChat := ztapiQianxingClaudeChatReceiptRoute(info)
+	if !qianxingChat && ((channel.ChannelId != 4 && channel.ChannelId != 5 && channel.ChannelId != 6) ||
 		strings.TrimRight(channel.ChannelBaseUrl, "/") != "https://www.xcloudtoken.com" ||
-		!strings.HasPrefix(channel.UpstreamModelName, "claude-") {
+		!strings.HasPrefix(channel.UpstreamModelName, "claude-")) {
 		return usageRaw, false, ""
 	}
 	var values map[string]json.RawMessage
@@ -220,6 +221,10 @@ func normalizeZTAPIEmbeddedClaudeBillingUsage(info *RelayInfo, usageRaw json.Raw
 	for name := range claude {
 		switch name {
 		case "input_tokens", "output_tokens", "cache_read_input_tokens", "cache_creation_input_tokens", "cache_creation", "claude_cache_creation_5_m_tokens", "claude_cache_creation_1_h_tokens":
+		case "output_tokens_details":
+			if !qianxingChat {
+				return usageRaw, true, "usage_incomplete"
+			}
 		default:
 			return usageRaw, true, "usage_incomplete"
 		}
@@ -240,6 +245,24 @@ func normalizeZTAPIEmbeddedClaudeBillingUsage(info *RelayInfo, usageRaw json.Raw
 	cacheWrite, cacheWriteOK := readInt(claude, "cache_creation_input_tokens")
 	if !inputOK || !outputOK || !cacheReadOK || !cacheWriteOK {
 		return usageRaw, true, "usage_incomplete"
+	}
+	var thinking, reasoning int64
+	var hasReasoning bool
+	if raw, present := claude["output_tokens_details"]; present {
+		var details map[string]json.RawMessage
+		if basecommon.Unmarshal(raw, &details) != nil || details == nil {
+			return usageRaw, true, "usage_invalid_type"
+		}
+		for name := range details {
+			if name != "thinking_tokens" {
+				return usageRaw, true, "usage_incomplete"
+			}
+			value, valid := readInt(details, name)
+			if !valid || value > output {
+				return usageRaw, true, "usage_invalid_quantity"
+			}
+			thinking = value
+		}
 	}
 	cacheCreation := map[string]int64{}
 	if raw, ok := claude["cache_creation"]; ok {
@@ -283,7 +306,7 @@ func normalizeZTAPIEmbeddedClaudeBillingUsage(info *RelayInfo, usageRaw json.Raw
 	var topInput int64
 	hasTopInput := false
 	zeroOutputAlias := false
-	verifiedZeroAlias := (channel.ChannelId == 4 || channel.ChannelId == 5 || channel.ChannelId == 6 || channel.ChannelId == 8) && map[string]bool{
+	verifiedZeroAlias := qianxingChat || map[string]bool{
 		"claude-fable-5": true, "claude-fable-5-1": true, "claude-fable-5-2": true,
 		"claude-haiku-4-5-20251001": true, "claude-haiku-5-5": true,
 		"claude-opus-4-6": true, "claude-opus-4-7": true, "claude-opus-4-8": true, "claude-opus-5-5": true,
@@ -376,7 +399,21 @@ func normalizeZTAPIEmbeddedClaudeBillingUsage(info *RelayInfo, usageRaw json.Raw
 				}
 				inputDetails[name] = value
 				continue
-			case "prompt_tokens_details.audio_tokens", "input_tokens_details.audio_tokens", "completion_tokens_details.text_tokens", "completion_tokens_details.audio_tokens", "completion_tokens_details.image_tokens", "completion_tokens_details.reasoning_tokens", "output_tokens_details.text_tokens", "output_tokens_details.audio_tokens", "output_tokens_details.image_tokens", "output_tokens_details.reasoning_tokens":
+			case "completion_tokens_details.reasoning_tokens", "output_tokens_details.reasoning_tokens":
+				if !qianxingChat {
+					expected = 0
+					break
+				}
+				value, valid := readInt(fields, name)
+				if !valid || value > output {
+					return "usage_invalid_quantity"
+				}
+				if (hasReasoning && reasoning != value) || (thinking > 0 && thinking != value) {
+					return "usage_alias_conflict"
+				}
+				reasoning, hasReasoning = value, true
+				continue
+			case "prompt_tokens_details.audio_tokens", "input_tokens_details.audio_tokens", "completion_tokens_details.text_tokens", "completion_tokens_details.audio_tokens", "completion_tokens_details.image_tokens", "output_tokens_details.text_tokens", "output_tokens_details.audio_tokens", "output_tokens_details.image_tokens":
 				expected = 0
 			case "claude_cache_creation_5_m_tokens", "cache_write_5m_tokens", "cache_creation.ephemeral_5m_input_tokens", "prompt_tokens_details.cache_creation.ephemeral_5m_input_tokens", "input_tokens_details.cache_creation.ephemeral_5m_input_tokens":
 				value, valid := readInt(fields, name)
@@ -431,6 +468,12 @@ func normalizeZTAPIEmbeddedClaudeBillingUsage(info *RelayInfo, usageRaw json.Raw
 		"input_tokens":  totalInput,
 		"output_tokens": output,
 		"total_tokens":  totalInput + output,
+	}
+	if qianxingChat && (hasReasoning || thinking > 0) {
+		if !hasReasoning {
+			reasoning = thinking
+		}
+		canonical["completion_tokens_details"] = map[string]int64{"reasoning_tokens": reasoning}
 	}
 	if cacheRead > 0 {
 		inputDetails["cached_tokens"] = cacheRead
@@ -522,6 +565,12 @@ func observeZTAPIOpenAIUsage(c *gin.Context, info *RelayInfo, raw []byte, chatHe
 	}
 	_, hasEmbeddedBilling := values["billing_usage"]
 	normalized, embeddedClaude, reason := normalizeZTAPIEmbeddedClaudeBillingUsage(info, usageRaw)
+	if hasEmbeddedBilling && !embeddedClaude && info.ChannelMeta != nil &&
+		(info.ChannelId == 14 || (strings.TrimRight(info.ChannelBaseUrl, "/") == "https://fast.qianxing.pro" &&
+			strings.HasPrefix(info.UpstreamModelName, "claude-"))) {
+		fail("usage_semantic_conflict")
+		return nil
+	}
 	if embeddedClaude {
 		if reason != "" {
 			fail(reason)
@@ -537,7 +586,7 @@ func observeZTAPIOpenAIUsage(c *gin.Context, info *RelayInfo, raw []byte, chatHe
 	trustedInputDetails := (!hasEmbeddedBilling || embeddedClaude) && ztapiTrustedInputDetailsRoute(info, embeddedClaude)
 	deepSeekResponses := !hasEmbeddedBilling && ztapiXcloudDeepSeekV41FlashResponsesReceipt(info)
 	qianxingCodex := ztapiQianxingCodexReceiptRoute(info)
-	qianxingClaudeChat := !hasEmbeddedBilling && ztapiQianxingClaudeChatReceiptRoute(info)
+	qianxingClaudeChat := ztapiQianxingClaudeChatReceiptRoute(info)
 	numbers := make(map[string]int64)
 	var readNumbers func(map[string]json.RawMessage, string)
 	readNumbers = func(fields map[string]json.RawMessage, prefix string) {
@@ -748,8 +797,10 @@ func observeZTAPIOpenAIUsage(c *gin.Context, info *RelayInfo, raw []byte, chatHe
 	text, hasText := alias("prompt_tokens_details.text_tokens", "input_tokens_details.text_tokens")
 	outputImage, _ := alias("completion_tokens_details.image_tokens", "output_tokens_details.image_tokens")
 	outputAudio, _ := alias("completion_tokens_details.audio_tokens", "output_tokens_details.audio_tokens")
-	for _, name := range []string{"reasoning_tokens", "text_tokens"} {
-		alias("completion_tokens_details."+name, "output_tokens_details."+name)
+	reasoning, _ := alias("completion_tokens_details.reasoning_tokens", "output_tokens_details.reasoning_tokens")
+	alias("completion_tokens_details.text_tokens", "output_tokens_details.text_tokens")
+	if qianxingClaudeChat && reasoning > output {
+		fail("usage_invalid_quantity")
 	}
 	if !hasInput || !hasOutput {
 		describeIncomplete("usage_missing_token_counts")
@@ -842,6 +893,9 @@ func observeZTAPIOpenAIUsage(c *gin.Context, info *RelayInfo, raw []byte, chatHe
 	usage.UsageSemantic, usage.UsageSource = "openai", "upstream_reported"
 	if value, ok := values["output_tokens_details"]; ok && len(values["completion_tokens_details"]) == 0 {
 		_ = basecommon.Unmarshal(value, &usage.CompletionTokenDetails)
+	}
+	if qianxingClaudeChat {
+		usage.CompletionTokenDetails.ReasoningTokens = int(reasoning)
 	}
 	if trustedInputDetails {
 		// The aliases were checked above. Preserve separately rated media even

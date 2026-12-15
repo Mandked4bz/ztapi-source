@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
-  "release_commit": "2fe1b8b6f3ce999631ad39acdbcb62633f65bfaa",
+  "release_commit": "19f5a9184db68298f9c73eb73920925de03977c3",
   "source_repository": "https://github.com/ffff582/ztapi-source",
-  "source_tag": "production-2fe1b8b6f3ce999631ad39acdbcb62633f65bfaa",
+  "source_tag": "production-19f5a9184db68298f9c73eb73920925de03977c3",
   "files": [
     {
       "path": ".dockerignore",
@@ -51,7 +51,7 @@
     },
     {
       "path": "MODIFICATIONS.md",
-      "sha256": "d944378c90542db411369574dae2a651760c8390bbd0c563e3be92da674c6475",
+      "sha256": "b7616bfd7f0ae1fc5f0666ff6a1e55a3028f1269e59395b571ea8f09ce1b956f",
       "size": 695
     },
     {
@@ -66,7 +66,7 @@
     },
     {
       "path": "SOURCE-OFFER.md",
-      "sha256": "787568823b02cc808da41b54c560bec30383972bed49ff47eac5416f22055470",
+      "sha256": "0bf44a986dc43c6703a95096958014429f5a66aa851885846a53c7c9f84e57b9",
       "size": 942
     },
     {
@@ -5925,6 +5925,11 @@
       "size": 3742
     },
     {
+      "path": "server/relay/channel/openai/ztapi_qianxing_chat_billing_test.go",
+      "sha256": "5fcf63aa11be97aa6ac273db268c19a8a4d30ed36afb675d4edf907c5567c474",
+      "size": 8224
+    },
+    {
       "path": "server/relay/channel/openai/ztapi_reasoning_acceptance_title_test.go",
       "sha256": "17a3ed47494902fec225816205944b966609637f7ac3673dde1155f8fcef12af",
       "size": 1177
@@ -6636,8 +6641,8 @@
     },
     {
       "path": "server/relay/common/ztapi_usage_integrity.go",
-      "sha256": "0c9f8e725e6ebc39bece36161f9c2898298c68fddb9684de25d64ec6a43d599f",
-      "size": 36137
+      "sha256": "4ece3ecc7d7d2a422b94ddd3101a7dde97893445ca7835ee4cd094dca86542e7",
+      "size": 37827
     },
     {
       "path": "server/relay/common/ztapi_usage_source_regression_test.go",
