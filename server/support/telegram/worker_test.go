@@ -350,42 +350,14 @@ func TestOutboxRetryAfterSurvivesRestartWithoutRepeatingInference(t *testing.T) 
 	}
 }
 
-func TestCasualParticipationIsFreshDeterministicAndCooledDown(t *testing.T) {
+func TestOrdinaryGroupDoesNotSampleUnaddressedTraffic(t *testing.T) {
 	h := newHarness(t)
 	h.enable()
-	var selected []Update
-	for id := int64(100); id < 10000 && len(selected) < 3; id++ {
-		u := h.message(id, 10, "普通闲聊")
-		if casualSelected(h.cfg.BotID, u.UpdateID, u.Message.Chat.ID, u.Message.MessageID) {
-			selected = append(selected, u)
-		}
+	for i := int64(2); i < 72; i++ {
+		h.step(h.message(i, 10, "Codex HTTP 503：模型价格 $5 / 10 U"))
 	}
-	if len(selected) != 3 {
-		t.Fatal("deterministic selection did not choose samples")
-	}
-	old := selected[0]
-	old.Message.Date = h.now.Add(-time.Hour).Unix()
-	h.step(old)
-	if h.provider.calls != 0 {
-		t.Fatal("old message triggered casual model call")
-	}
-	h.step(selected[1])
-	h.step(selected[2])
-	if h.provider.calls != 1 {
-		t.Fatal("casual cooldown ignored")
-	}
-	h.now = h.now.Add(30 * time.Minute)
-	next := selected[2]
-	next.UpdateID += 10000
-	next.Message.MessageID = int(next.UpdateID)
-	next.Message.Date = h.now.Unix()
-	for !casualSelected(h.cfg.BotID, next.UpdateID, next.Message.Chat.ID, next.Message.MessageID) {
-		next.UpdateID++
-		next.Message.MessageID++
-	}
-	h.step(next)
-	if h.provider.calls != 2 {
-		t.Fatal("casual did not resume after persisted cooldown")
+	if h.provider.calls != 0 || len(h.sent) != 0 {
+		t.Fatal("ordinary group sampled unaddressed traffic")
 	}
 }
 

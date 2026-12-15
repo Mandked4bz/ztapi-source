@@ -59,7 +59,11 @@ func (b *TelegramBridge) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
+	timeout := 10 * time.Second
+	if in.Action == bridgeapi.ReconcileRequest || in.Action == bridgeapi.CheckUSDTTransaction {
+		timeout = 24 * time.Second
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), timeout)
 	defer cancel()
 	b.mu.Lock()
 	err = b.store.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
@@ -90,6 +94,8 @@ func (b *TelegramBridge) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	switch in.Action {
+	case bridgeapi.ReconcileRequest, bridgeapi.CheckUSDTTransaction:
+		send(w, 200, map[string]*bridgeapi.ActionResult{"support_action": out.SupportAction})
 	case "public_model_health":
 		send(w, 200, map[string]*bridgeapi.PublicHealth{"public_health": out.PublicHealth})
 	case "public_diagnose_request":
@@ -100,6 +106,13 @@ func (b *TelegramBridge) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 }
 
 func validBridgeRequest(in bridgeapi.Request) bool {
+	if in.Action == bridgeapi.ReconcileRequest || in.Action == bridgeapi.CheckUSDTTransaction {
+		action := bridgeapi.ActionRequest{Action: in.Action, ID: in.ActionID}
+		return action.Valid() && in.TelegramID > 0 && in == (bridgeapi.Request{Action: in.Action, TelegramID: in.TelegramID, ActionID: in.ActionID})
+	}
+	if in.ActionID != "" {
+		return false
+	}
 	if in.TelegramID < 0 || len(in.Token) > 64 || (in.Action != "public_diagnose_request" && len(in.RequestID) > 128) || len(in.EventID) > 64 || !boundedText(in.Content, 4000) || !boundedText(in.DisplayName, 128) || len(in.Username) > 64 || (in.Action != "public_model_health" && in.Model != "") {
 		return false
 	}
@@ -133,6 +146,13 @@ func (b *TelegramBridge) Execute(ctx context.Context, in bridgeapi.Request) (bri
 		return out, ErrConflict
 	}
 	switch in.Action {
+	case bridgeapi.ReconcileRequest, bridgeapi.CheckUSDTTransaction:
+		if b.cfg.Actions == nil {
+			return out, ErrNotFound
+		}
+		result, err := b.cfg.Actions.ExecuteAction(ctx, bridgeapi.ActionRequest{Action: in.Action, ID: in.ActionID})
+		out.SupportAction = &result
+		return out, err
 	case "public_model_health", "public_diagnose_request", "private_account_snapshot":
 		return b.executeGray(ctx, in)
 	case "claim_binding":

@@ -23,6 +23,10 @@ func (w *Worker) grayIncident(ctx context.Context, row inbox, cause, model, id, 
 	if cause == "模型连续系统错误" {
 		dedup = cause + ":" + model
 	}
+	action := isSupportActionIncident(cause)
+	if action {
+		dedup = cause + ":" + strings.ToLower(id)
+	}
 	existing := func(tx *gorm.DB) (bool, error) {
 		var n int64
 		err := tx.Model(&intake{}).Where("event_key = ? OR (dedup_key = ? AND created_at > ?)", event, dedup, w.now().Add(-10*time.Minute)).Count(&n).Error
@@ -48,9 +52,16 @@ func (w *Worker) grayIncident(ctx context.Context, row inbox, cause, model, id, 
 	}
 	card := w.grayEnvelope(row, "gray_owner", fmt.Sprintf("事件：%s\nTG 来源：chat %d / topic %d / sender %d\n模型：%s；请求号：%s\n预审：等待负责人核查，不代表已处理。\n最小引文：%s\n/case_reply %s 回复内容\n/case_resolve %s", cause, row.ChatID, row.ThreadID, row.SenderID, model, id, quote, entry.ID, entry.ID))
 	card.Key, card.ChatID, card.ThreadID, card.MessageID = "gray-owner:"+entry.ID, w.cfg.OwnerID, 0, 0
+	if action {
+		card.Kind = "gray_action_owner"
+		card.Text = fmt.Sprintf("待核事件：%s\n来源：Telegram\n模型：%s；单号：%s\n请核实原始证据；此通知不代表已退款或已入账。", cause, model, id)
+	}
 	if snapshot != nil {
 		card.BindingGeneration = generation
 		card.PrivateDetail = fmt.Sprintf("已核实绑定账户：%d；余额：%s", snapshot.UserID, grayMoney(snapshot.BalanceU))
+		if action {
+			card.PrivateDetail = fmt.Sprintf("发送者已绑定 UID：%d（非单号归属证明）", snapshot.UserID)
+		}
 	}
 	return w.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		if seen, err := existing(tx); err != nil || seen {

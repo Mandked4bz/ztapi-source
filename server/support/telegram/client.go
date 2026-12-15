@@ -97,7 +97,7 @@ func (c *Client) call(ctx context.Context, method string, payload, result any) e
 		} `json:"parameters"`
 	}
 	if common.Unmarshal(body, &envelope) != nil {
-		return &APIError{Code: response.StatusCode, Category: apiCategory(response.StatusCode)}
+		return &APIError{Code: response.StatusCode, HTTPStatus: response.StatusCode, Category: apiCategory(response.StatusCode)}
 	}
 	ok := envelope.OK != nil && *envelope.OK
 	if response.StatusCode != http.StatusOK || !ok {
@@ -113,7 +113,7 @@ func (c *Client) call(ctx context.Context, method string, payload, result any) e
 			}
 			delay = time.Duration(seconds) * time.Second
 		}
-		return &APIError{Code: code, RetryAfter: delay, Category: apiCategory(code), Rejected: !ok && code >= 400 && code < 500,
+		return &APIError{Code: code, HTTPStatus: response.StatusCode, RetryAfter: delay, Category: apiCategory(code), Rejected: !ok && code >= 400 && code < 500,
 			ExplicitRejection: envelope.OK != nil && !*envelope.OK && envelope.Code >= 400}
 	}
 	if len(envelope.Result) == 0 || common.Unmarshal(envelope.Result, result) != nil {
@@ -243,7 +243,8 @@ func (c *Client) DownloadImage(ctx context.Context, fileID string) (*support.Ima
 }
 
 func (c *Client) send(ctx context.Context, chatID int64, messageID, threadID int, text string) (int, error) {
-	payload := map[string]any{"chat_id": chatID, "text": text, "link_preview_options": map[string]bool{"is_disabled": true}}
+	rich, plain := renderSupportMarkup(text)
+	payload := map[string]any{"chat_id": chatID, "text": rich, "parse_mode": "HTML", "link_preview_options": map[string]bool{"is_disabled": true}}
 	if messageID > 0 {
 		payload["reply_parameters"] = map[string]any{"message_id": messageID, "allow_sending_without_reply": true}
 	}
@@ -254,7 +255,15 @@ func (c *Client) send(ctx context.Context, chatID int64, messageID, threadID int
 		ID int `json:"message_id"`
 	}
 	if err := c.call(ctx, "sendMessage", payload, &result); err != nil {
-		return 0, err
+		var rejected *APIError
+		if !errors.As(err, &rejected) || rejected.HTTPStatus != http.StatusBadRequest || rejected.Code != http.StatusBadRequest {
+			return 0, err
+		}
+		delete(payload, "parse_mode")
+		payload["text"] = plain
+		if err := c.call(ctx, "sendMessage", payload, &result); err != nil {
+			return 0, err
+		}
 	}
 	if result.ID <= 0 {
 		return 0, &APIError{}

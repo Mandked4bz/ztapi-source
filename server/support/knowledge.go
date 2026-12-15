@@ -4,10 +4,12 @@ package support
 import (
 	"context"
 	_ "embed"
+	"fmt"
 	"io"
 	"net/http"
 	"net/url"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"unicode"
@@ -27,6 +29,104 @@ const (
 	knowledgeMaxCatalogRows = 512
 	knowledgeMaxModels      = 20
 )
+
+var publicQuoteModel = regexp.MustCompile(`^zt-[a-z0-9]+(?:[.-][a-z0-9]+)*$`)
+var publicQuoteTerm = regexp.MustCompile(`(?i)\b[a-z0-9]+(?:[.-][a-z0-9]+)*\b`)
+var publicQuoteLength = regexp.MustCompile(`^输入长度\s*(?:[<>]=?|[≤≥])\s*[0-9]{1,6}[kK]?$`)
+
+// PublicModelPriceReply never renders an amount from the user or a model.
+// The anonymous catalog projection is the only source of price numbers.
+func PublicModelPriceReply(knowledge, question string) string {
+	const catalogLink = "暂不能核实该模型的公开标准价，请查看 https://ztapi.vip/pricing 。"
+	terms := map[string]bool{}
+	explicit := false
+	for _, value := range publicQuoteTerm.FindAllString(question, -1) {
+		value = strings.ToLower(value)
+		terms[value] = true
+		explicit = explicit || publicQuoteModel.MatchString(value)
+	}
+	i := strings.LastIndex(knowledge, "\n{\"available\":")
+	var catalog publicKnowledgeCatalog
+	if i >= 0 && common.UnmarshalJsonStr(knowledge[i+1:], &catalog) == nil && catalog.Available && !catalog.Truncated {
+		var selected *PublicPriceDTO
+		for j := range catalog.Models {
+			m := &catalog.Models[j]
+			short := strings.TrimPrefix(m.ModelName, "zt-")
+			claudeAlias := strings.TrimPrefix(short, "claude-")
+			if publicQuoteModel.MatchString(m.ModelName) && (terms[m.ModelName] || terms[short] || terms[claudeAlias]) {
+				if selected != nil {
+					return catalogLink
+				}
+				selected = m
+			}
+		}
+		if selected != nil {
+			if reply := publicTextQuote(*selected); reply != "" {
+				return reply
+			}
+			return catalogLink
+		}
+	}
+	if explicit {
+		return catalogLink
+	}
+	return ""
+}
+
+func publicTextQuote(p PublicPriceDTO) string {
+	legacyText := p.Modality == "" && slices.Contains(p.BillingDimensions, "input_tokens") &&
+		slices.Contains(p.BillingDimensions, "output_tokens") &&
+		(slices.Contains(p.SupportedEndpointTypes, "openai") || slices.Contains(p.SupportedEndpointTypes, "anthropic"))
+	if p.ProjectionIncomplete || (p.Modality != "text" && !legacyText) {
+		return ""
+	}
+	rate := func(in, out string) string {
+		if len(in) > 32 || len(out) > 32 || !knowledgeDecimalPattern.MatchString(in) || !knowledgeDecimalPattern.MatchString(out) {
+			return ""
+		}
+		display := func(s string) string {
+			if strings.Contains(s, ".") {
+				return strings.TrimRight(strings.TrimRight(s, "0"), ".")
+			}
+			return s
+		}
+		return fmt.Sprintf("输入 %s U、输出 %s U", display(in), display(out))
+	}
+	var parts []string
+	if len(p.TokenPriceRules) > 0 {
+		if len(p.TokenPriceRules) > 4 {
+			return ""
+		}
+		for _, rule := range p.TokenPriceRules {
+			value := rate(rule.SaleUSD["input_tokens"], rule.SaleUSD["output_tokens"])
+			if value == "" {
+				return ""
+			}
+			switch {
+			case len(rule.Conditions) == 0 && len(p.TokenPriceRules) == 1:
+				parts = append(parts, value)
+			case len(rule.Conditions) == 1 && publicQuoteLength.MatchString(rule.Conditions[0]):
+				parts = append(parts, rule.Conditions[0]+"："+value)
+			default:
+				return ""
+			}
+		}
+	} else {
+		in, out := p.InputPricePerMillion, p.OutputPricePerMillion
+		if in == "" {
+			in = p.SaleUSD["input_tokens"]
+		}
+		if out == "" {
+			out = p.SaleUSD["output_tokens"]
+		}
+		value := rate(in, out)
+		if value == "" {
+			return ""
+		}
+		parts = append(parts, value)
+	}
+	return fmt.Sprintf("%s 的公开标准价（每百万 Token）：%s。缓存价格以 https://ztapi.vip/pricing 为准。能用多久取决于实际请求频率和用量。", p.ModelName, strings.Join(parts, "；"))
+}
 
 // PublicPriceDTO deliberately has no DB model, supplier price, credentials,
 // descriptions, raw JSON or arbitrary metadata, including in nested objects.

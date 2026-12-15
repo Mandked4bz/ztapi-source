@@ -42,8 +42,8 @@ func NewBridgeClient(endpoint string, secret []byte, client *http.Client) (*Brid
 	}
 	c.Jar = nil
 	c.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
-	if c.Timeout <= 0 || c.Timeout > 5*time.Second {
-		c.Timeout = 5 * time.Second
+	if c.Timeout <= 0 || c.Timeout > 25*time.Second {
+		c.Timeout = 25 * time.Second
 	}
 	if c.Transport == nil {
 		transport := http.DefaultTransport.(*http.Transport).Clone()
@@ -63,7 +63,7 @@ func (c *BridgeClient) Execute(ctx context.Context, request bridgeapi.Request) (
 	}
 	switch request.Action {
 	case "claim_binding", "binding_status", "recent_requests", "diagnose", "create_ticket", "poll_notifications", "ack_notification", "authorize_notification",
-		"public_model_health", "public_diagnose_request", "private_account_snapshot":
+		"public_model_health", "public_diagnose_request", "private_account_snapshot", bridgeapi.ReconcileRequest, bridgeapi.CheckUSDTTransaction:
 	default:
 		return result, errors.New("Telegram bridge action rejected")
 	}
@@ -76,7 +76,11 @@ func (c *BridgeClient) Execute(ctx context.Context, request bridgeapi.Request) (
 		return result, errors.New("Telegram bridge nonce unavailable")
 	}
 	timestamp, nonceText := strconv.FormatInt(time.Now().Unix(), 10), hex.EncodeToString(nonce[:])
-	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	timeout := 5 * time.Second
+	if request.Action == bridgeapi.ReconcileRequest || request.Action == bridgeapi.CheckUSDTTransaction {
+		timeout = 25 * time.Second
+	}
+	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.endpoint, bytes.NewReader(raw))
 	if err != nil {

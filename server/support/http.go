@@ -26,6 +26,7 @@ type HandlerConfig struct {
 	AdmitWrite                   func() error
 	TelegramBridge               *TelegramBridge
 	TicketOnly                   bool
+	Actions                      ActionClient
 }
 type handler struct {
 	source   Source
@@ -336,6 +337,9 @@ func (h *handler) sendMessage(w http.ResponseWriter, r *http.Request, user Ident
 			return
 		}
 		in.Content = "请分析这张截图中的问题。"
+	}
+	if h.cfg.Actions != nil && h.cfg.Enabled && h.trySiteSupportAction(w, r, user.ID, id, in, human) {
+		return
 	}
 	var diagnosis *Diagnosis
 	if in.RequestID != "" {

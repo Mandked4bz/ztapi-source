@@ -23,6 +23,10 @@ func grayWireFields(action string, raw []byte) bool {
 	}
 	for k, v := range fields {
 		switch action {
+		case bridgeapi.ReconcileRequest, bridgeapi.CheckUSDTTransaction:
+			if string(v) == "null" || (k != "action" && k != "telegram_id" && k != "action_id") {
+				return false
+			}
 		case "public_model_health", "public_diagnose_request", "private_account_snapshot":
 			if string(v) == "null" || !(k == "action" || k == "telegram_id" || k == "model" && action == "public_model_health" || k == "request_id" && action == "public_diagnose_request") {
 				return false

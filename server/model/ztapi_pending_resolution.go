@@ -53,6 +53,13 @@ func ResolveZTAPIPendingNoChargeSystem(id uint, proof ZTAPINoChargeProof) (*ZTAP
 	return resolveZTAPIPendingNoCharge(id, 0, proof, false)
 }
 
+func ResolveZTAPIQianxingSupportNoCharge(id uint, now time.Time, proof ZTAPINoChargeProof) (*ZTAPIRequestSettlement, error) {
+	if proof.Source != ZTAPIQianxingSupportZeroChargeSource {
+		return nil, ErrZTAPISettlementInvalid
+	}
+	return resolveZTAPIPendingNoChargeAt(id, 0, proof, false, now, nil)
+}
+
 func resolveZTAPIPendingNoCharge(id uint, operatorID int, proof ZTAPINoChargeProof, requireCurrentAuthority bool) (*ZTAPIRequestSettlement, error) {
 	return resolveZTAPIPendingNoChargeAt(id, operatorID, proof, requireCurrentAuthority, time.Now(), nil)
 }
@@ -68,7 +75,8 @@ func resolveZTAPIPendingNoChargeAt(id uint, operatorID int, proof ZTAPINoChargeP
 	}
 	orphanWriteoff := proof.Source == ZTAPILegacyOrphanWriteoffSource
 	businessWriteoff := proof.Source == ZTAPILegacyBusinessWriteoffSource
-	qianxing := proof.Source == ZTAPIQianxingZeroChargeSource
+	immediateQianxing := proof.Source == ZTAPIQianxingSupportZeroChargeSource
+	qianxing := proof.Source == ZTAPIQianxingZeroChargeSource || immediateQianxing
 	if (orphanWriteoff || businessWriteoff) && !requireCurrentAuthority {
 		return nil, ErrZTAPISupplierRefundUnauthorized
 	}
@@ -132,7 +140,7 @@ func resolveZTAPIPendingNoChargeAt(id uint, operatorID int, proof ZTAPINoChargeP
 			}
 		}
 		if qianxing {
-			if err := validateZTAPIQianxingPendingAttemptsTx(tx, &row, attempts, now); err != nil {
+			if err := validateZTAPIQianxingPendingAttemptsTx(tx, &row, attempts, now, immediateQianxing); err != nil {
 				return err
 			}
 			if err := EnsureZTAPIAttemptBillingReviewsTx(tx, &row); err != nil {

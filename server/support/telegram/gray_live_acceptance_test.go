@@ -241,7 +241,7 @@ func runGraySandbox(t *testing.T, dir string, ocr func(context.Context, *support
 		forwarded = true
 		return p.Complete(ctx, in)
 	}
-	u := grayPhoto(h, updateID, 9, "请说明图中的 HTTP 错误码和下一项排查步骤。")
+	u := grayPhoto(h, updateID, 9, "@ztapi_bot 请说明图中的 HTTP 错误码和下一项排查步骤。")
 	h.updates = []Update{u}
 	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
 	defer cancel()

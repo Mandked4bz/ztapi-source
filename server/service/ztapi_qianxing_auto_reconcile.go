@@ -328,7 +328,7 @@ func ReconcileZTAPIQianxingPendingOnce(ctx context.Context, db *gorm.DB, client 
 			if len(attempts) < 1 || len(attempts) > 2 {
 				continue
 			}
-			n, err := reconcileQianxingStatementRow(row, snap, attempts, loadStatement, now)
+			n, err := reconcileQianxingStatementRow(row, snap, attempts, loadStatement, now, false)
 			resolved += n
 			if err != nil && !errors.Is(err, model.ErrZTAPISettlementConflict) && !errors.Is(err, model.ErrZTAPISettlementPending) {
 				errs = append(errs, err)
@@ -343,7 +343,7 @@ func ReconcileZTAPIQianxingPendingOnce(ctx context.Context, db *gorm.DB, client 
 
 func reconcileQianxingStatementRow(row model.ZTAPIRequestSettlement, snap relaycommon.ZTAPIPublicationSnapshot,
 	attempts []model.ZTAPIRequestAttempt, statement func(model.ZTAPIRequestAttempt) map[string][]xcloudTokenLogRow,
-	now time.Time) (int, error) {
+	now time.Time, immediate bool) (int, error) {
 	zero := make([]model.ZTAPINoChargeAttempt, 0, len(attempts))
 	for _, a := range attempts {
 		group, ratio, semantic := qianxingStatementRoute(a.ChannelID, snap.SourceModel)
@@ -380,12 +380,25 @@ func reconcileQianxingStatementRow(row model.ZTAPIRequestSettlement, snap relayc
 		if !ok {
 			return 0, nil
 		}
-		return finalizeQianxingBilled(row, a, r, quantities, semantic, now)
+		return finalizeQianxingBilled(row, a, r, quantities, semantic, now, immediate)
 	}
-	_, err := model.ResolveZTAPIPendingNoChargeSystem(row.ID, model.ZTAPINoChargeProof{
-		Source: model.ZTAPIQianxingZeroChargeSource, ProofID: "qianxing-zero:" + row.OperationID,
+	if len(zero) == 0 {
+		return 0, nil
+	}
+	source := model.ZTAPIQianxingZeroChargeSource
+	if immediate {
+		source = model.ZTAPIQianxingSupportZeroChargeSource
+	}
+	proof := model.ZTAPINoChargeProof{
+		Source: source, ProofID: "qianxing-zero:" + row.OperationID,
 		VerificationReference: zero[0].VerificationReference, Attempts: zero,
-	})
+	}
+	var err error
+	if immediate {
+		_, err = model.ResolveZTAPIQianxingSupportNoCharge(row.ID, now, proof)
+	} else {
+		_, err = model.ResolveZTAPIPendingNoChargeSystem(row.ID, proof)
+	}
 	if err != nil {
 		return 0, err
 	}
@@ -393,7 +406,7 @@ func reconcileQianxingStatementRow(row model.ZTAPIRequestSettlement, snap relayc
 }
 
 func finalizeQianxingBilled(row model.ZTAPIRequestSettlement, a model.ZTAPIRequestAttempt, r xcloudTokenLogRow,
-	quantities []model.ZTAPIAttemptBillingQuantity, semantic string, now time.Time) (int, error) {
+	quantities []model.ZTAPIAttemptBillingQuantity, semantic string, now time.Time, immediate bool) (int, error) {
 	sub := model.ZTAPIAttemptBillingSubmission{
 		RequestID: row.RequestID, UserID: row.UserID, Attempt: a.Attempt, ChannelID: a.ChannelID,
 		Kind: "billed", UsageSemantic: semantic, Usage: quantities,
@@ -418,7 +431,7 @@ func finalizeQianxingBilled(row model.ZTAPIRequestSettlement, a model.ZTAPIReque
 	}
 	priced.ConsumeLog.UpstreamRequestId = a.UpstreamRequestID
 	_, err = model.FinalizeZTAPIQianxingPendingBilled(row, a, now, actual, string(usage), string(dims),
-		model.ZTAPISettlementEvidence{FinalAttempt: a.Attempt, ConsumeLog: priced.ConsumeLog})
+		model.ZTAPISettlementEvidence{FinalAttempt: a.Attempt, ConsumeLog: priced.ConsumeLog}, immediate)
 	if err != nil {
 		return 0, err
 	}

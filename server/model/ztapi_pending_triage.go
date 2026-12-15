@@ -480,3 +480,45 @@ func validateZTAPIXcloudZeroReceipt(tx *gorm.DB, row ZTAPIRequestSettlement, t Z
 	}
 	return sample, nil
 }
+
+// FinalizeZTAPISupportSampledBilling consumes an existing independently
+// collected debit. The support bridge cannot create or rebind samples.
+func FinalizeZTAPISupportSampledBilling(expected ZTAPIRequestSettlement, attempt ZTAPIRequestAttempt,
+	bill string, cash, actual int64, usage, dimensions string, evidence ZTAPISettlementEvidence, now time.Time) (*ZTAPIRequestSettlement, error) {
+	if bill == "" || cash <= 0 || actual <= 0 || actual > expected.ReservedQuota || !xcloudSampleFloor(actual, cash) {
+		return nil, ErrZTAPISettlementConflict
+	}
+	return finalizeZTAPIRequestSettlementWithOptions(expected.OperationID, actual, usage, dimensions, &evidence, false, ztapiSettlementFinalizeOptions{
+		directEvidence:        true,
+		allowedPendingMissing: expected.MissingDimensionsJSON,
+		precondition: func(tx *gorm.DB, row *ZTAPIRequestSettlement) error {
+			if row.Status != ZTAPISettlementPending || row.ID != expected.ID || row.UsageJSON != expected.UsageJSON ||
+				row.PriceSnapshotJSON != expected.PriceSnapshotJSON || row.MissingDimensionsJSON != expected.MissingDimensionsJSON ||
+				row.ReservedQuota != expected.ReservedQuota || row.UpdatedAt.IsZero() || row.UpdatedAt.After(now.Add(-3*time.Second)) {
+				return ErrZTAPISettlementConflict
+			}
+			if _, _, err := ztapiSettlementOwners(tx, row); err != nil {
+				return err
+			}
+			t, err := inspectZTAPIPendingTriage(tx, *row, now, true)
+			if err != nil {
+				return err
+			}
+			if !t.XcloudSampleVerified || t.XcloudVerifiedBillID != bill || t.CashMicroU != cash || t.BillCount != 1 ||
+				t.Reason == "finalization_intent" || t.xcloudRoute == nil || t.xcloudRoute.PausedSettlementID != 0 ||
+				t.xcloudRoute.CredentialSHA256 != attempt.CredentialVersion || len(t.Attempts) != 1 ||
+				t.Attempts[0].ID != attempt.ID || t.Attempts[0].SafetyOutcome || t.Attempts[0].UpstreamRequestID != attempt.UpstreamRequestID ||
+				t.Attempts[0].UpdatedAt.UnixNano() != attempt.UpdatedAt.UnixNano() {
+				return ErrZTAPISettlementConflict
+			}
+			var n int64
+			if err := tx.Model(&ZTAPIRequestAttempt{}).Where("upstream_request_id = ? AND settlement_id <> ?", attempt.UpstreamRequestID, row.ID).Count(&n).Error; err != nil {
+				return err
+			}
+			if n != 0 {
+				return ErrZTAPISettlementConflict
+			}
+			return EnsureZTAPIAttemptBillingReviewsTx(tx, row)
+		},
+	})
+}

@@ -129,7 +129,7 @@ func NewStore(db *gorm.DB) (*Store, error) {
 	if db == nil {
 		return nil, errors.New("support private store required")
 	}
-	if err := db.AutoMigrate(&Conversation{}, &Message{}, &Ticket{}, &callRecord{}, &activeCall{}, &callReceipt{}, &ticketAction{}, &attachmentRecord{}, &ticketAlert{}); err != nil {
+	if err := db.AutoMigrate(&Conversation{}, &Message{}, &Ticket{}, &callRecord{}, &activeCall{}, &callReceipt{}, &ticketAction{}, &attachmentRecord{}, &ticketAlert{}, &supportActionExchange{}); err != nil {
 		return nil, err
 	}
 	return &Store{db: db}, nil
@@ -273,6 +273,9 @@ func (s *Store) BeginCall(ctx context.Context, in BeginInput) (CallJob, error) {
 		var c Conversation
 		if err := tx.Where("id = ? AND user_id = ?", in.ConversationID, in.UserID).Take(&c).Error; err != nil {
 			return notFound(err)
+		}
+		if err := denySupportActionKey(tx, identity); err != nil {
+			return err
 		}
 		var existing callRecord
 		err := tx.Where("idempotency_key = ?", identity).Take(&existing).Error

@@ -23,6 +23,7 @@ type TelegramBridgeConfig struct {
 	BotUsername string
 	Now         func() time.Time
 	AdmitWrite  func() error
+	Actions     ActionClient
 }
 
 type TelegramBridge struct {
@@ -104,6 +105,9 @@ type BindingView struct {
 func NewTelegramBridge(store *Store, source Source, cfg TelegramBridgeConfig) (*TelegramBridge, error) {
 	if store == nil || source == nil || len(cfg.Secret) != 32 || !regexp.MustCompile(`^[A-Za-z][A-Za-z0-9_]{4,31}$`).MatchString(cfg.BotUsername) {
 		return nil, errors.New("invalid Telegram support bridge configuration")
+	}
+	if actions, ok := cfg.Actions.(*supportActionClient); ok && hmac.Equal(actions.secret, cfg.Secret) {
+		return nil, errors.New("support action and Telegram bridge secrets must differ")
 	}
 	if cfg.Now == nil {
 		cfg.Now = time.Now

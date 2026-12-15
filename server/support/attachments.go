@@ -100,6 +100,9 @@ func (s *Store) AppendHumanMessage(ctx context.Context, user int, conversationID
 		if err := tx.Where("id = ? AND user_id = ?", conversationID, user).Take(&conv).Error; err != nil {
 			return notFound(err)
 		}
+		if err := denySupportActionKey(tx, identity); err != nil {
+			return err
+		}
 		var previousCall callRecord
 		if e := tx.Where("idempotency_key = ?", identity).Take(&previousCall).Error; e == nil {
 			if previousCall.RequestHash != hash {

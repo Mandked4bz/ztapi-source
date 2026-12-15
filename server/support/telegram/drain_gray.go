@@ -40,6 +40,12 @@ func (w *Worker) sameBinding(ctx context.Context, actor int64, generation string
 }
 
 func (w *Worker) authorizeGraySend(ctx context.Context, row outbox) (string, bool, error) {
+	if row.Kind == "gray_action_owner" && row.OriginChatID > 0 {
+		if row.OriginChatID != row.ActorID || row.ActorID <= 0 {
+			return "", false, nil
+		}
+		return w.authorizeSupportActionOwner(ctx, row)
+	}
 	if w.cfg.GrayChatID >= 0 || row.ActorID <= 0 {
 		return "", false, nil
 	}
@@ -55,6 +61,10 @@ func (w *Worker) authorizeGraySend(ctx context.Context, row outbox) (string, boo
 		return "", false, nil
 	}
 	switch row.Kind {
+	case "gray_action_owner":
+		return w.authorizeSupportActionOwner(ctx, row)
+	case "gray_action_notice":
+		return row.Text, w.cfg.SupportActions && row.ChatID == row.OriginChatID && row.ThreadID == row.OriginThreadID, nil
 	case "gray_dm":
 		return row.Text, row.ChatID == row.ActorID && row.MessageID == 0 && row.ThreadID == 0 && w.sameBinding(ctx, row.ActorID, row.BindingGeneration), nil
 	case "gray_owner":
@@ -89,6 +99,17 @@ func (w *Worker) authorizeGraySend(ctx context.Context, row outbox) (string, boo
 		return row.Text, true, nil
 	}
 	return "", false, nil
+}
+
+func (w *Worker) authorizeSupportActionOwner(ctx context.Context, row outbox) (string, bool, error) {
+	if !w.cfg.SupportActions || row.ChatID != w.cfg.OwnerID || row.ThreadID != 0 || row.MessageID != 0 {
+		return "", false, nil
+	}
+	text := row.Text
+	if row.PrivateDetail != "" && w.sameBinding(ctx, row.ActorID, row.BindingGeneration) {
+		text += "\n" + row.PrivateDetail
+	}
+	return text, true, nil
 }
 
 func (w *Worker) dispatchOutbox(ctx context.Context, row outbox, text string) error {

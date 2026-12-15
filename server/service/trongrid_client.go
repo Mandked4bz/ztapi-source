@@ -56,6 +56,10 @@ func NewTronGridClient(baseURL string, apiKey string, httpClient *http.Client) *
 }
 
 func (client *TronGridClient) ListConfirmedIncomingUSDT(ctx context.Context, address string, contract string, minTimestampMS int64) ([]TRC20Transfer, error) {
+	return client.listIncomingUSDT(ctx, address, contract, minTimestampMS, true)
+}
+
+func (client *TronGridClient) listIncomingUSDT(ctx context.Context, address string, contract string, minTimestampMS int64, confirmed bool) ([]TRC20Transfer, error) {
 	if client == nil || client.httpClient == nil || client.baseURL == "" || client.apiKey == "" || strings.TrimSpace(address) == "" || strings.TrimSpace(contract) == "" || minTimestampMS < 0 {
 		return nil, fmt.Errorf("%w: invalid client configuration", ErrTronGridMalformed)
 	}
@@ -69,11 +73,17 @@ func (client *TronGridClient) ListConfirmedIncomingUSDT(ctx context.Context, add
 	seenTransfers := make(map[TRC20Transfer]struct{})
 	transfers := make([]TRC20Transfer, 0)
 	for page := 0; page < tronGridMaxPages; page++ {
-		response, requestErr := client.fetchTRC20Page(ctx, parsedBase, strings.TrimSpace(address), strings.TrimSpace(contract), minTimestampMS, fingerprint)
+		response, requestErr := client.fetchTRC20Page(ctx, parsedBase, strings.TrimSpace(address), strings.TrimSpace(contract), minTimestampMS, fingerprint, confirmed)
 		if requestErr != nil {
 			return nil, requestErr
 		}
 		for _, row := range response.Data {
+			if row.Confirmed != nil && *row.Confirmed != confirmed {
+				continue
+			}
+			// The query selects confirmation state. The normalization below
+			// is shared for address, contract, event type and amount checks.
+			row.Confirmed = nil
 			transfer, include, parseErr := normalizeTronGridTransfer(row, strings.TrimSpace(address), strings.TrimSpace(contract), minTimestampMS)
 			if parseErr != nil {
 				return nil, parseErr
@@ -106,11 +116,15 @@ func (client *TronGridClient) ListConfirmedIncomingUSDT(ctx context.Context, add
 	return nil, fmt.Errorf("%w: pagination limit exceeded", ErrTronGridMalformed)
 }
 
-func (client *TronGridClient) fetchTRC20Page(ctx context.Context, base *url.URL, address string, contract string, minTimestampMS int64, fingerprint string) (*tronGridTRC20Response, error) {
+func (client *TronGridClient) fetchTRC20Page(ctx context.Context, base *url.URL, address string, contract string, minTimestampMS int64, fingerprint string, confirmed bool) (*tronGridTRC20Response, error) {
 	endpoint := *base
 	endpoint.Path = strings.TrimRight(endpoint.Path, "/") + "/v1/accounts/" + url.PathEscape(address) + "/transactions/trc20"
 	query := endpoint.Query()
-	query.Set("only_confirmed", "true")
+	if confirmed {
+		query.Set("only_confirmed", "true")
+	} else {
+		query.Set("only_unconfirmed", "true")
+	}
 	query.Set("only_to", "true")
 	query.Set("contract_address", contract)
 	query.Set("min_timestamp", strconv.FormatInt(minTimestampMS, 10))

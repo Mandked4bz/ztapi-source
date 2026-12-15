@@ -20,24 +20,10 @@ import (
 const grayPrivacyReply = "这张图片没有通过本地隐私检查，未发送给模型。请遮盖密钥、二维码、个人账户和账单信息后重发清晰截图，或用文字描述报错。"
 const grayLimitReply = "提问过于频繁，请稍后再试。"
 
-var grayTech = regexp.MustCompile(`(?i)用不了|发不出去|没反应|一直转圈|卡死|卡住|断流|连不上|超时|怎么填|怎么配|接口地址|中转地址|base[ _-]?url|报错|错误|失败|配置|接入|客户端|环境变量|请求号|请求编号|请求标识|请求失败|请求[ _-]?id|接口|模型|密钥|令牌|连接不上|不可用|截图|api[ _-]?key|request[ _-]?id|\b(?:api|timeout|error|unauthorized|forbidden|not found|bad gateway|connection refused|4[0-9]{2}|5[0-9]{2})\b`)
 var grayProduct = regexp.MustCompile(`(?i)千问|通义|智谱|豆包|\b(?:cherry[ _-]?studio|claude[ _-]?(?:code|desktop)|openai(?:[ _-]?sdk)?|anthropic(?:[ _-]?sdk)?|codex|cursor|cline|roo[ _-]?code|openclaw|opencode|chatbox|chatgpt|deepseek|gemini|qwen|glm|grok|kimi|minimax|gpt|claude|sonnet|haiku|opus)(?:[0-9]+[a-z]?)?\b`)
 var grayProtocol = regexp.MustCompile(`(?i)/v1/(?:chat/completions|messages|responses|models|embeddings)\b|/v1beta/models/`)
-var grayService = regexp.MustCompile(`(?i)充了没到|没到账|怎么充|客服|有人吗|人工|充值|支付|付款|扣款|扣费|账单|余额|退款|价格|计费|用量|费用|billing|balance|payment|refund`)
 var graySupplement = regexp.MustCompile(`(?i)补充|还是不行|依然不行|也不行|仍然|试过了|如下|用的是|刚才那个|windows|linux|macos`)
 var grayImageEvidence = regexp.MustCompile(`(?i)报错|错误|异常|失败|超时|无法连接|中转地址|接口地址|配置|环境变量|base[ _-]?url|invalid|error|failed|timeout|timed out|unauthori[sz]ed|forbidden|bad gateway|not found|connection refused|\b(?:http\s*[/0-9.:-]*\s*)?[45][0-9]{2}\b`)
-
-func grayIntent(s string) bool {
-	if grayTech.MatchString(s) || grayService.MatchString(s) || grayProduct.MatchString(s) || grayProtocol.MatchString(s) {
-		return true
-	}
-	for _, part := range strings.Fields(s) {
-		if bridgeapi.ValidPublicRequestID(part) {
-			return true
-		}
-	}
-	return false
-}
 
 var splitSecretPrefix = regexp.MustCompile(`(?i)(?:sk[-_]|bearer|basic|bind_|ghp_|github_pat_|eyJ)[a-z0-9_./+=-]{7,}`)
 var labeledPublicID = regexp.MustCompile(`(?i)\brequest[ _-]?id\s*[:=]\s*([a-z0-9_-]+)`)
@@ -83,7 +69,8 @@ func (w *Worker) initGrayAdmission(ctx context.Context) error {
 	if w.cfg.GrayChatID == 0 {
 		return nil
 	}
-	if w.cfg.GrayChatID > 0 || w.cfg.LocalOCR == nil || w.cfg.GrayProvider == nil || w.cfg.GrayChannelID <= 0 {
+	if w.cfg.GrayChatID > 0 || w.cfg.LocalOCR == nil || w.cfg.GrayProvider == nil || w.cfg.GrayChannelID <= 0 ||
+		w.cfg.GrayModel == "" || w.cfg.GraySupplier == "" {
 		return errors.New("invalid Telegram gray admission configuration")
 	}
 	return w.db.WithContext(ctx).AutoMigrate(&grayAdmission{})
@@ -168,21 +155,24 @@ func (w *Worker) admitGroup(ctx context.Context, r inbox, u Update) (inbox, stri
 		}
 		return empty, msg, none, false, nil
 	}
-	if !r.IsGroup || r.Command == "welcome" {
+	if !r.IsGroup {
 		return r, "", none, false, nil
 	}
 	hasMedia := u.Message != nil && (u.Message.Document != nil || len(u.Message.Photo) > 0)
+	if !hasMedia && groupControl(r.Command) {
+		return r, "", none, false, nil
+	}
+	if !r.Directed || w.stopRequested(r.Text) {
+		return reject("")
+	}
 	if !w.isGray(r) {
 		if hasMedia {
 			return reject("")
 		}
 		return r, "", none, false, nil
 	}
-	if r.OtherTarget || !w.freshContext(r) || r.MessageID <= 0 || r.SenderID == w.cfg.BotID {
+	if !w.freshContext(r) || r.MessageID <= 0 || r.SenderID == w.cfg.BotID {
 		return reject("")
-	}
-	if !hasMedia && (r.Command == "support_on" || r.Command == "support_off") {
-		return r, "", none, false, nil
 	}
 	enabled, err := w.enabled(ctx, r.ChatID)
 	if err != nil {
@@ -190,6 +180,12 @@ func (w *Worker) admitGroup(ctx context.Context, r inbox, u Update) (inbox, stri
 	}
 	if !enabled {
 		return reject("")
+	}
+	if r.Credential {
+		return reject(credentialReply)
+	}
+	if r.Text == privateInputOmitted || privateGroupInput(r.Text) {
+		return reject(privateReply)
 	}
 	var disabling int64
 	db := w.db.WithContext(ctx)
@@ -208,17 +204,11 @@ func (w *Worker) admitGroup(ctx context.Context, r inbox, u Update) (inbox, stri
 		return empty, "", none, false, err
 	}
 	if limited {
-		if r.Directed {
-			return reject(grayLimitReply)
-		}
-		return reject("")
+		return reject(grayLimitReply)
 	}
 	_, recent, err := w.grayPrior(ctx, r)
 	if err != nil {
 		return empty, "", none, false, err
-	}
-	if !hasMedia && r.Command == "" && !r.Directed && !grayIntent(r.Text) && !(recent && graySupplement.MatchString(r.Text)) {
-		return reject("")
 	}
 	if r.Command == "" && strings.HasPrefix(strings.TrimSpace(r.Text), "/") && !grayProtocol.MatchString(strings.Fields(r.Text)[0]) {
 		return reject("")
@@ -228,20 +218,14 @@ func (w *Worker) admitGroup(ctx context.Context, r inbox, u Update) (inbox, stri
 		return empty, "", none, false, err
 	}
 	if !ok {
-		if r.Directed || (!hasMedia && grayIntent(r.Text)) {
-			return reject(grayLimitReply)
-		}
-		return reject("")
-	}
-	if r.Credential {
-		return reject(credentialReply)
+		return reject(grayLimitReply)
 	}
 	if r.Invalid {
 		return reject(imageReply)
 	}
 	media := none
 	if hasMedia {
-		if r.FileID == "" || r.Command != "" || unsafeImageText(w, u.Message.Caption) || unsafeImageText(w, u.Message.Text) {
+		if r.FileID == "" || r.Command != "" {
 			return reject(grayPrivacyReply)
 		}
 		media, err = w.inspectGrayMedia(ctx, r)
@@ -249,16 +233,10 @@ func (w *Worker) admitGroup(ctx context.Context, r inbox, u Update) (inbox, stri
 			return empty, "", none, false, ctx.Err()
 		}
 		if err != nil {
-			if r.Directed || recent || errors.Is(err, errPrivateMedia) {
-				return reject(grayPrivacyReply)
-			}
-			return reject("")
-		}
-		if !r.Directed && !recent && !grayOCRIsTrouble(media.text) {
-			return reject("")
+			return reject(grayPrivacyReply)
 		}
 	}
-	r.Directed, r.ContextPrepared = true, true
+	r.ContextPrepared = true
 	r.ContextFollowup = recent && (hasMedia || graySupplement.MatchString(r.Text) || grayProduct.MatchString(r.Text))
 	return r, "", media, true, nil
 }

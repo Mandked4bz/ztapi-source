@@ -19,6 +19,7 @@ type Request struct {
 	Content        string `json:"content,omitempty"`
 	IdempotencyKey string `json:"idempotency_key,omitempty"`
 	EventID        string `json:"event_id,omitempty"`
+	ActionID       string `json:"action_id,omitempty"`
 }
 
 type Diagnosis struct {
@@ -86,6 +87,7 @@ type Result struct {
 	PublicDiagnosis   *PublicDiagnosis `json:"public_diagnosis,omitempty"`
 	PublicHealth      *PublicHealth    `json:"public_health,omitempty"`
 	AccountSnapshot   *AccountSnapshot `json:"account_snapshot,omitempty"`
+	SupportAction     *ActionResult    `json:"support_action,omitempty"`
 }
 
 type Response struct {

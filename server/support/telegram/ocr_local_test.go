@@ -55,7 +55,7 @@ func checkGrayConfigScreenshot(t *testing.T, ocr func(context.Context, *support.
 	if _, err := canonicalGrayImage(context.Background(), &support.ImageInput{MIMEType: "image/png", DataBase64: base64.StdEncoding.EncodeToString(h.fileData)}); err != nil {
 		t.Fatal("synthetic configuration image rejected before OCR")
 	}
-	h.step(grayPhoto(h, 2, 9, ""))
+	h.step(grayPhoto(h, 2, 9, "@ztapi_bot"))
 	if p.calls != 1 || h.provider.calls != 0 {
 		t.Fatal("expected one gray multimodal inference")
 	}

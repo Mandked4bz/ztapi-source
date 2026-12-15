@@ -149,6 +149,13 @@ func run() error {
 		}
 	}
 	source := &support.Reader{DB: readDB, CatalogURL: os.Getenv("SUPPORT_CATALOG_URL")}
+	var actions support.ActionClient
+	if !ticketOnly {
+		actions, err = support.NewSupportActionClient(os.Getenv("ZTAPI_SUPPORT_ACTIONS_URL"), os.Getenv("ZTAPI_SUPPORT_ACTIONS_SECRET_FILE"))
+		if err != nil {
+			return err
+		}
+	}
 	var bridge *support.TelegramBridge
 	if bridgePath := os.Getenv("SUPPORT_TELEGRAM_BRIDGE_CONFIG"); bridgePath != "" {
 		cfg, e := readTelegramBridgeConfig(bridgePath)
@@ -156,12 +163,13 @@ func run() error {
 			return e
 		}
 		cfg.AdmitWrite = storageAdmission(path)
+		cfg.Actions = actions
 		bridge, e = support.NewTelegramBridge(store, source, cfg)
 		if e != nil {
 			return errors.New("support Telegram bridge unavailable")
 		}
 	}
-	handler := support.NewHandler(source, store, provider, support.HandlerConfig{Enabled: os.Getenv("SUPPORT_ENABLED") == "true", VisionEnabled: providerConfig.VisionEnabled, Model: providerConfig.Model, ChannelID: providerConfig.ChannelID, Supplier: providerConfig.Supplier, Environment: os.Getenv("SUPPORT_ENVIRONMENT"), Origins: []string{publicOrigin, adminOrigin}, AdmitWrite: storageAdmission(path), TelegramBridge: bridge, TicketOnly: ticketOnly})
+	handler := support.NewHandler(source, store, provider, support.HandlerConfig{Enabled: os.Getenv("SUPPORT_ENABLED") == "true", VisionEnabled: providerConfig.VisionEnabled, Model: providerConfig.Model, ChannelID: providerConfig.ChannelID, Supplier: providerConfig.Supplier, Environment: os.Getenv("SUPPORT_ENVIRONMENT"), Origins: []string{publicOrigin, adminOrigin}, AdmitWrite: storageAdmission(path), TelegramBridge: bridge, TicketOnly: ticketOnly, Actions: actions})
 	address := os.Getenv("SUPPORT_LISTEN")
 	if address == "" {
 		address = "127.0.0.1:3012"

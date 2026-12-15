@@ -7,12 +7,15 @@ import (
 	"strings"
 
 	"github.com/QuantumNous/new-api/common"
+	"github.com/QuantumNous/new-api/controller"
 	"github.com/QuantumNous/new-api/middleware"
+	"github.com/QuantumNous/new-api/support/bridgeapi"
 
 	"github.com/gin-gonic/gin"
 )
 
 func SetRouter(router *gin.Engine, assets ThemeAssets) {
+	router.POST(bridgeapi.ActionsPath, gin.WrapH(controller.NewZTAPISupportActionsHandler()))
 	SetApiRouter(router)
 	SetDashboardRouter(router)
 	SetRelayRouter(router)
