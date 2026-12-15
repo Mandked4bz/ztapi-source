@@ -208,6 +208,9 @@ func workbenchReplayQuote(body workbenchReplayBody) (string, int64, bool) {
 
 func writeWorkbenchReplayError(c *gin.Context, err error) {
 	switch {
+	case model.IsZTAPIClientTrialDenied(err):
+		c.Header("Cache-Control", "no-store")
+		c.JSON(http.StatusForbidden, gin.H{"error": gin.H{"code": "client_trial_restricted", "message": err.Error()}})
 	case errors.Is(err, model.ErrZTAPIWorkbenchBudget), errors.Is(err, model.ErrInsufficientTokenQuota), errors.Is(err, model.ErrBalanceLedgerNegativeBalance):
 		c.Status(http.StatusPaymentRequired)
 	case errors.Is(err, model.ErrZTAPISettlementConflict), errors.Is(err, model.ErrZTAPISettlementPending):

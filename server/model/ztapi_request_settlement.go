@@ -207,6 +207,23 @@ func createZTAPIRequestSettlementTx(tx *gorm.DB, input ZTAPIRequestSettlement) (
 	if err != nil {
 		return nil, err
 	}
+	trial, err := ztapiTrialPolicy(tx, user.Id, true)
+	if err != nil {
+		return nil, err
+	}
+	if trial != nil {
+		now := time.Now().UTC()
+		if err := trial.checkFrozen(row, ztapiClientTrialNativeHold(row, token), true, now); err != nil {
+			return nil, err
+		}
+		if trial.ActivatedAt == nil {
+			if err := tx.Model(trial).Updates(map[string]any{
+				"activated_at": now, "expires_at": now.Add(ztapiClientTrialLifetime),
+			}).Error; err != nil {
+				return nil, err
+			}
+		}
+	}
 	if user.Status != common.UserStatusEnabled || user.DeletedAt.Valid || token.DeletedAt.Valid || (token.ExpiredTime != -1 && token.ExpiredTime < time.Now().Unix()) || token.UnlimitedQuota != input.TokenUnlimited {
 		return nil, ErrZTAPISettlementInvalid
 	}

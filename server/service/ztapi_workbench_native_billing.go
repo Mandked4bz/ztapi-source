@@ -176,6 +176,12 @@ func PreflightZTAPIWorkbenchRelay(c *gin.Context, format types.RelayFormat) *typ
 	if price == nil || price.PublicName == "" {
 		return workbenchRelayError(http.StatusConflict)
 	}
+	if err := model.CheckZTAPIClientTrial(c.GetInt("id"), !bound.messages, price.PublicName, false); err != nil {
+		if model.IsZTAPIClientTrialDenied(err) {
+			return types.NewErrorWithStatusCode(err, types.ErrorCodeAccessDenied, http.StatusForbidden, types.ErrOptionWithSkipRetry())
+		}
+		return workbenchRelayError(http.StatusServiceUnavailable)
+	}
 	capability, imageEnabled := ZTAPIWorkbenchImageCapabilityForContext(c.Request.Context(), price, format)
 	limit := int64(ZTAPIWorkbenchMaxWire)
 	if imageEnabled {

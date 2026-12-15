@@ -122,6 +122,10 @@ func reserveZTAPIWorkbench(limit int64, messages bool) gin.HandlerFunc {
 			}
 			parentScope = model.ZTAPIWorkbenchParentScope{ID: req.ParentTask, LimitQuota: min(req.ParentLimit, limit)}
 		}
+		if err := model.CheckZTAPIClientTrial(key.UserId, key.WorkbenchOnly && !messages, req.Model, true); err != nil {
+			writeWorkbenchReplayError(c, err)
+			return
+		}
 		if req.Model != key.ModelLimits {
 			c.Status(http.StatusForbidden)
 			return

@@ -358,6 +358,13 @@ func ClaimZTAPIWorkbenchPinnedAttempt(taskID string, userID, tokenID int, operat
 	return claimZTAPIWorkbenchNativeAttempt(taskID, userID, tokenID, operationID, channelID, credential, path, publicModel, nil)
 }
 
+func ztapiClientTrialNativeHold(row *ZTAPIRequestSettlement, token *Token) bool {
+	return token.WorkbenchOnly && token.ModelLimitsEnabled && token.ModelLimits == row.PublicModel &&
+		!token.CrossGroupRetry && !token.UnlimitedQuota && token.Group == "" && !row.WorkbenchMessages &&
+		row.WorkbenchTaskID != "" && row.WorkbenchOutboundMax > 0 && row.WorkbenchOutputMax > 0 &&
+		workbenchHashPattern.MatchString(row.WorkbenchBodySHA256)
+}
+
 func claimZTAPIWorkbenchNativeAttempt(taskID string, userID, tokenID int, operationID string, channelID int, credential, path, dedicatedModel string, pilot []ZTAPIWorkbenchPilotPolicy) (*ZTAPIRequestAttempt, error) {
 	const messagesPath = ZTAPIWorkbenchMessagesPath
 	if len(pilot) > 1 || channelID <= 0 || !workbenchHashPattern.MatchString(credential) ||
@@ -377,6 +384,13 @@ func claimZTAPIWorkbenchNativeAttempt(taskID string, userID, tokenID int, operat
 	}
 	var attempt ZTAPIRequestAttempt
 	err := claimZTAPIWorkbenchDispatch(taskID, userID, tokenID, operationID, pilot, func(tx *gorm.DB, row *ZTAPIRequestSettlement, user *User, token *Token) error {
+		if channelID != ztapiClientTrialChannel || path != "/v1/responses" {
+			if p, err := ztapiTrialPolicy(tx, user.Id, true); err != nil {
+				return err
+			} else if p != nil {
+				return ErrZTAPIClientTrialModel
+			}
+		}
 		if path == ZTAPIWorkbenchHubResponsesPath && row.PublicModel != "zt-gpt-6.1-sol" &&
 			dedicatedModel == "" && (len(pilot) != 1 || !pilot[0].MeteringSample) {
 			return ErrZTAPISettlementInvalid
@@ -445,6 +459,13 @@ func claimZTAPIWorkbenchDispatch(taskID string, userID, tokenID int, operationID
 		user, token, err := ztapiSettlementOwners(tx, row)
 		if err != nil {
 			return err
+		}
+		if p, err := ztapiTrialPolicy(tx, user.Id, true); err != nil {
+			return err
+		} else if p != nil {
+			if err := p.checkFrozen(row, recordAttempt != nil && ztapiClientTrialNativeHold(row, token), false, time.Now().UTC()); err != nil {
+				return err
+			}
 		}
 		// An exact reservation exhausts the key, but this row has already paid for dispatch.
 		fundedKey := token.Status == common.TokenStatusEnabled || (token.Status == common.TokenStatusExhausted && token.RemainQuota == 0 && row.TokenReservedQuota == row.ReservedQuota)

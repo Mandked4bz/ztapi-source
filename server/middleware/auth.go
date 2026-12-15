@@ -604,6 +604,27 @@ func WorkbenchTokenAuth() func(c *gin.Context) {
 	return tokenAuth(true)
 }
 
+func ZTAPIClientTrialDirectRelay() gin.HandlerFunc {
+	return func(c *gin.Context) {
+		if !rejectZTAPIClientTrialRelay(c, c.GetInt("id")) {
+			c.Next()
+		}
+	}
+}
+
+func rejectZTAPIClientTrialRelay(c *gin.Context, userID int) bool {
+	err := model.CheckZTAPIClientTrial(userID, false, "", false)
+	if err == nil {
+		return false
+	}
+	if model.IsZTAPIClientTrialDenied(err) {
+		abortWithOpenAiMessage(c, http.StatusForbidden, err.Error(), types.ErrorCodeAccessDenied)
+	} else {
+		abortWithOpenAiMessage(c, http.StatusServiceUnavailable, "暂时无法验证体验账号权限", types.ErrorCodeAccessDenied)
+	}
+	return true
+}
+
 func tokenAuth(workbench bool) func(c *gin.Context) {
 	return func(c *gin.Context) {
 		strictCredential, ok := extractZTAPICredential(c)
@@ -647,6 +668,9 @@ func tokenAuth(workbench bool) func(c *gin.Context) {
 
 		if token.WorkbenchOnly != workbench {
 			c.AbortWithStatus(http.StatusForbidden)
+			return
+		}
+		if !workbench && rejectZTAPIClientTrialRelay(c, token.UserId) {
 			return
 		}
 		allowIps := token.GetIpLimits()
