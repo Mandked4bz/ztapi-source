@@ -222,6 +222,9 @@ func SettleCNYTopUp(ctx context.Context, evidence CNYPaymentEvidence, now time.T
 		if err := writeCNYTopUpLedger(tx, order, order.Quota, 0, CNYCreditSource, now); err != nil {
 			return err
 		}
+		if err := promoteZTAPIClientTrialTx(tx, order.UserID, now); err != nil {
+			return err
+		}
 		order.State, order.ProviderTradeNo, order.PaidAt = CNYTopUpPaid, &evidence.TradeNo, now.Unix()
 		order.CheckoutURL, order.CheckoutQR = "", ""
 		return tx.Model(order).Updates(map[string]any{"state": order.State, "provider_trade_no": evidence.TradeNo, "paid_at": order.PaidAt, "checkout_url": "", "checkout_qr": ""}).Error

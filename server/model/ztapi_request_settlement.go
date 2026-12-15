@@ -180,6 +180,11 @@ func BeginZTAPIRequestSettlement(input ZTAPIRequestSettlement) (*ZTAPIRequestSet
 		if e != nil {
 			return e
 		}
+		if p, err := ztapiTrialPolicy(tx, user.Id, true); err != nil {
+			return err
+		} else if p != nil {
+			return ErrZTAPIClientTrialWorkbenchOnly
+		}
 		if user.Status != common.UserStatusEnabled || user.DeletedAt.Valid || token.DeletedAt.Valid || token.Status != common.TokenStatusEnabled || (token.ExpiredTime != -1 && token.ExpiredTime < time.Now().Unix()) || token.UnlimitedQuota != input.TokenUnlimited {
 			return ErrZTAPISettlementInvalid
 		}

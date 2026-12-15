@@ -301,6 +301,9 @@ func settleUSDTTopUp(transfer TRC20Transfer, settledAt time.Time, expectedOrderI
 		if orderUpdate.RowsAffected != 1 {
 			return ErrUSDTTopUpStateConflict
 		}
+		if err := promoteZTAPIClientTrialTx(tx, user.Id, settledAt); err != nil {
+			return err
+		}
 
 		order.Status = USDTTopUpStatusSettled
 		order.TxID = &txID

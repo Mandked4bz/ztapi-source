@@ -222,14 +222,17 @@ func InitDB() (err error) {
 		sqlDB.SetConnMaxLifetime(time.Second * time.Duration(common.GetEnvOrDefault("SQL_MAX_LIFETIME", 60)))
 
 		if !ztapiStartupMigrationsEnabled() {
-			return nil
+			return checkZTAPIClientTrialSchema(DB)
 		}
 		if common.UsingMySQL {
 			//_, _ = sqlDB.Exec("ALTER TABLE channels MODIFY model_mapping TEXT;") // TODO: delete this line when most users have upgraded
 		}
 		common.SysLog("database migration started")
 		err = migrateDB()
-		return err
+		if err != nil {
+			return err
+		}
+		return checkZTAPIClientTrialSchema(DB)
 	} else {
 		common.FatalLog(err)
 	}

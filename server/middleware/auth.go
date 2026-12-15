@@ -395,12 +395,28 @@ func RequireActiveUserForRelay() func(c *gin.Context) {
 				return
 			}
 		}
+		if rejectZTAPIClientTrialRelay(c, userID) {
+			return
+		}
 		c.Next()
 	}
 }
 
 func WssAuth(c *gin.Context) {
 
+}
+
+func rejectZTAPIClientTrialRelay(c *gin.Context, userID int) bool {
+	err := model.CheckZTAPIClientTrial(userID, false, "", false)
+	if err == nil {
+		return false
+	}
+	if model.IsZTAPIClientTrialDenied(err) {
+		abortWithOpenAiMessage(c, http.StatusForbidden, err.Error(), types.ErrorCodeAccessDenied)
+	} else {
+		abortWithOpenAiMessage(c, http.StatusServiceUnavailable, "暂时无法验证体验账号权限", types.ErrorCodeAccessDenied)
+	}
+	return true
 }
 
 // TokenOrUserAuth allows either session-based user auth or API token auth.
@@ -698,6 +714,9 @@ func TokenAuth() func(c *gin.Context) {
 				abortWithOpenAiMessage(c, http.StatusUnauthorized,
 					common.TranslateMessage(c, i18n.MsgTokenInvalid))
 			}
+			return
+		}
+		if rejectZTAPIClientTrialRelay(c, token.UserId) {
 			return
 		}
 		if token.IsZTAPIWorkbenchImageTask() && !allowZTAPIWorkbenchImageTask(c, token) {
