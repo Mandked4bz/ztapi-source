@@ -22,6 +22,20 @@ func setupFinanceAlertOwnersTest(t *testing.T) *gorm.DB {
 	return db
 }
 
+func TestZTAPIFinanceAlertsKeepLegacySchemaNotifications(t *testing.T) {
+	db, _, _, _ := setupZTAPISettlementLogTest(t)
+	require.NoError(t, db.AutoMigrate(&ZTAPISupplierRefund{}, &ZTAPIAttemptBillingReview{}, &ZTAPIHealthRequest{}))
+	require.NoError(t, MigrateZTAPIFinanceAlerts(db))
+	now := time.Unix(2000000000, 0).UTC()
+	require.NoError(t, db.Create(&ZTAPIRequestSettlement{
+		OperationID: "legacy-notification", RequestID: "legacy-notification", UserID: 1000,
+		Status: ZTAPISettlementPending, MissingDimensionsJSON: `["upstream_usage_missing"]`,
+	}).Error)
+	n, err := QueuePendingZTAPIFinanceAlerts(context.Background(), db, now, 100)
+	require.NoError(t, err)
+	require.Equal(t, 1, n)
+}
+
 func TestZTAPIFinanceAndHealthAlertsRespectFundingClassification(t *testing.T) {
 	for _, tc := range []struct {
 		name     string

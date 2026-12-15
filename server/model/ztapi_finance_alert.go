@@ -86,7 +86,7 @@ func QueuePendingZTAPIFinanceAlerts(ctx context.Context, db *gorm.DB, now time.T
 	attemptOwners := ztapiInternalAlertOwners(db).
 		Joins("JOIN ztapi_request_settlements owner_s ON owner_s.user_id = users.id").
 		Where("owner_s.id = r.settlement_id AND owner_s.request_id = r.request_id")
-	err := db.Raw(`
+	const candidates = `
 SELECT 'settlement' AS source_kind, r.id AS source_record_id, r.updated_at AS source_updated_at,
  CASE WHEN r.status = ? THEN '["stale_reserved_hold"]' ELSE r.missing_dimensions_json END AS reason_raw,
  0 AS source_settlement_id, 0 AS source_attempt, '' AS request_raw
@@ -113,9 +113,20 @@ WHERE r.status = ? AND NOT EXISTS (
  SELECT 1 FROM ztapi_request_settlements s JOIN ztapi_health_requests h ON h.request_id = s.request_id AND h.source = 'acceptance'
  WHERE s.id = r.settlement_id)
  AND NOT EXISTS (?)
-ORDER BY source_updated_at ASC, source_kind ASC, source_record_id ASC LIMIT ?`, ZTAPISettlementReserved, ZTAPISettlementPending,
-		ZTAPISettlementReserved, time.Unix(0, 0).UTC(), now.Add(-ZTAPIFinanceStaleReservationAge), settlementOwners,
-		"pending", refundOwners, "pending", attemptOwners, limit).Scan(&sources).Error
+ORDER BY source_updated_at ASC, source_kind ASC, source_record_id ASC LIMIT ?`
+	scan := func(settlement, refund, attempt *gorm.DB) error {
+		return db.Raw(candidates, ZTAPISettlementReserved, ZTAPISettlementPending,
+			ZTAPISettlementReserved, time.Unix(0, 0).UTC(), now.Add(-ZTAPIFinanceStaleReservationAge), settlement,
+			"pending", refund, "pending", attempt, limit).Scan(&sources).Error
+	}
+	err := scan(settlementOwners, refundOwners, attemptOwners)
+	if err != nil {
+		// Older schemas can still persist a hold and enqueue its alert. When
+		// ownership cannot be classified, do not suppress a possible customer.
+		sources = nil
+		none := db.Raw("SELECT 1 WHERE 1 = 0")
+		err = scan(none, none, none)
+	}
 	if err != nil {
 		return 0, err
 	}

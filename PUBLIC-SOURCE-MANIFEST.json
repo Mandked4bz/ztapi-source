@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
-  "release_commit": "c1aa2c94a3e87f65171259d8f2db469797b1f665",
+  "release_commit": "2fe1b8b6f3ce999631ad39acdbcb62633f65bfaa",
   "source_repository": "https://github.com/ffff582/ztapi-source",
-  "source_tag": "production-c1aa2c94a3e87f65171259d8f2db469797b1f665",
+  "source_tag": "production-2fe1b8b6f3ce999631ad39acdbcb62633f65bfaa",
   "files": [
     {
       "path": ".dockerignore",
@@ -51,7 +51,7 @@
     },
     {
       "path": "MODIFICATIONS.md",
-      "sha256": "468958a2d73db3256a1e22b28201e621069753718c8b4cb3a633013a1a4467b9",
+      "sha256": "d944378c90542db411369574dae2a651760c8390bbd0c563e3be92da674c6475",
       "size": 695
     },
     {
@@ -66,7 +66,7 @@
     },
     {
       "path": "SOURCE-OFFER.md",
-      "sha256": "8b66fec8d1bf5f69b9c44382f015df69093f292b2de78145e3a5d0d1c2c323e5",
+      "sha256": "787568823b02cc808da41b54c560bec30383972bed49ff47eac5416f22055470",
       "size": 942
     },
     {
@@ -4081,13 +4081,13 @@
     },
     {
       "path": "server/model/ztapi_finance_alert.go",
-      "sha256": "fa38fd230e3274eba530080bfd5c9467fbb3d1d53fd67022a34f627d1c1c7d20",
-      "size": 22155
+      "sha256": "049576bc606c7931c4c037fa49487d422a930e8ca2f709e1e05c8229036314ad",
+      "size": 22548
     },
     {
       "path": "server/model/ztapi_finance_alert_test.go",
-      "sha256": "01702e144a86a334693c036beeefeb554fb6b218b82dd284a28931a2536e9cbf",
-      "size": 26313
+      "sha256": "65f84e5984057d5f504d3edb335265d11526b676d95bc23738c52d623a0e5b66",
+      "size": 27005
     },
     {
       "path": "server/model/ztapi_frozen_quote_test.go",
