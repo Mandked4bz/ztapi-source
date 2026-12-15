@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
-  "release_commit": "19f5a9184db68298f9c73eb73920925de03977c3",
+  "release_commit": "33ad9f05d28c61e96eefef30c219d8c822c81b01",
   "source_repository": "https://github.com/ffff582/ztapi-source",
-  "source_tag": "production-19f5a9184db68298f9c73eb73920925de03977c3",
+  "source_tag": "production-33ad9f05d28c61e96eefef30c219d8c822c81b01",
   "files": [
     {
       "path": ".dockerignore",
@@ -51,7 +51,7 @@
     },
     {
       "path": "MODIFICATIONS.md",
-      "sha256": "b7616bfd7f0ae1fc5f0666ff6a1e55a3028f1269e59395b571ea8f09ce1b956f",
+      "sha256": "d5af4a9bfd5ba86c01376390d9a116f8da92adcaa4444a92c278f663acb01ae5",
       "size": 695
     },
     {
@@ -66,7 +66,7 @@
     },
     {
       "path": "SOURCE-OFFER.md",
-      "sha256": "0bf44a986dc43c6703a95096958014429f5a66aa851885846a53c7c9f84e57b9",
+      "sha256": "ceb069b9ec79e87a4b3bd16b6c722dabfdc2066945103bfd5c11149dd51c7fed",
       "size": 942
     },
     {
@@ -4341,8 +4341,8 @@
     },
     {
       "path": "server/model/ztapi_pending_resolution.go",
-      "sha256": "65bc83994715ea324ac4d8d689b821435a9f3e5a931251f3c3933c0cb2307e44",
-      "size": 11046
+      "sha256": "1f40660e1fa769ba5f9691de78362e68c1aa672579429bec252efd22cbb36c64",
+      "size": 11480
     },
     {
       "path": "server/model/ztapi_pending_resolution_test.go",
@@ -4453,6 +4453,11 @@
       "path": "server/model/ztapi_qianxing_launch_integration_test.go",
       "sha256": "143fac6aa309dde3a27c25593ac7cb195310412d1427c16ce010e2d847fba193",
       "size": 8349
+    },
+    {
+      "path": "server/model/ztapi_qianxing_pending.go",
+      "sha256": "023401ce1d8c1d5c8ec163f40e9b15ea4077385f6baee138377d062dbdb8e559",
+      "size": 5133
     },
     {
       "path": "server/model/ztapi_qianxing_procurement.go",
@@ -7151,8 +7156,8 @@
     },
     {
       "path": "server/service/billing_refund_task.go",
-      "sha256": "01fd87de67afbcba2f75cf434a6c055ae61f533102bfd62f020d067c5ec30698",
-      "size": 5654
+      "sha256": "3822485f36a90e813bf82d61f13c7b76719454d5b6165c97e3618d4761cbc6ac",
+      "size": 5695
     },
     {
       "path": "server/service/billing_session.go",
@@ -7908,6 +7913,16 @@
       "path": "server/service/ztapi_pending_triage_test.go",
       "sha256": "0e5f54bafcfd14938a0c7f9d9ec76dfaba71c9869a1c3dadd20e778e9c9b6965",
       "size": 1797
+    },
+    {
+      "path": "server/service/ztapi_qianxing_auto_reconcile.go",
+      "sha256": "46138be20a3130bb9940cad5b4ad6bfd7f36a5a29832445b0113901d5e08769c",
+      "size": 15808
+    },
+    {
+      "path": "server/service/ztapi_qianxing_auto_reconcile_test.go",
+      "sha256": "366dab497cccf8fcbe9e438a3863d8e3bcc2845259d1014ad128b15d581469e9",
+      "size": 13220
     },
     {
       "path": "server/service/ztapi_reasoning_output_reservation.go",

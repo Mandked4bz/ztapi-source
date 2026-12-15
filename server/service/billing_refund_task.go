@@ -137,6 +137,7 @@ func runZTAPICommercialMaintenance(ctx context.Context) {
 	if _, err := reconcileZTAPIPendingReleases(time.Now()); err != nil {
 		logger.LogWarn(ctx, "ZTAPI pending reconciliation deferred by a storage error")
 	}
+	runZTAPIQianxingAutoReconcileIfDue(ctx)
 	runZTAPISupplierBalanceMonitorIfDue(ctx)
 	if err := model.RetryZTAPISettlementCaches(billingRefundRetryBatch); err != nil {
 		logger.LogWarn(ctx, fmt.Sprintf("ZTAPI balance cache retry failed: %v", err))

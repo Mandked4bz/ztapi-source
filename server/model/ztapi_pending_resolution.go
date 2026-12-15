@@ -68,7 +68,11 @@ func resolveZTAPIPendingNoChargeAt(id uint, operatorID int, proof ZTAPINoChargeP
 	}
 	orphanWriteoff := proof.Source == ZTAPILegacyOrphanWriteoffSource
 	businessWriteoff := proof.Source == ZTAPILegacyBusinessWriteoffSource
+	qianxing := proof.Source == ZTAPIQianxingZeroChargeSource
 	if (orphanWriteoff || businessWriteoff) && !requireCurrentAuthority {
+		return nil, ErrZTAPISupplierRefundUnauthorized
+	}
+	if qianxing && (requireCurrentAuthority || operatorID != 0) {
 		return nil, ErrZTAPISupplierRefundUnauthorized
 	}
 	raw, err := common.Marshal(proof)
@@ -127,6 +131,14 @@ func resolveZTAPIPendingNoChargeAt(id uint, operatorID int, proof ZTAPINoChargeP
 				return ErrZTAPISettlementConflict
 			}
 		}
+		if qianxing {
+			if err := validateZTAPIQianxingPendingAttemptsTx(tx, &row, attempts, now); err != nil {
+				return err
+			}
+			if err := EnsureZTAPIAttemptBillingReviewsTx(tx, &row); err != nil {
+				return err
+			}
+		}
 		var user *User
 		var token *Token
 		if !orphanWriteoff {
@@ -159,6 +171,7 @@ func resolveZTAPIPendingNoChargeAt(id uint, operatorID int, proof ZTAPINoChargeP
 			}
 			if exposure.CashMicroU != 0 ||
 				(businessWriteoff && exposure.xcloudSample != nil) ||
+				(qianxing && exposure.Xcloud) ||
 				(orphanWriteoff && exposure.Xcloud) {
 				return ErrZTAPISettlementConflict
 			}
