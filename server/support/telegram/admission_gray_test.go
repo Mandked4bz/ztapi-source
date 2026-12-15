@@ -16,7 +16,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/support"
+	"github.com/stretchr/testify/require"
 )
 
 func grayHarness(t *testing.T, ocr func(context.Context, *support.ImageInput) (string, error)) (*harness, *fakeProvider, *int) {
@@ -25,6 +27,7 @@ func grayHarness(t *testing.T, ocr func(context.Context, *support.ImageInput) (s
 	p := &fakeProvider{}
 	h.cfg.GrayChatID = h.message(1, 9, "").Message.Chat.ID
 	h.cfg.GrayProvider, h.cfg.GrayChannelID, h.cfg.LocalOCR = p, 19, ocr
+	h.cfg.GrayModel, h.cfg.GraySupplier = support.HaikuModel, "xcloud"
 	h.restart()
 	h.enable()
 	n := new(int)
@@ -63,6 +66,41 @@ func TestGrayUndirectedPhrasesDoNotConsumeAdmission(t *testing.T) {
 	if err := h.db.Model(&inbox{}).Where("update_id >= ? AND state = ? AND text = ?", 2, "done", "").Count(&n).Error; err != nil || n != 3 {
 		t.Fatal("silent updates were not durably consumed")
 	}
+}
+
+func TestGrayQianxingResponsesKeepsOCRBeforeDispatch(t *testing.T) {
+	ocr := "API_KEY: synthetic-key-must-not-be-forwarded"
+	h, _, downloads := grayHarness(t, func(context.Context, *support.ImageInput) (string, error) { return ocr, nil })
+	cfg := support.ProviderConfig{Endpoint: "https://fast.qianxing.pro/v1/responses", Supplier: "qianxing",
+		Model: support.QianxingGPT62Sol, ChannelID: 13, APIKey: "synthetic-test-dedicated-key",
+		Group: "codex-\u7a33\u5b9a-\u514d\u8d39fast\u6a21\u5f0f", VisionEnabled: true,
+		QuoteEvidence: "qianxing_codex_dedicated_20261215:USD0.20_CNYperU6.63"}
+	calls := 0
+	provider, err := support.NewHTTPProvider(cfg, &http.Client{Transport: testTransport(func(r *http.Request) (*http.Response, error) {
+		calls++
+		require.Equal(t, "/v1/responses", r.URL.Path)
+		var wire map[string]any
+		require.NoError(t, common.DecodeJson(r.Body, &wire))
+		items := wire["input"].([]any)
+		parts := items[len(items)-1].(map[string]any)["content"].([]any)
+		require.Contains(t, parts[0].(map[string]any)["text"], "fixture-code HTTP 503")
+		require.Equal(t, "input_image", parts[1].(map[string]any)["type"])
+		require.Contains(t, parts[1].(map[string]any)["image_url"], "data:image/png;base64,")
+		return testResponse(200, `{"id":"resp_test","status":"completed","output":[{"type":"message","role":"assistant","content":[{"type":"output_text","text":"HTTP 503"}]}],"usage":{"input_tokens":21,"output_tokens":5,"total_tokens":26,"input_tokens_details":{"cached_tokens":0},"output_tokens_details":{"reasoning_tokens":0}}}`), nil
+	})})
+	require.NoError(t, err)
+	h.cfg.GrayProvider, h.cfg.GrayChannelID = provider, 13
+	h.cfg.GraySupplier, h.cfg.GrayModel = cfg.Supplier, cfg.Model
+	h.restart()
+	h.step(grayPhoto(h, 2, 9, "@ztapi_bot"))
+	require.Zero(t, calls)
+	ocr = "fixture-code HTTP 503"
+	h.step(grayPhoto(h, 3, 9, "@ztapi_bot"))
+	require.Equal(t, 2, *downloads)
+	require.Equal(t, 1, calls)
+	var count int64
+	require.NoError(t, h.db.Table("support_calls").Where("channel_id = ? AND supplier = ? AND model = ?", 13, cfg.Supplier, cfg.Model).Count(&count).Error)
+	require.EqualValues(t, 1, count)
 }
 
 func TestGrayImagePrivacyBeforePersistence(t *testing.T) {

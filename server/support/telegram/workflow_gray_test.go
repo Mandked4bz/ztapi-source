@@ -23,6 +23,7 @@ func grayFixture(t *testing.T, fn func(bridgeapi.Request) (bridgeapi.Result, err
 	h := newHarness(t)
 	h.cfg.GrayChatID = -100100
 	h.cfg.GrayProvider, h.cfg.GrayChannelID = &fakeProvider{}, 19
+	h.cfg.GrayModel, h.cfg.GraySupplier = support.HaikuModel, "xcloud"
 	h.cfg.LocalOCR = func(context.Context, *support.ImageInput) (string, error) { return "", nil }
 	h.bridge(fn)
 	if err := h.db.Create(&group{ChatID: h.cfg.GrayChatID, Enabled: true}).Error; err != nil {

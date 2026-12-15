@@ -96,6 +96,7 @@ func run() error {
 			return errors.New("Telegram gray provider unavailable")
 		}
 		workerCfg.GrayChatID, workerCfg.GrayChannelID = cfg.Gray.ChatID, cfg.Gray.Provider.ChannelID
+		workerCfg.GrayModel, workerCfg.GraySupplier = cfg.Gray.Provider.Model, cfg.Gray.Provider.Supplier
 		workerCfg.LocalOCR = telegram.LocalTesseractOCR
 	}
 	worker, err := telegram.NewWorker(workerCfg, db, store, provider, public.PublicKnowledge, client)

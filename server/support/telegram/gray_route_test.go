@@ -15,7 +15,7 @@ func (*routeTestProvider) Complete(context.Context, support.ProviderInput) (supp
 
 func TestGrayRouteIsBoundToExactlyOneGroup(t *testing.T) {
 	old, canary := &routeTestProvider{1}, &routeTestProvider{2}
-	w := Worker{provider: old, cfg: Config{Model: "legacy", ChannelID: 8, Supplier: "xcloud", GrayChatID: -42, GrayProvider: canary, GrayChannelID: 4}}
+	w := Worker{provider: old, cfg: Config{Model: "legacy", ChannelID: 8, Supplier: "xcloud", GrayChatID: -42, GrayProvider: canary, GrayChannelID: 4, GrayModel: support.HaikuModel, GraySupplier: "xcloud"}}
 	for _, row := range []inbox{{ChatID: -41, IsGroup: true}, {ChatID: 123, IsGroup: false}, {ChatID: -42, IsGroup: false}} {
 		r := w.routeFor(row)
 		if r.provider != old || r.model != "legacy" || r.channelID != 8 {

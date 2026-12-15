@@ -69,7 +69,8 @@ func (w *Worker) initGrayAdmission(ctx context.Context) error {
 	if w.cfg.GrayChatID == 0 {
 		return nil
 	}
-	if w.cfg.GrayChatID > 0 || w.cfg.LocalOCR == nil || w.cfg.GrayProvider == nil || w.cfg.GrayChannelID <= 0 {
+	if w.cfg.GrayChatID > 0 || w.cfg.LocalOCR == nil || w.cfg.GrayProvider == nil || w.cfg.GrayChannelID <= 0 ||
+		w.cfg.GrayModel == "" || w.cfg.GraySupplier == "" {
 		return errors.New("invalid Telegram gray admission configuration")
 	}
 	return w.db.WithContext(ctx).AutoMigrate(&grayAdmission{})

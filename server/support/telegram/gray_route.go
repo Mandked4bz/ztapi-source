@@ -11,7 +11,7 @@ type modelRoute struct {
 
 func (w *Worker) routeFor(row inbox) modelRoute {
 	if row.IsGroup && w.cfg.GrayChatID < 0 && row.ChatID == w.cfg.GrayChatID {
-		return modelRoute{provider: w.cfg.GrayProvider, channelID: w.cfg.GrayChannelID, model: "claude-haiku-5-5", supplier: "xcloud", vision: true}
+		return modelRoute{provider: w.cfg.GrayProvider, channelID: w.cfg.GrayChannelID, model: w.cfg.GrayModel, supplier: w.cfg.GraySupplier, vision: true}
 	}
 	return modelRoute{provider: w.provider, channelID: w.cfg.ChannelID, model: w.cfg.Model, supplier: w.cfg.Supplier, vision: w.cfg.VisionEnabled}
 }

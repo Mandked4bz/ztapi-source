@@ -39,6 +39,10 @@ func (c runtimeConfig) validateGray() error {
 		return nil
 	}
 	p := c.Gray.Provider
+	if c.Gray.ChatID < 0 && c.Bridge != nil && p.IsQianxingGPT62Sol() &&
+		c.Provider.IsQianxingGPT62Sol() && p.APIKey != "" && c.Provider.APIKey != "" {
+		return nil
+	}
 	if c.Gray.ChatID >= 0 || c.Bridge == nil || !p.VisionEnabled || p.Supplier != "xcloud" || p.ChannelID != 4 ||
 		p.Endpoint != "https://www.xcloudtoken.com/v1/messages" ||
 		p.Model != "claude-haiku-5-5" || p.Group != "claude-max" || p.APIKey == "" || p.APIKey == c.Provider.APIKey {

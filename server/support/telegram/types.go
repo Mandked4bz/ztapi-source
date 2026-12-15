@@ -17,6 +17,7 @@ type Config struct {
 	GrayChatID                   int64
 	GrayProvider                 support.Provider
 	GrayChannelID                int
+	GrayModel, GraySupplier      string
 	LocalOCR                     func(context.Context, *support.ImageInput) (string, error)
 	Bridge                       Bridge
 	BindingKey                   []byte

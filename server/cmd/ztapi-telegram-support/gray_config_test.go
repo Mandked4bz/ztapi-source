@@ -38,3 +38,18 @@ func TestGrayConfigCannotReusePrimaryOrActivateGlobally(t *testing.T) {
 		}
 	}
 }
+
+func TestGrayQianxingAcceptsDedicatedKeyOnBothRoutes(t *testing.T) {
+	p := support.ProviderConfig{Supplier: "qianxing", Endpoint: "https://fast.qianxing.pro/v1/responses",
+		Model: support.QianxingGPT62Sol, ChannelID: 13, APIKey: "synthetic-dedicated-key-1",
+		Group: "codex-\u7a33\u5b9a-\u514d\u8d39fast\u6a21\u5f0f", VisionEnabled: true,
+		QuoteEvidence: "qianxing_codex_dedicated_20261215:USD0.20_CNYperU6.63"}
+	cfg := runtimeConfig{Provider: p, Gray: &grayConfig{ChatID: -42, Provider: p}, Bridge: &bridgeConfig{}}
+	if err := cfg.validateGray(); err != nil {
+		t.Fatal(err)
+	}
+	cfg.Gray.Provider.APIKey = ""
+	if cfg.validateGray() == nil {
+		t.Fatal("empty dedicated key accepted")
+	}
+}

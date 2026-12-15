@@ -49,9 +49,16 @@ type HTTPProvider struct {
 	input, output, cache, group, cash decimal.Decimal
 	write5m, write1h                  decimal.Decimal
 	native                            bool
+	qianxing                          bool
 }
 
 func NewHTTPProvider(cfg ProviderConfig, client *http.Client) (*HTTPProvider, error) {
+	if cfg.Supplier == "qianxing" {
+		if !cfg.IsQianxingGPT62Sol() || !validSupportKey(cfg.APIKey) {
+			return nil, errors.New("invalid dedicated Qianxing support provider")
+		}
+		return newSupportHTTPProvider(&HTTPProvider{cfg: cfg, qianxing: true}, client), nil
+	}
 	u, err := url.Parse(cfg.Endpoint)
 	if err != nil || u.Scheme != "https" || u.User != nil || u.RawQuery != "" || u.Fragment != "" || (u.Path != "/v1/chat/completions" && !(cfg.Model == HaikuModel && u.Path == "/v1/messages")) {
 		return nil, errors.New("invalid support provider endpoint")
@@ -86,6 +93,14 @@ func NewHTTPProvider(cfg ProviderConfig, client *http.Client) (*HTTPProvider, er
 		}
 		*values[i] = value
 	}
+	return newSupportHTTPProvider(p, client), nil
+}
+
+func validSupportKey(key string) bool {
+	return len(key) >= 16 && len(key) <= 256 && !strings.ContainsAny(key, " \r\n\x00")
+}
+
+func newSupportHTTPProvider(p *HTTPProvider, client *http.Client) *HTTPProvider {
 	if client == nil {
 		client = &http.Client{Timeout: 45 * time.Second}
 	}
@@ -95,7 +110,7 @@ func NewHTTPProvider(cfg ProviderConfig, client *http.Client) (*HTTPProvider, er
 		copy.Timeout = 45 * time.Second
 	}
 	p.client = &copy
-	return p, nil
+	return p
 }
 
 func ValidateImage(in *ImageInput) error {
@@ -123,6 +138,14 @@ func (p *HTTPProvider) Complete(ctx context.Context, in ProviderInput) (Provider
 	if in.Image != nil && (!p.cfg.VisionEnabled || ValidateImage(in.Image) != nil) {
 		out.Outcome = "image_not_enabled"
 		return out, errors.New("support image is unavailable")
+	}
+	if p.qianxing {
+		raw, err := p.qianxingRequest(in)
+		if err != nil {
+			out.Outcome = "invalid_prompt"
+			return out, err
+		}
+		return p.completeWire(ctx, raw, out)
 	}
 	messages := append([]PromptMessage(nil), in.Messages...)
 	if in.Image != nil {
@@ -172,6 +195,10 @@ func (p *HTTPProvider) Complete(ctx context.Context, in ProviderInput) (Provider
 	if err != nil {
 		return out, errors.New("support request encoding failed")
 	}
+	return p.completeWire(ctx, raw, out)
+}
+
+func (p *HTTPProvider) completeWire(ctx context.Context, raw []byte, out ProviderResult) (ProviderResult, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, p.cfg.Endpoint, bytes.NewReader(raw))
 	if err != nil {
 		return out, errors.New("support provider request failed")
@@ -192,7 +219,7 @@ func (p *HTTPProvider) Complete(ctx context.Context, in ProviderInput) (Provider
 	}
 	defer response.Body.Close()
 	for _, name := range []string{"X-Request-Id", "Request-Id"} {
-		if value := response.Header.Get(name); safeUpstreamID.MatchString(value) {
+		if value := response.Header.Get(name); safeUpstreamID.MatchString(value) && (!p.qianxing || !strings.Contains(value, p.cfg.APIKey)) {
 			out.UpstreamRequestID = value
 			break
 		}
@@ -215,6 +242,9 @@ func (p *HTTPProvider) Complete(ctx context.Context, in ProviderInput) (Provider
 	}
 	if p.cfg.Model == HaikuModel {
 		return p.haikuResult(body, out)
+	}
+	if p.qianxing {
+		return p.qianxingResult(body, out)
 	}
 	var decoded struct {
 		ID      string `json:"id"`
