@@ -42,6 +42,70 @@ func ObserveZTAPIOpenAIUsage(c *gin.Context, info *RelayInfo, raw []byte) *dto.U
 	return observeZTAPIOpenAIUsage(c, info, raw, nil)
 }
 
+func ztapiUnknownUsageCounter(name string) bool {
+	key := strings.ToLower(name)
+	return strings.HasSuffix(key, "_tokens") || strings.HasSuffix(key, "_quota") ||
+		strings.Contains(key, "multiplier") || strings.HasSuffix(key, "_ratio") ||
+		strings.HasSuffix(key, "_price") || strings.HasSuffix(key, "_charge")
+}
+
+func ztapiZeroDiagnosticCounter(raw json.RawMessage) bool {
+	return strings.TrimSpace(string(raw)) == "0"
+}
+
+// Attribution may repeat covered token counters. It never establishes a
+// chargeable quantity, and unrecognized billing counters cannot hide inside it.
+func ztapiUsageAttributionReason(raw json.RawMessage) string {
+	if bytes.Equal(bytes.TrimSpace(raw), []byte("null")) {
+		return ""
+	}
+	var object map[string]any
+	decoder := json.NewDecoder(bytes.NewReader(raw))
+	decoder.UseNumber()
+	if decoder.Decode(&object) != nil || object == nil {
+		return "usage_invalid_type"
+	}
+	var visit func(any, int) string
+	visit = func(value any, depth int) string {
+		if depth > 64 {
+			return "usage_invalid_type"
+		}
+		switch value := value.(type) {
+		case map[string]any:
+			for key, child := range value {
+				key = strings.ToLower(key)
+				counter, numeric := child.(json.Number)
+				switch key {
+				case "input_tokens", "output_tokens", "prompt_tokens", "completion_tokens", "total_tokens", "cached_tokens", "reasoning_tokens":
+					n, err := counter.Int64()
+					if !numeric || err != nil || n < 0 {
+						return "usage_invalid_quantity"
+					}
+				default:
+					if strings.Contains(key, "cache") || strings.Contains(key, "ttl_") || strings.Contains(key, "ephemeral_") {
+						if !numeric || counter != "0" {
+							return "usage_unsupported_cache_field"
+						}
+					} else if ztapiUnknownUsageCounter(key) && (!numeric || counter != "0") {
+						return "usage_incomplete"
+					}
+				}
+				if reason := visit(child, depth+1); reason != "" {
+					return reason
+				}
+			}
+		case []any:
+			for _, item := range value {
+				if reason := visit(item, depth+1); reason != "" {
+					return reason
+				}
+			}
+		}
+		return ""
+	}
+	return visit(object, 0)
+}
+
 // Verified GPT Responses receipts can include two redundant zero counters.
 // Nonzero writes need a separate, verified pricing interpretation.
 func ztapiVerifiedZeroCacheWriteDetails(info *RelayInfo, prefix string, fields map[string]json.RawMessage, raw json.RawMessage) bool {
@@ -614,6 +678,12 @@ func observeZTAPIOpenAIUsage(c *gin.Context, info *RelayInfo, raw []byte, chatHe
 				continue
 			}
 			switch name {
+			case "attribution":
+				if prefix != "" {
+					fail("usage_incomplete")
+				} else if reason := ztapiUsageAttributionReason(value); reason != "" {
+					fail(reason)
+				}
 			case "server_tool_use":
 				if deepSeekResponses {
 					if prefix != "" {
@@ -696,8 +766,11 @@ func observeZTAPIOpenAIUsage(c *gin.Context, info *RelayInfo, raw []byte, chatHe
 				// cannot establish inclusive Chat/Responses accounting.
 				fail("usage_semantic_conflict")
 			default:
-				if strings.Contains(name, "cache") || prefix == "cache_creation." || strings.HasSuffix(prefix, ".cache_creation.") {
+				key := strings.ToLower(name)
+				if strings.Contains(key, "cache") || strings.Contains(key, "ttl_") || strings.Contains(key, "ephemeral_") {
 					describeIncomplete("usage_unsupported_cache_field")
+				} else if ztapiUnknownUsageCounter(key) && !ztapiZeroDiagnosticCounter(value) {
+					fail("usage_incomplete")
 				}
 			}
 		}

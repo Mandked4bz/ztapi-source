@@ -18,7 +18,7 @@ import (
 func TestZTAPIReasoningLunaConfirmedUsageErrorsSettleExactlyOnce(t *testing.T) {
 	for _, protocol := range []string{"chat", "messages"} {
 		for _, stream := range []bool{false, true} {
-			for _, outcome := range []string{"disconnect", "failed", "incomplete"} {
+			for _, outcome := range []string{"disconnect", "failed", "incomplete", "unknown_truncation"} {
 				t.Run(fmt.Sprintf("%s/stream=%t/%s", protocol, stream, outcome), func(t *testing.T) {
 					f := newZTAPIHealthE2EFixtureForModel(t, "zt-gpt-5.6-luna", "gpt-5.6-luna")
 					f.router.POST("/v1/messages", func(c *gin.Context) { Relay(c, types.RelayFormatClaude) })
@@ -26,6 +26,9 @@ func TestZTAPIReasoningLunaConfirmedUsageErrorsSettleExactlyOnce(t *testing.T) {
 					status := outcome
 					if outcome == "disconnect" {
 						status = "completed"
+					}
+					if outcome == "unknown_truncation" {
+						status = "incomplete"
 					}
 					response := gin.H{
 						"id": "resp_luna_usage", "object": "response", "status": status,
@@ -37,6 +40,8 @@ func TestZTAPIReasoningLunaConfirmedUsageErrorsSettleExactlyOnce(t *testing.T) {
 					}
 					if outcome == "incomplete" {
 						response["incomplete_details"] = gin.H{"reason": "max_output_tokens"}
+					} else if outcome == "unknown_truncation" {
+						response["incomplete_details"] = gin.H{"reason": "future_unverified_reason"}
 					}
 					encoded, err := common.Marshal(response)
 					require.NoError(t, err)
@@ -88,12 +93,23 @@ func TestZTAPIReasoningLunaConfirmedUsageErrorsSettleExactlyOnce(t *testing.T) {
 					assertCodexConfirmedUsageReplayUnchanged(t, f, before, settlement)
 					f.assertPublishedPrice(t)
 
+					if outcome == "incomplete" {
+						require.Equal(t, http.StatusOK, recorder.Code)
+						want := `"finish_reason":"length"`
+						if protocol == "messages" {
+							want = `"stop_reason":"max_tokens"`
+						}
+						require.Contains(t, recorder.Body.String(), want)
+						require.NotContains(t, recorder.Body.String(), `"finish_reason":"stop"`)
+						require.NotContains(t, recorder.Body.String(), `"stop_reason":"end_turn"`)
+						return
+					}
 					if outcome == "disconnect" {
 						require.Positive(t, failedWriter.failures, "the real downstream writer must reject delivery after the terminal usage receipt was observed")
 					} else if !stream {
 						require.NotEqual(t, http.StatusOK, recorder.Code, recorder.Body.String())
 					}
-					require.False(t, ztapiLunaNormalSuccess(recorder.Body.String()), "failed, incomplete or undelivered output must not be reported as a normal completion")
+					require.False(t, ztapiLunaNormalSuccess(recorder.Body.String()), "errors and unverified truncations must not be reported as a normal completion")
 				})
 			}
 		}

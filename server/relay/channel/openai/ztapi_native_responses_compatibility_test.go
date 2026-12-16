@@ -63,6 +63,48 @@ func nativeHTTPResponse(body string) *http.Response {
 	return &http.Response{StatusCode: http.StatusOK, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(body))}
 }
 
+func TestZTAPIMeteredResponsesTruncation(t *testing.T) {
+	for _, stream := range []bool{false, true} {
+		for _, reason := range []string{"max_output_tokens", "content_filter", "cancelled"} {
+			t.Run(fmt.Sprintf("%t/%s", stream, reason), func(t *testing.T) {
+				body := strings.TrimSuffix(nativeResponseBody("incomplete", nativeReceipt), "}") +
+					`,"incomplete_details":{"reason":"` + reason + `"}}`
+				if stream {
+					body = nativeSSE(`{"type":"response.incomplete","response":` + body + `}`)
+				}
+				usage, apiErr, c, info, delivered := runNativeResponses(t, stream, true, body)
+				if reason == "cancelled" {
+					require.NotNil(t, apiErr)
+					return
+				}
+				require.Nil(t, apiErr)
+				require.Contains(t, delivered, `"status":"incomplete"`)
+				require.NotContains(t, delivered, "response.completed")
+				require.Equal(t, 127, usage.TotalTokens)
+				require.False(t, relaycommon.ValidateZTAPIUsageDimensions(c, info, usage).Pending)
+			})
+		}
+	}
+}
+
+func TestZTAPIAttributionCannotIntroduceUnknownCharges(t *testing.T) {
+	for _, tc := range []struct {
+		fields  string
+		pending bool
+	}{
+		{`, "attribution":{"request_fields":{"instructions":{"input_tokens":100,"cache_write_tokens":0}},"items":{"msg_x":{"content":[{"cached_tokens":30,"cache_write_tokens":0}]}}}, "service_tier":"default"`, false},
+		{`, "attribution":{"items":[{"content":[{"TTL_12H_TOKENS":5}]}]}`, true},
+		{`, "attribution":{"items":[{"content":[{"cache_write_tokens":"0"}]}]}`, true},
+		{`, "attribution":{"content":[{"video_input_tokens":7}]}`, true},
+		{`, "input_price_multiplier":2`, true},
+		{`, "video_input_tokens":5`, true},
+	} {
+		receipt := strings.TrimSuffix(nativeReceipt, "}") + tc.fields + "}"
+		usage, _, c, info, _ := runNativeResponses(t, false, true, nativeResponseBody("completed", receipt))
+		require.Equal(t, tc.pending, relaycommon.ValidateZTAPIUsageDimensions(c, info, usage).Pending, tc.fields)
+	}
+}
+
 func TestZTAPINativeResponsesYunxinZeroCacheWriteReceipt(t *testing.T) {
 	const receipt = `{"input_tokens":4226,"input_tokens_details":{"cached_tokens":4096,"cache_write_tokens":0,"cache_write_tokens_details":{"ttl_30m_tokens":0,"ttl_12h_tokens":0}},"output_tokens":5,"output_tokens_details":{"reasoning_tokens":0},"total_tokens":4231,"attribution":{"request_fields":{"instructions":{"input_tokens":4216,"cached_tokens":4096,"cache_write_tokens":0,"output_tokens":0}}}}`
 	c, recorder, info := nativeResponsesContext(false, true)

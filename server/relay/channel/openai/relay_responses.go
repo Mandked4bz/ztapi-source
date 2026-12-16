@@ -185,7 +185,7 @@ func nativeResponsesFailure(response *dto.OpenAIResponsesResponse) *types.NewAPI
 	}
 	var status string
 	_ = common.Unmarshal(response.Status, &status)
-	if status == "failed" || status == "incomplete" {
+	if status == "failed" || status == "incomplete" && !response.IsMeteredTruncation() {
 		return types.NewOpenAIError(fmt.Errorf("responses ended with status %s", status), types.ErrorCodeBadResponse, http.StatusBadGateway, types.ErrOptionWithSkipRetry())
 	}
 	return nil
@@ -244,6 +244,7 @@ func OaiResponsesStreamHandler(c *gin.Context, info *relaycommon.RelayInfo, resp
 	helper.StreamScannerHandler(c, resp, info, func(data string, sr *helper.StreamResult) {
 		var event struct {
 			Type string `json:"type"`
+			Error any   `json:"error"`
 		}
 		if err := common.UnmarshalJsonStr(data, &event); err != nil {
 			streamErr = types.NewOpenAIError(err, types.ErrorCodeBadResponseBody, http.StatusBadGateway, types.ErrOptionWithSkipRetry())
@@ -319,6 +320,11 @@ func OaiResponsesStreamHandler(c *gin.Context, info *relaycommon.RelayInfo, resp
 			sr.Done()
 		case "error", "response.error", "response.failed", "response.incomplete":
 			terminal = streamResponse.Type
+			if streamResponse.Type == "response.incomplete" && event.Error == nil && streamResponse.Response.IsMeteredTruncation() {
+				completed = true
+				sr.Done()
+				break
+			}
 			streamErr = nativeResponsesFailure(streamResponse.Response)
 			if streamErr != nil {
 				upstream := streamErr.ToOpenAIError()
@@ -370,7 +376,11 @@ func OaiResponsesStreamHandler(c *gin.Context, info *relaycommon.RelayInfo, resp
 			forward = true
 		}
 		if downstreamErr == nil && forward && (drain == nil || clientCtx.Err() == nil) {
-			payload := fmt.Sprintf("event: %s\ndata: %s\n\n", streamResponse.Type, types.PublicStreamErrorPayload(data))
+			publicData := data
+			if !completed || streamResponse.Type != "response.incomplete" {
+				publicData = types.PublicStreamErrorPayload(data)
+			}
+			payload := fmt.Sprintf("event: %s\ndata: %s\n\n", streamResponse.Type, publicData)
 			n, err := c.Writer.Write([]byte(payload))
 			if err == nil && n != len(payload) {
 				err = io.ErrShortWrite
@@ -382,7 +392,7 @@ func OaiResponsesStreamHandler(c *gin.Context, info *relaycommon.RelayInfo, resp
 				downstreamErr = types.NewOpenAIError(err, types.ErrorCodeBadResponse, http.StatusBadGateway, types.ErrOptionWithSkipRetry())
 				sr.Error(err)
 				// Read remaining billing receipts, but never send a later success terminal.
-			} else if streamResponse.Type == "response.completed" && completed {
+			} else if completed && (streamResponse.Type == "response.completed" || streamResponse.Type == "response.incomplete") {
 				relaycommon.ConfirmZTAPINativeResponsesStreamTerminal(c, data)
 			}
 		}
