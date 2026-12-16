@@ -772,6 +772,9 @@ func CheckZTAPIWorkbenchOutbound(info *relaycommon.RelayInfo, req *http.Request)
 	req.Body = io.NopCloser(bytes.NewReader(data))
 	req.ContentLength = int64(len(data))
 	req.GetBody = nil
+	if ZTAPIQianxingSafeReplay(req, info.ChannelId) {
+		req.GetBody = ZTAPIBufferedBodyFactory(data)
+	}
 	req.Header.Del("Idempotency-Key")
 	req.Header.Del("X-Idempotency-Key")
 	req.Header.Del("X-ZTAPI-Task")

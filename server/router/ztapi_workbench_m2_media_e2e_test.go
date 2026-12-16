@@ -58,7 +58,7 @@ func TestZTAPIWorkbenchQianxingSimulatedLedger(t *testing.T) {
 		{"zt-gpt-6-sol", "gpt-6-sol", "gpt-6-sol", model.ZTAPIProviderOpenAI,
 			"responses", "responses", "https://fast.qianxing.pro", "/v1/responses", 42, 12288},
 		{"zt-claude-opus-5.5", "claude-opus-5-5", "claude-opus-5-5", model.ZTAPIProviderAnthropic,
-			"messages", "messages", "https://fast.qianxing.pro", "/v1/messages", 43, 6656},
+			"messages", "messages", "https://fast.qianxing.pro", "/v1/messages", 14, 6656},
 	} {
 		t.Run(route.protocol, func(t *testing.T) {
 			f := newM2MediaFixture(t, route)
@@ -869,6 +869,16 @@ func (f m2MediaFixture) runWire(t *testing.T, want *model.ZTAPIRuntimePublicatio
 		body, err := io.ReadAll(req.Body)
 		if err != nil {
 			return nil, err
+		}
+		if v.origin == "https://fast.qianxing.pro" && (v.channel == 13 || v.channel == 14) {
+			require.NotNil(t, req.GetBody)
+			replay, err := req.GetBody()
+			require.NoError(t, err)
+			raw, err := io.ReadAll(replay)
+			require.NoError(t, err)
+			require.NoError(t, replay.Close())
+			require.EqualValues(t, len(body), req.ContentLength)
+			require.Equal(t, body, raw, "rewind must reuse the final, validated bytes")
 		}
 		seenMu.Lock()
 		seen = append(seen, upstreamRequest{req.Header.Clone(), body})

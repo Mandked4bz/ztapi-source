@@ -80,6 +80,10 @@ func ResetProxyClientCache() {
 			transport.CloseIdleConnections()
 		}
 	}
+	for _, transport := range qianxingHTTP1Pools {
+		transport.CloseIdleConnections()
+	}
+	clear(qianxingHTTP1Pools)
 	proxyClients = make(map[string]*http.Client)
 }
 

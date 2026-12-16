@@ -11,6 +11,7 @@ import (
 	base "github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/constant"
 	rc "github.com/QuantumNous/new-api/relay/common"
+	"github.com/QuantumNous/new-api/service"
 	"github.com/QuantumNous/new-api/types"
 	"github.com/tidwall/gjson"
 )
@@ -52,6 +53,10 @@ func guardPriceSelector(name string) bool {
 
 // Called on the final outbound request, after adapter conversion and both overrides.
 func validateTokenGuardWire(req *http.Request) *types.NewAPIError {
+	return validateTokenGuardWireForTransport(req, false)
+}
+
+func validateTokenGuardWireForTransport(req *http.Request, rewind bool) *types.NewAPIError {
 	unsupported := func() *types.NewAPIError {
 		return guardWireError("the frozen token price does not cover this upstream request option", http.StatusBadRequest)
 	}
@@ -155,5 +160,9 @@ func validateTokenGuardWire(req *http.Request) *types.NewAPIError {
 	}
 	// Never replay an alternate factory that wasn't inspected.
 	req.GetBody = nil
+	if rewind && !storage.IsDisk() {
+		req.GetBody = service.ZTAPIBufferedBodyFactory(body)
+		req.ContentLength = int64(len(body))
+	}
 	return nil
 }
