@@ -302,6 +302,9 @@ func (s *workbenchSSEReceipt) frame(event string, data []byte, transportID bool)
 		return false
 	}
 	switch kind {
+	case dto.ResponsesCodexMetadata, dto.ResponsesWebsocketTiming:
+		return !transportID && (s.path == "/v1/responses" || s.path == model.ZTAPIWorkbenchHubResponsesPath) &&
+			dto.ValidResponsesVendorTelemetry(kind, obj, s.id)
 	case "response.queued", "response.created", "response.in_progress", "response.completed", "response.incomplete":
 		var response map[string]json.RawMessage
 		if s.id == "" && kind != "response.created" && kind != "response.queued" ||

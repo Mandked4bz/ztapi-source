@@ -10,6 +10,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"testing"
 	"testing/iotest"
@@ -254,6 +255,10 @@ func testWorkbenchImageDispatch(t *testing.T, format types.RelayFormat, bridge b
 }
 
 func TestZTAPIWorkbenchRC39SSEReceiptSettlement(t *testing.T) {
+	codexFixture, err := os.ReadFile("../testdata/qianxing_codex_responses_22373.sse")
+	require.NoError(t, err)
+	const codexResponseID = "resp_0e5c70e63f8d6d8a016b2203b1dcd887d297543d332818859d"
+	const codexStatementID = "202612160317101944525968268d9d6AP8YPEtC"
 	const created = "event: response.created\ndata: {\"type\":\"response.created\",\"response\":{\"id\":\"resp_fixture\"}}\n\n"
 	const completed = "event: response.completed\ndata: {\"type\":\"response.completed\",\"response\":{\"id\":\"resp_fixture\",\"status\":\"completed\"}}\n\n"
 	const start = "event: message_start\ndata: {\"type\":\"message_start\",\"message\":{\"type\":\"message\",\"id\":\"msg_fixture\"}}\n\n"
@@ -267,6 +272,8 @@ func TestZTAPIWorkbenchRC39SSEReceiptSettlement(t *testing.T) {
 	for _, tc := range []struct{ name, path, wire, want string }{
 		{"Responses stable", "/v1/responses", created + completed, "resp_fixture"},
 		{"Responses authoritative header", "/v1/responses", created + completed, "header-fixture"},
+		{"Responses Qianxing Codex without header", "/v1/responses", string(codexFixture), codexResponseID},
+		{"Responses Qianxing Codex with Oneapi header", "/v1/responses", string(codexFixture), codexStatementID},
 		{"Responses different terminal ID", "/v1/responses", created + strings.ReplaceAll(completed, "resp_fixture", "resp_other"), ""},
 		{"Responses wrong namespace", "/v1/responses", strings.ReplaceAll(created+completed, "resp_fixture", "msg_fixture"), ""},
 		{"Responses incomplete frame", "/v1/responses", created + strings.TrimSuffix(completed, "\n"), ""},
@@ -293,6 +300,12 @@ func TestZTAPIWorkbenchRC39SSEReceiptSettlement(t *testing.T) {
 		{"Chat invalid terminal", model.ZTAPIWorkbenchHubChatPath, chunk + usageChunk + "data: [DONE]extra\n\n", ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			qianxing := strings.HasPrefix(tc.name, "Responses Qianxing Codex")
+			withSupplierHeader := tc.want == "header-fixture" || tc.want == codexStatementID
+			channel := 7
+			if qianxing {
+				channel = 13
+			}
 			samePriceImage := strings.HasPrefix(tc.name, "Chat same-price image usage")
 			separatelyPriced := strings.HasSuffix(tc.name, "with separate dimension")
 			wantPendingDimension := ""
@@ -305,8 +318,11 @@ func TestZTAPIWorkbenchRC39SSEReceiptSettlement(t *testing.T) {
 				&model.ZTAPISettlementFinalizationIntent{}, &model.ZTAPISettlementLogOutbox{}, &model.ZTAPISettlementLogReceipt{},
 				&model.ZTAPIAttemptBillingReview{}, &model.ZTAPISupplierRefundCharge{}, &model.Channel{}, &model.Log{}))
 			require.NoError(t, model.MigrateZTAPIAttemptBilling(db))
-			require.NoError(t, db.Create(&model.Channel{Id: 7, Type: constant.ChannelTypeOpenAI, Name: "offline-fixture"}).Error)
+			require.NoError(t, db.Create(&model.Channel{Id: channel, Type: constant.ChannelTypeOpenAI, Name: "offline-fixture"}).Error)
 			snapshot, _ := workbenchVisionPolicy(t, types.RelayFormatOpenAIResponses)
+			if qianxing {
+				snapshot.AllowedChannelIDs = []int{channel}
+			}
 			snapshot.Version, snapshot.PublicationID = 1, 1
 			if samePriceImage {
 				common.QuotaPerUnit = 500000
@@ -370,7 +386,7 @@ func TestZTAPIWorkbenchRC39SSEReceiptSettlement(t *testing.T) {
 				require.Equal(t, tc.path, s.workbenchImage.dispatchedPath)
 				require.ErrorIs(t, BeginZTAPIBillingAttempt(info, tc.path), model.ErrZTAPISettlementConflict)
 			} else {
-				attempt, err := model.ClaimZTAPIWorkbenchPinnedAttempt(task, user.Id, token.Id, hold, 7, common.HashZTAPIKey("test supplier"),
+				attempt, err := model.ClaimZTAPIWorkbenchPinnedAttempt(task, user.Id, token.Id, hold, channel, common.HashZTAPIKey("test supplier"),
 					tc.path, snapshot.PublicName)
 				require.NoError(t, err)
 				s.attempt = attempt
@@ -381,7 +397,17 @@ func TestZTAPIWorkbenchRC39SSEReceiptSettlement(t *testing.T) {
 			if tc.want == "header-fixture" {
 				resp.Header.Set("X-Request-Id", tc.want)
 			}
+			if qianxing {
+				resp.Request = httptest.NewRequest(http.MethodPost, "https://fast.qianxing.pro"+tc.path, nil)
+				if withSupplierHeader {
+					resp.Header.Set(common.RequestIdKey, tc.want)
+				}
+			}
 			require.NoError(t, ObserveZTAPIBillingResponse(info, resp))
+			if qianxing {
+				require.Equal(t, withSupplierHeader, s.qianxingReceiptAttempts[s.attempt.Attempt])
+				require.Equal(t, !withSupplierHeader, s.workbenchSSEReceipt != nil)
+			}
 			var forwarded bytes.Buffer
 			// The relay can stop at the terminal data line, before reading the
 			// blank line itself. The upstream observer must still see it.
@@ -424,7 +450,7 @@ func TestZTAPIWorkbenchRC39SSEReceiptSettlement(t *testing.T) {
 				logs, err := model.GetLogByTokenId(token.Id)
 				require.NoError(t, err)
 				require.Len(t, logs, 1)
-				if tc.want == "header-fixture" {
+				if withSupplierHeader {
 					require.Equal(t, tc.want, logs[0].UpstreamRequestId)
 				} else {
 					require.Empty(t, logs[0].UpstreamRequestId, "SSE-derived supplier IDs are internal evidence")

@@ -80,6 +80,24 @@ func TestZTAPIWorkbenchMeteredTruncationResumesWithoutSecondDebit(t *testing.T) 
 	require.Equal(t, model.ZTAPISettlementSettled, settled.Status)
 }
 
+func TestZTAPIWorkbenchQianxingCodex135FrameReplay(t *testing.T) {
+	fixture, err := os.ReadFile("../testdata/qianxing_codex_responses_22373.sse")
+	require.NoError(t, err)
+	for _, tc := range []struct {
+		name   string
+		header bool
+	}{{"statement-header", true}, {"native-sse-receipt", false}} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newM2MediaFixture(t, m2MediaRoute{"zt-gpt-6-sol", "gpt-6-sol", "gpt-6-sol", model.ZTAPIProviderOpenAI,
+				"responses", "responses", "https://fast.qianxing.pro", "/v1/responses", 13, 12288})
+			f.codexSSE = string(fixture)
+			f.codexHeader = tc.header
+			row := f.runWire(t, f.current, nil, true)
+			require.Equal(t, model.ZTAPISettlementSettled, row.Status)
+		})
+	}
+}
+
 func TestZTAPIWorkbenchQianxingPairedCatalogLedger(t *testing.T) {
 	path := os.Getenv("ZTAPI_QIANXING_PAIRED_CATALOG")
 	if path == "" {
@@ -236,6 +254,8 @@ type m2MediaFixture struct {
 	limit              int64
 	resume             bool
 	truncatedResponses bool
+	codexSSE           string
+	codexHeader        bool
 }
 
 func newM2MediaFixture(t *testing.T, target m2MediaRoute, pairedCatalog ...string) m2MediaFixture {
@@ -834,6 +854,13 @@ func (f m2MediaFixture) runWire(t *testing.T, want *model.ZTAPIRuntimePublicatio
 	var seenMu sync.Mutex
 	idPrefix := map[string]string{"messages": "msg_", "chat-completions": "chatcmpl_", "responses": "resp_"}[v.protocol]
 	supplierID := idPrefix + strings.ReplaceAll(uuid.NewString(), "-", "")
+	const codexNativeID = "resp_0e5c70e63f8d6d8a016b2203b1dcd887d297543d332818859d"
+	if f.codexSSE != "" {
+		supplierID = codexNativeID
+		if f.codexHeader {
+			supplierID = "202612160317101944525968268d9d6AP8YPEtC"
+		}
+	}
 	client.Transport = rc39TestTransport(func(req *http.Request) (*http.Response, error) {
 		if req.Method != http.MethodPost || req.URL.String() != v.origin+v.path {
 			t.Errorf("unexpected upstream request: %s %s", req.Method, req.URL)
@@ -847,6 +874,14 @@ func (f m2MediaFixture) runWire(t *testing.T, want *model.ZTAPIRuntimePublicatio
 		seen = append(seen, upstreamRequest{req.Header.Clone(), body})
 		seenMu.Unlock()
 		sse := m2MediaSSE(v, supplierID)
+		headers := http.Header{"Content-Type": {"text/event-stream"}}
+		if f.codexSSE != "" {
+			sse = strings.Replace(f.codexSSE, `"input_tokens":3,"output_tokens":1,"total_tokens":4`,
+				`"input_tokens":12,"output_tokens":3,"total_tokens":15`, 1)
+			if f.codexHeader {
+				headers.Set(common.RequestIdKey, supplierID)
+			}
+		}
 		if f.truncatedResponses {
 			sse = strings.ReplaceAll(sse, "response.completed", "response.incomplete")
 			sse = strings.Replace(sse, `"status":"completed","output"`,
@@ -857,7 +892,7 @@ func (f m2MediaFixture) runWire(t *testing.T, want *model.ZTAPIRuntimePublicatio
 				`"input_tokens":16,"output_tokens":0,"cache_read_input_tokens":0,"cache_creation_input_tokens":16335,"cache_creation":{"ephemeral_5m_input_tokens":4397,"ephemeral_1h_input_tokens":11938}`, 1)
 			sse = strings.Replace(sse, `"usage":{"output_tokens":3}`, `"usage":{"output_tokens":4}`, 1)
 		}
-		return &http.Response{StatusCode: http.StatusOK, Header: http.Header{"Content-Type": {"text/event-stream"}},
+		return &http.Response{StatusCode: http.StatusOK, Header: headers,
 			Body: io.NopCloser(strings.NewReader(sse)), Request: req}, nil
 	})
 	if len(effort) != 0 {
@@ -920,7 +955,13 @@ func (f m2MediaFixture) runWire(t *testing.T, want *model.ZTAPIRuntimePublicatio
 	require.NoError(t, f.db.First(&settled, reserved.ID).Error)
 	require.Equal(t, http.StatusOK, rec.Code, "settlement=%s missing=%s response=%s", settled.Status, settled.MissingDimensionsJSON, rec.Body.String())
 	require.Equal(t, hold, rec.Header().Get("X-ZTAPI-Budget-Hold"))
-	require.Contains(t, rec.Body.String(), "m2-image-result")
+	if f.codexSSE != "" {
+		require.Contains(t, rec.Body.String(), "event: response.function_call_arguments.done")
+		require.NotContains(t, rec.Body.String(), "codex.response.metadata")
+		require.NotContains(t, rec.Body.String(), "responsesapi.websocket_timing")
+	} else {
+		require.Contains(t, rec.Body.String(), "m2-image-result")
+	}
 	if v.client == "messages" {
 		require.Contains(t, rec.Body.String(), "event: message_stop")
 	} else if f.truncatedResponses {
@@ -995,7 +1036,12 @@ func (f m2MediaFixture) runWire(t *testing.T, want *model.ZTAPIRuntimePublicatio
 		require.Equal(t, first.Body.String(), second.Body.String())
 		require.Contains(t, first.Body.String(), "id: 2\n")
 		require.NotContains(t, first.Body.String(), "id: 1\n")
-		require.Contains(t, first.Body.String(), "m2-image-result")
+		if f.codexSSE != "" {
+			require.Contains(t, first.Body.String(), "event: response.function_call_arguments.done")
+			require.Equal(t, 1, strings.Count(first.Body.String(), "event: response.completed"))
+		} else {
+			require.Contains(t, first.Body.String(), "m2-image-result")
+		}
 		if f.truncatedResponses {
 			require.Contains(t, first.Body.String(), "event: response.incomplete")
 		}

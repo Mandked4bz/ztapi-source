@@ -4,6 +4,8 @@ import (
 	"net/http"
 	"regexp"
 	"strings"
+
+	"github.com/QuantumNous/new-api/common"
 )
 
 // Xcloud charge-detail IDs use a numeric prefix and an ASCII alphanumeric suffix.
@@ -32,25 +34,29 @@ func ztapiQianxingBillingRequestID(resp *http.Response, channel int, path, crede
 		(path != "/v1/responses" && path != "/v1/messages" && path != "/v1/chat/completions") {
 		return "", false
 	}
-	count := 0
+	var seenOneAPI, seenNewAPI bool
 	for name, values := range resp.Header {
-		if !strings.EqualFold(name, "X-New-Api-Request-Id") {
+		var seen *bool
+		switch {
+		case strings.EqualFold(name, common.RequestIdKey):
+			seen = &seenOneAPI
+		case strings.EqualFold(name, "X-New-Api-Request-Id"):
+			seen = &seenNewAPI
+		default:
 			continue
 		}
-		count++
-		if count != 1 || len(values) != 1 {
+		if *seen || len(values) != 1 {
 			return "", true
 		}
-		id = values[0]
-	}
-	if count == 0 {
-		return "", false
-	}
-	lower := strings.ToLower(id)
-	if len(id) > 200 || !safeUpstreamRequestID(id) || strings.HasPrefix(lower, "sk-") ||
-		strings.HasPrefix(lower, "sk_") || strings.HasPrefix(lower, "bearer") ||
-		credential != "" && strings.Contains(id, credential) {
-		return "", true
+		*seen = true
+		value := values[0]
+		lower := strings.ToLower(value)
+		if len(value) > 200 || !safeUpstreamRequestID(value) || strings.HasPrefix(lower, "sk-") ||
+			strings.HasPrefix(lower, "sk_") || strings.HasPrefix(lower, "bearer") ||
+			credential != "" && strings.Contains(value, credential) || id != "" && id != value {
+			return "", true
+		}
+		id = value
 	}
 	return id, false
 }

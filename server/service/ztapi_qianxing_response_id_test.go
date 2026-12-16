@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"testing"
 
+	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/model"
 	relaycommon "github.com/QuantumNous/new-api/relay/common"
 	"github.com/stretchr/testify/require"
@@ -13,7 +14,8 @@ import (
 
 func TestZTAPIQianxingBillingRequestID(t *testing.T) {
 	const h = "X-New-Api-Request-Id"
-	const wire = "20261216005617268357210268ab71Abcd1234"
+	const wire = "202612160317101944525968268d9d6AP8YPEtC"
+	const one = common.RequestIdKey
 	for _, tc := range []struct {
 		name, url, method, path string
 		channel                 int
@@ -24,6 +26,14 @@ func TestZTAPIQianxingBillingRequestID(t *testing.T) {
 		{"responses", "https://fast.qianxing.pro/v1/responses", "POST", "/v1/responses", 13, http.Header{h: {wire}}, wire, false},
 		{"messages", "https://qianxing.pro/v1/messages", "POST", "/v1/messages", 14, http.Header{h: {wire}}, wire, false},
 		{"chat", "https://fast.qianxing.pro/v1/chat/completions", "POST", "/v1/chat/completions", 14, http.Header{h: {wire}}, wire, false},
+		{"oneapi only", "https://fast.qianxing.pro/v1/responses", "POST", "/v1/responses", 13, http.Header{one: {wire}}, wire, false},
+		{"both agree", "https://qianxing.pro/v1/messages", "POST", "/v1/messages", 14, http.Header{h: {wire}, one: {wire}}, wire, false},
+		{"conflicting aliases", "https://fast.qianxing.pro/v1/responses", "POST", "/v1/responses", 13, http.Header{h: {wire}, one: {"different-wire"}}, "", true},
+		{"oneapi multiple", "https://fast.qianxing.pro/v1/responses", "POST", "/v1/responses", 13, http.Header{h: {wire}, one: {wire, wire}}, "", true},
+		{"oneapi duplicate casing", "https://fast.qianxing.pro/v1/responses", "POST", "/v1/responses", 13, http.Header{one: {wire}, "x-oneapi-request-id": {wire}}, "", true},
+		{"oneapi secret prefix", "https://fast.qianxing.pro/v1/responses", "POST", "/v1/responses", 13, http.Header{one: {"bearer-test"}}, "", true},
+		{"oneapi empty present", "https://fast.qianxing.pro/v1/responses", "POST", "/v1/responses", 13, http.Header{h: {wire}, one: {""}}, "", true},
+		{"oneapi uncontrolled origin", "https://example.test/v1/responses", "POST", "/v1/responses", 13, http.Header{one: {wire}}, "", false},
 		{"untrusted host", "https://fast.qianxing.pro.example.test/v1/responses", "POST", "/v1/responses", 13, http.Header{h: {wire}}, "", false},
 		{"redirect path", "https://fast.qianxing.pro/v1/messages", "POST", "/v1/responses", 13, http.Header{h: {wire}}, "", false},
 		{"unmanaged route", "https://fast.qianxing.pro/v1/responses", "POST", "/v1/responses", 2, http.Header{h: {wire}}, "", false},
@@ -64,7 +74,7 @@ func TestZTAPIObservePersistsQianxingStatementWireID(t *testing.T) {
 			info := &relaycommon.RelayInfo{Billing: s, IsStream: true}
 			wire := fmt.Sprintf("statement-wire-id-%d", tc.channel)
 			resp := &http.Response{Request: httptest.NewRequest(http.MethodPost, "https://fast.qianxing.pro"+tc.path, nil),
-				StatusCode: http.StatusOK, Header: http.Header{"X-New-Api-Request-Id": {wire}, "X-Request-Id": {"different-trace-id"}}}
+				StatusCode: http.StatusOK, Header: http.Header{common.RequestIdKey: {wire}, "X-Request-Id": {"different-trace-id"}}}
 			require.NoError(t, ObserveZTAPIBillingResponse(info, resp))
 			var stored model.ZTAPIRequestAttempt
 			require.NoError(t, db.First(&stored, attempt.ID).Error)

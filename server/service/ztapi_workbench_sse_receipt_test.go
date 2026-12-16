@@ -150,3 +150,34 @@ func TestZTAPIWorkbenchProtocolReceiptVariants(t *testing.T) {
 		})
 	}
 }
+
+func TestZTAPIWorkbenchVendorTelemetryCannotBecomeReceipt(t *testing.T) {
+	const meta = "codex.response.metadata"
+	const timing = "responsesapi.websocket_timing"
+	for _, tc := range []struct {
+		name, path, id, event, body string
+		transportID, stopped, ok    bool
+	}{
+		{"pre-created", "/v1/responses", "", meta, `{"type":"codex.response.metadata","headers":{"x-models-etag":"fixture"}}`, false, false, true},
+		{"correct timing", "/v1/responses", "resp_fixture", timing, `{"type":"responsesapi.websocket_timing","timing_metrics":{"response_id":"resp_fixture"}}`, false, false, true},
+		{"missing timing ID", "/v1/responses", "resp_fixture", timing, `{"type":"responsesapi.websocket_timing","timing_metrics":{"timing_scope":"logical_turn"}}`, false, false, true},
+		{"before timing ID", "/v1/responses", "", timing, `{"type":"responsesapi.websocket_timing","timing_metrics":{"response_id":"resp_fixture"}}`, false, false, false},
+		{"mismatched timing ID", "/v1/responses", "resp_fixture", timing, `{"type":"responsesapi.websocket_timing","timing_metrics":{"response_id":"resp_other"}}`, false, false, false},
+		{"duplicate timing ID", "/v1/responses", "resp_fixture", timing, `{"type":"responsesapi.websocket_timing","timing_metrics":{"response_id":"resp_other","response_id":"resp_fixture"}}`, false, false, false},
+		{"not usage", "/v1/responses", "resp_fixture", timing, `{"type":"responsesapi.websocket_timing","usage":{"input_tokens":3}}`, false, false, false},
+		{"not error", "/v1/responses", "", meta, `{"type":"codex.response.metadata","error":{"code":"upstream_error"}}`, false, false, false},
+		{"not response", "/v1/responses", "", meta, `{"type":"codex.response.metadata","response":{"id":"resp_fixture"}}`, false, false, false},
+		{"not prefix", "/v1/responses", "resp_fixture", "codex.response.failed", `{"type":"codex.response.failed"}`, false, false, false},
+		{"not mislabeled", "/v1/responses", "", "response.failed", `{"type":"codex.response.metadata"}`, false, false, false},
+		{"not transport ID", "/v1/responses", "", meta, `{"type":"codex.response.metadata"}`, true, false, false},
+		{"not after terminal", "/v1/responses", "resp_fixture", timing, `{"type":"responsesapi.websocket_timing"}`, false, true, false},
+		{"not messages", "/v1/messages", "", meta, `{"type":"codex.response.metadata"}`, false, false, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s := &workbenchSSEReceipt{path: tc.path, id: tc.id, stopped: tc.stopped}
+			require.Equal(t, tc.ok, s.frame(tc.event, []byte(tc.body), tc.transportID))
+			require.Equal(t, tc.id, s.id)
+			require.Equal(t, tc.stopped, s.stopped)
+		})
+	}
+}
