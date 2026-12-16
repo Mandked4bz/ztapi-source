@@ -95,7 +95,7 @@ export function LoginPage() {
         <p className="console-status console-status--success" role="status">{t('密码已保存，请使用新密码重新登录。')}</p>
       )}
       <form className="auth-form" onSubmit={handleSubmit} noValidate>
-        <InlineNotice message={serverError} />
+        <InlineNotice message={serverError === null ? null : t(serverError)} />
         <div className="auth-field">
           <label htmlFor="login-username">{t('账号')}</label>
           <input

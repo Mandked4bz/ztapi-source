@@ -47,7 +47,7 @@ export function ResetPasswordPage() {
       });
       setComplete(true);
     } catch (requestError) {
-      setError(authErrorMessage(requestError));
+      setError(t(authErrorMessage(requestError)));
     } finally {
       setPending(false);
     }

@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
-  "release_commit": "2a4a4cb2494fdaba73b77acaf0f57b92cf7c9b3d",
+  "release_commit": "a7b13c64ce00678687e4445c9a2d9a5d39669a9c",
   "source_repository": "https://github.com/ffff582/ztapi-source",
-  "source_tag": "production-2a4a4cb2494fdaba73b77acaf0f57b92cf7c9b3d",
+  "source_tag": "production-a7b13c64ce00678687e4445c9a2d9a5d39669a9c",
   "files": [
     {
       "path": ".dockerignore",
@@ -51,7 +51,7 @@
     },
     {
       "path": "MODIFICATIONS.md",
-      "sha256": "129f5514dca4af8252edb85b578d8cc1569c0f06507417b7dba8a06562645710",
+      "sha256": "d7225aa8e127ddd7789fd5c173fde4400c0ec6975fbd518410623f82d82806cd",
       "size": 695
     },
     {
@@ -66,7 +66,7 @@
     },
     {
       "path": "SOURCE-OFFER.md",
-      "sha256": "1b6586c2bea1a56365bfb3b9e44002bd7b50a47a2be40d871f4478b85ea27292",
+      "sha256": "65b7de826df265e1eeef91e57b399de306f4f0950466f7b9ac4de9e8a2db1a8c",
       "size": 942
     },
     {
@@ -14346,8 +14346,8 @@
     },
     {
       "path": "web/console/src/api/client.auth-errors.test.ts",
-      "sha256": "e1614ca73ceb9f7a887e9e0d4dd91b3391c9c673aa473994629037d1ceb10951",
-      "size": 1648
+      "sha256": "c1e0fd204c613e3c72851b51622e282f38041590f315d224b364a26b7dc9fc5b",
+      "size": 4076
     },
     {
       "path": "web/console/src/api/client.cache.test.ts",
@@ -14361,8 +14361,8 @@
     },
     {
       "path": "web/console/src/api/client.ts",
-      "sha256": "128e36260d15a59a88186186ee5e4aabb52edfb8c27e925752bfafc869efa62e",
-      "size": 13534
+      "sha256": "c152782d31128c17d61fa097168e6f7eec370e68c2028e59ffddcc98c9632120",
+      "size": 14579
     },
     {
       "path": "web/console/src/api/contracts.embeddings.test.ts",
@@ -14601,8 +14601,8 @@
     },
     {
       "path": "web/console/src/features/auth/ForgotPasswordPage.tsx",
-      "sha256": "c8661df38262cf7d92d34c20d100278e4110f1d8f388a671a00601781ea16eb3",
-      "size": 2879
+      "sha256": "14283a74e297649f684a33c23cf3a717cd163e9b65cb443aba875564b745fa90",
+      "size": 2882
     },
     {
       "path": "web/console/src/features/auth/InlineNotice.tsx",
@@ -14611,8 +14611,8 @@
     },
     {
       "path": "web/console/src/features/auth/LoginPage.tsx",
-      "sha256": "e95e7226dda3ae5c2093a76ecd579e272e59b9ae150b3157045c52162249f38d",
-      "size": 5388
+      "sha256": "c11eb16afc8c850604827575dfa37cd905f090182a8113ed4277f99014ffbc04",
+      "size": 5421
     },
     {
       "path": "web/console/src/features/auth/PasswordField.tsx",
@@ -14631,8 +14631,8 @@
     },
     {
       "path": "web/console/src/features/auth/ResetPasswordPage.tsx",
-      "sha256": "cbdc1c9e8840a03fca84292eccc735f3a92056dba845bb9ea77f79053f7cc828",
-      "size": 3711
+      "sha256": "caec0110b1f605b4bc48a1900c24d88a67d772520dfcea375224672af365e4a7",
+      "size": 3714
     },
     {
       "path": "web/console/src/features/auth/auth-components.test.tsx",
@@ -14646,8 +14646,8 @@
     },
     {
       "path": "web/console/src/features/auth/auth.test.tsx",
-      "sha256": "c07454f331f474143921a2080766b8a69cab2b1e03e76f1530c63f42780246a1",
-      "size": 51412
+      "sha256": "8eb216705c79f6e4320c03ae269dc8143111d873a9aecdc8ffc9534764783234",
+      "size": 52532
     },
     {
       "path": "web/console/src/features/auth/return-to.test.ts",
@@ -15371,8 +15371,8 @@
     },
     {
       "path": "web/console/src/i18n/locale.tsx",
-      "sha256": "d276cebf5c8a9c77d76964d1c3d4facf220af138cd19d2ab4f1cad55569e80d5",
-      "size": 113790
+      "sha256": "2d6aabfb54c4e0643ea13a21b524b07385ea96eda5fe5ebf9e26af85d2891fe4",
+      "size": 114310
     },
     {
       "path": "web/console/src/main.tsx",

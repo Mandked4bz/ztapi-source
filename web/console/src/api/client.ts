@@ -15,6 +15,9 @@ export type AuthErrorKind =
   | 'invalid_invitation'
   | 'invitation_unavailable'
   | 'unauthorized'
+  | 'rate_limited'
+  | 'edge_blocked'
+  | 'network'
   | 'unknown';
 
 export class AuthClientError extends Error {
@@ -103,6 +106,10 @@ export function subscribeAuthSession(listener: AuthListener) {
 }
 
 function classifyServerError(message: unknown, status: number): AuthErrorKind {
+  if (status === 429) return 'rate_limited';
+  if (status === 456) return 'edge_blocked';
+  if (status >= 500) return 'unknown';
+
   const normalized = typeof message === 'string' ? message.trim().toLowerCase() : '';
 
   if (status === 400 && normalized === 'invalid captcha') {
@@ -166,16 +173,21 @@ async function readResponse<T>(
   response: Response,
   returnFullResponse = false,
 ): Promise<T> {
+  const status = response.status;
+  if (status === 429 || status === 456 || status >= 500) {
+    throw new AuthClientError(classifyServerError(undefined, status), status);
+  }
+
   let body: unknown;
 
   try {
     body = await response.json();
   } catch {
-    throw new AuthClientError('unknown');
+    throw new AuthClientError(status === 403 ? 'edge_blocked' : 'unknown', status);
   }
 
-  if (!isApiResponse<T>(body)) {
-    throw new AuthClientError('unknown');
+  if (!isApiResponse<T>(body) || (status === 403 && body.success !== false)) {
+    throw new AuthClientError(status === 403 ? 'edge_blocked' : 'unknown', status);
   }
 
   if (!response.ok || body.success === false) {
@@ -257,8 +269,9 @@ async function performRequest<T>(
       // outliving the release that fixed it.
       cache: 'no-store',
     });
-  } catch {
-    throw new AuthClientError('unknown');
+  } catch (error) {
+    if (init.signal?.aborted) throw error;
+    throw new AuthClientError('network');
   }
 
   const method = (init.method ?? 'GET').toUpperCase();
@@ -285,7 +298,14 @@ async function performRequest<T>(
       if (currentSession.access_token === tokenAtRequest) {
         await refreshSession();
       }
-    } catch {
+    } catch (error) {
+      if (
+        error instanceof AuthClientError &&
+        (error.kind === 'rate_limited' || error.kind === 'edge_blocked' || error.kind === 'network')
+      ) {
+        throw error;
+      }
+
       if (
         sessionLifecycle === lifecycleAtRequest &&
         memorySession?.access_token === tokenAtRequest
@@ -530,6 +550,12 @@ export function authErrorMessage(error: unknown) {
         return '邀请码无效，请核对或清除邀请码后普通注册。';
       case 'invitation_unavailable':
         return '推广活动暂不可用，可移除邀请码后继续注册';
+      case 'rate_limited':
+        return '请求过于频繁，请稍后再试';
+      case 'edge_blocked':
+        return '请求触发安全防护拦截，请刷新页面或切换网络后重试';
+      case 'network':
+        return '网络连接异常，请检查网络或代理设置后重试';
       case 'unauthorized':
       case 'unknown':
         break;
