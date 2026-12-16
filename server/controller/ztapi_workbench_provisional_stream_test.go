@@ -52,6 +52,21 @@ func TestWorkbenchProvisionalStreamStopsBoundedResponse(t *testing.T) {
 	require.NotContains(t, r.Body.String(), "message_stop")
 }
 
+func TestWorkbenchSSETruncationWaitsForSettlement(t *testing.T) {
+	const frame = "event: response.incomplete\ndata: {\"type\":\"response.incomplete\",\"response\":{\"status\":\"incomplete\",\"incomplete_details\":{\"reason\":\"max_output_tokens\"},\"usage\":{\"input_tokens\":4,\"output_tokens\":2,\"total_tokens\":6}}}\n\n"
+	for _, paid := range []bool{false, true} {
+		r := httptest.NewRecorder()
+		c, _ := gin.CreateTestContext(r)
+		s := newWorkbenchResumableStream(c.Writer, context.Background(), nil, "test-hold", "response.completed", "")
+		require.NoError(t, s.consume([]byte(frame)))
+		require.NotContains(t, r.Body.String(), "response.incomplete")
+		require.Equal(t, paid, s.finish(func() bool { return paid }))
+		require.Equal(t, paid, bytes.Contains(r.Body.Bytes(), []byte("response.incomplete")))
+	}
+	require.True(t, workbenchBufferedTerminal([]byte(frame), "response.completed"))
+	require.False(t, workbenchBufferedTerminal(bytes.ReplaceAll([]byte(frame), []byte("max_output_tokens"), []byte("cancelled")), "response.completed"))
+}
+
 func TestWorkbenchProvisionalStreamNeverReleasesInvalidOrUnsettledTerminal(t *testing.T) {
 	const delta = "event: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"delta\":\"part\"}\n\n"
 	const terminal = "event: message_stop\ndata: {\"type\":\"message_stop\"}\n\n"

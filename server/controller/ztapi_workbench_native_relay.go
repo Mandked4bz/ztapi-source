@@ -3,6 +3,7 @@ package controller
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"mime"
 	"net/http"
@@ -139,12 +140,33 @@ func relayZTAPIWorkbench(c *gin.Context, path string, format types.RelayFormat, 
 		return
 	}
 	if buffer.stream != nil || buffer.resumable != nil || buffer.overflow || !strings.HasPrefix(buffer.header.Get("Content-Type"), "text/event-stream") ||
-		!bytes.Contains(buffer.body.Bytes(), []byte("event: "+terminal+"\n")) || !settled() {
+		!workbenchBufferedTerminal(buffer.body.Bytes(), terminal) || !settled() {
 		c.Status(http.StatusBadGateway)
 		return
 	}
 	c.Header("X-ZTAPI-Budget-Hold", hold)
 	c.Data(http.StatusOK, "text/event-stream", buffer.body.Bytes())
+}
+
+func workbenchBufferedTerminal(body []byte, expected string) bool {
+	if bytes.Contains(body, []byte("event: "+expected+"\n")) {
+		return true
+	}
+	for _, frame := range bytes.Split(body, []byte("\n\n")) {
+		raw, ok := bytes.CutPrefix(frame, []byte("event: response.incomplete\ndata: "))
+		if !ok {
+			continue
+		}
+		var event struct {
+			Type     string          `json:"type"`
+			Response json.RawMessage `json:"response"`
+		}
+		if json.Unmarshal(raw, &event) == nil && event.Type == "response.incomplete" {
+			terminal, _ := workbenchStreamTerminal(event.Type, expected, event.Response)
+			return terminal
+		}
+	}
+	return false
 }
 
 type workbenchNativeResponse struct {

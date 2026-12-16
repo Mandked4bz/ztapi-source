@@ -35,8 +35,8 @@ func (d *ZTAPIResponsesReceiptDrain) LimitReader(client context.Context, input i
 }
 
 const (
-	ZTAPIResponsesReceiptWindow = 750 * time.Millisecond
-	ZTAPIResponsesReceiptBytes  = 64 << 10
+	ZTAPIResponsesReceiptWindow = 2 * time.Second
+	ZTAPIResponsesReceiptBytes  = 2 << 20
 )
 
 // ZTAPIResponsesReceiptDrain only extends an existing transport after text

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/subtle"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -135,15 +136,17 @@ func (s *workbenchResumableStream) frame(raw []byte) error {
 		return nil
 	}
 	var envelope struct {
-		Type string `json:"type"`
+		Type     string          `json:"type"`
+		Response json.RawMessage `json:"response"`
 	}
 	if event == "" || s.receipt != nil || common.Unmarshal(data, &envelope) != nil || envelope.Type != event {
 		return errWorkbenchStream
 	}
-	if event == "error" || event == "response.failed" || event == "response.incomplete" || event == "response.error" {
+	terminal, valid := workbenchStreamTerminal(event, s.terminal, envelope.Response)
+	if !valid {
 		return errWorkbenchStream
 	}
-	if event == s.terminal {
+	if terminal {
 		// Hold back the terminal event until MySQL settlement is confirmed in finish().
 		s.receipt = append([]byte(nil), raw...)
 		return nil

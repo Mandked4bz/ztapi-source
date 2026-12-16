@@ -13,6 +13,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/QuantumNous/new-api/common"
+	"github.com/QuantumNous/new-api/dto"
 	"github.com/QuantumNous/new-api/model"
 	relaycommon "github.com/QuantumNous/new-api/relay/common"
 )
@@ -188,14 +189,16 @@ func (s *workbenchSSEReceipt) readLine(line []byte) bool {
 }
 
 func (s *workbenchSSEReceipt) bindID(id string, prefixes ...string) bool {
-	matched := false
+	matched := len(prefixes) == 0
 	for _, prefix := range prefixes {
 		if suffix, ok := strings.CutPrefix(id, prefix); ok && workbenchSSEIDSuffix.MatchString(suffix) {
 			matched = true
 			break
 		}
 	}
-	if !matched || len(id) > 200 ||
+	lower := strings.ToLower(id)
+	if !matched || len(id) > 200 || strings.HasPrefix(lower, "sk-") ||
+		strings.HasPrefix(lower, "sk_") || strings.HasPrefix(lower, "bearer") ||
 		!safeUpstreamRequestID(id) || s.credential != "" && strings.Contains(id, s.credential) ||
 		s.id != "" && s.id != id {
 		return false
@@ -224,6 +227,11 @@ func (s *workbenchSSEReceipt) frame(event string, data []byte, transportID bool)
 	if s.path == model.ZTAPIWorkbenchMessagesPath && kind == "ping" {
 		return !transportID && (event == "" || event == "ping") && len(obj) == 1
 	}
+	if kind == "response.keepalive" && (s.path == "/v1/responses" || s.path == model.ZTAPIWorkbenchHubResponsesPath) {
+		return !transportID && !s.stopped && (event == "" || event == kind) &&
+			obj["id"] == nil && obj["response"] == nil && obj["usage"] == nil &&
+			(obj["response_id"] == nil || s.id != "" && workbenchImageString(obj["response_id"]) == s.id)
+	}
 	if s.stopped {
 		return false
 	}
@@ -232,14 +240,20 @@ func (s *workbenchSSEReceipt) frame(event string, data []byte, transportID bool)
 			FinishReason string `json:"finish_reason"`
 		}
 		if event != "" || workbenchImageString(obj["object"]) != "chat.completion.chunk" ||
-			common.Unmarshal(obj["choices"], &choices) != nil || choices == nil ||
-			!s.bindID(workbenchImageString(obj["id"]), "chatcmpl-", "chatcmpl_") {
+			common.Unmarshal(obj["choices"], &choices) != nil ||
+			!s.bindID(workbenchImageString(obj["id"])) {
 			return false
+		}
+		if choices == nil {
+			var usage map[string]json.RawMessage
+			// Only an explicit post-finish usage frame may omit choices.
+			return s.sawFinish && bytes.Equal(obj["choices"], []byte("null")) &&
+				common.Unmarshal(obj["usage"], &usage) == nil && len(usage) > 0
 		}
 		for _, choice := range choices {
 			switch choice.FinishReason {
 			case "":
-			case "stop", "tool_calls", "function_call":
+			case "stop", "tool_calls", "function_call", "length", "content_filter":
 				s.sawFinish = true
 			default:
 				return false
@@ -267,9 +281,13 @@ func (s *workbenchSSEReceipt) frame(event string, data []byte, transportID bool)
 				if common.Unmarshal(obj["delta"], &delta) != nil || delta == nil {
 					return false
 				}
-				switch workbenchImageString(delta["stop_reason"]) {
+				var reason string
+				if raw := delta["stop_reason"]; len(raw) > 0 && common.Unmarshal(raw, &reason) != nil {
+					return false
+				}
+				switch reason {
 				case "":
-				case "end_turn", "tool_use", "stop_sequence":
+				case "end_turn", "tool_use", "stop_sequence", "max_tokens", "pause_turn", "refusal", "model_context_window_exceeded":
 					s.sawFinish = true
 				default:
 					return false
@@ -284,7 +302,7 @@ func (s *workbenchSSEReceipt) frame(event string, data []byte, transportID bool)
 		return false
 	}
 	switch kind {
-	case "response.queued", "response.created", "response.in_progress", "response.completed":
+	case "response.queued", "response.created", "response.in_progress", "response.completed", "response.incomplete":
 		var response map[string]json.RawMessage
 		if s.id == "" && kind != "response.created" && kind != "response.queued" ||
 			common.Unmarshal(obj["response"], &response) != nil ||
@@ -307,6 +325,10 @@ func (s *workbenchSSEReceipt) frame(event string, data []byte, transportID bool)
 		case "response.completed":
 			s.stopped = workbenchImageString(response["status"]) == "completed"
 			return s.stopped
+		case "response.incomplete":
+			var body dto.OpenAIResponsesResponse
+			s.stopped = common.Unmarshal(obj["response"], &body) == nil && body.IsMeteredTruncation()
+			return s.stopped
 		}
 		return true
 	case "response.metadata":
@@ -320,7 +342,7 @@ func (s *workbenchSSEReceipt) frame(event string, data []byte, transportID bool)
 		return common.Unmarshal(obj["response"], &response) == nil &&
 			workbenchImageString(response["id"]) == s.id &&
 			(response["error"] == nil || bytes.Equal(response["error"], []byte("null")))
-	case "response.failed", "response.incomplete", "response.error":
+	case "response.failed", "response.error":
 		return false
 	default:
 		return strings.HasPrefix(kind, "response.") && s.id != "" && obj["response"] == nil &&

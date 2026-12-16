@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"sync"
 
+	"github.com/QuantumNous/new-api/dto"
 	"github.com/gin-gonic/gin"
 )
 
@@ -97,6 +98,19 @@ func workbenchEventName(name string) bool {
 	return true
 }
 
+func workbenchStreamTerminal(event, expected string, response json.RawMessage) (terminal, valid bool) {
+	switch event {
+	case "error", "response.failed", "response.error":
+		return false, false
+	case "response.incomplete":
+		var body dto.OpenAIResponsesResponse
+		ok := expected == "response.completed" && json.Unmarshal(response, &body) == nil && body.IsMeteredTruncation()
+		return ok, ok
+	default:
+		return event == expected, true
+	}
+}
+
 func (s *workbenchProvisionalStream) frame(raw []byte) error {
 	var event string
 	var data []byte
@@ -136,15 +150,17 @@ func (s *workbenchProvisionalStream) frame(raw []byte) error {
 		return nil // Only the verified protocol terminal is emitted to the client.
 	}
 	var envelope struct {
-		Type string `json:"type"`
+		Type     string          `json:"type"`
+		Response json.RawMessage `json:"response"`
 	}
 	if event == "" || s.receipt != nil || json.Unmarshal(data, &envelope) != nil || envelope.Type != event {
 		return errWorkbenchStream
 	}
-	if event == "error" || event == "response.failed" || event == "response.incomplete" || event == "response.error" {
+	terminal, valid := workbenchStreamTerminal(event, s.terminal, envelope.Response)
+	if !valid {
 		return errWorkbenchStream
 	}
-	if event == s.terminal {
+	if terminal {
 		// Keep the exact audited frame, but never send it in the upstream loop.
 		s.receipt = append([]byte(nil), raw...)
 		return nil

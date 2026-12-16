@@ -334,7 +334,31 @@ func (o *OpenAIResponsesResponse) GetSize() string {
 }
 
 type IncompleteDetails struct {
+	Reason    string `json:"reason,omitempty"`
 	Reasoning string `json:"reasoning"`
+}
+
+// IsMeteredTruncation recognizes an expected end of an HTTP Responses turn.
+// The billing layer still verifies the raw usage and its price dimensions.
+func (o *OpenAIResponsesResponse) IsMeteredTruncation() bool {
+	if o == nil || o.Error != nil || o.Usage == nil || o.IncompleteDetails == nil {
+		return false
+	}
+	var status string
+	if json.Unmarshal(o.Status, &status) != nil || status != "incomplete" {
+		return false
+	}
+	return o.IncompleteDetails.Reason == "max_output_tokens" || o.IncompleteDetails.Reason == "content_filter"
+}
+
+func (o *OpenAIResponsesResponse) ChatTruncationReason() string {
+	if !o.IsMeteredTruncation() {
+		return ""
+	}
+	if o.IncompleteDetails.Reason == "max_output_tokens" {
+		return "length"
+	}
+	return "content_filter"
 }
 
 type ResponsesOutput struct {

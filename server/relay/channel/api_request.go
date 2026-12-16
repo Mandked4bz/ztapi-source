@@ -572,8 +572,6 @@ func doRequest(c *gin.Context, req *http.Request, info *common.RelayInfo) (*http
 	if info != nil {
 		info.ZTAPIResponsesReceiptDrain = nil
 		if info.IsStream && info.RelayMode == constant.RelayModeResponses &&
-			info.ChannelMeta != nil && info.ChannelId == 2 &&
-			info.ZTAPIPublicationSnapshot != nil && info.ZTAPIPublicationSnapshot.SourceModel == "gpt-6.1-sol" &&
 			strings.HasSuffix(req.URL.Path, "/responses") &&
 			common2.GetEnvOrDefaultBool("ZTAPI_YUNXIN_RESPONSES_RECEIPT_DRAIN", true) {
 			info.ZTAPIResponsesReceiptDrain = &common.ZTAPIResponsesReceiptDrain{}

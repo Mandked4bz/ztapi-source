@@ -28,7 +28,7 @@ func TestZTAPIResponsesReceiptTransportCancellation(t *testing.T) {
 		}
 		select {
 		case <-upstream.Done():
-		case <-time.After(2 * time.Second):
+		case <-time.After(ZTAPIResponsesReceiptWindow + time.Second):
 			t.Fatal("upstream transport not cancelled")
 		}
 		stop()

@@ -90,6 +90,11 @@ func OaiResponsesToChatHandler(c *gin.Context, info *relaycommon.RelayInfo, resp
 	if err != nil {
 		return observed, types.NewOpenAIError(err, types.ErrorCodeBadResponseBody, http.StatusBadGateway, types.ErrOptionWithSkipRetry())
 	}
+	if reason := responsesResp.ChatTruncationReason(); reason != "" {
+		for i := range chatResp.Choices {
+			chatResp.Choices[i].FinishReason = reason
+		}
+	}
 
 	if observed != nil {
 		usage = observed
@@ -151,16 +156,17 @@ func OaiResponsesToChatStreamHandler(c *gin.Context, info *relaycommon.RelayInfo
 	model := info.UpstreamModelName
 
 	var (
-		usage         = &dto.Usage{}
-		outputText    strings.Builder
-		usageText     strings.Builder
-		sentStart     bool
-		sentStop      bool
-		sawToolCall   bool
-		streamErr     *types.NewAPIError
-		downstreamErr *types.NewAPIError
-		managedUsage  bool
-		completed     bool
+		usage            = &dto.Usage{}
+		outputText       strings.Builder
+		usageText        strings.Builder
+		sentStart        bool
+		sentStop         bool
+		sawToolCall      bool
+		streamErr        *types.NewAPIError
+		downstreamErr    *types.NewAPIError
+		managedUsage     bool
+		completed        bool
+		truncationReason string
 	)
 
 	toolCallIndexByID := make(map[string]int)
@@ -513,7 +519,17 @@ func OaiResponsesToChatStreamHandler(c *gin.Context, info *relaycommon.RelayInfo
 
 		case "response.function_call_arguments.done":
 
-		case "response.completed":
+		case "response.completed", "response.incomplete":
+			wantStatus := "completed"
+			if streamResp.Type == "response.incomplete" {
+				truncationReason = streamResp.Response.ChatTruncationReason()
+				if truncationReason == "" {
+					streamErr = types.NewOpenAIError(fmt.Errorf("invalid responses truncation"), types.ErrorCodeBadResponse, http.StatusBadGateway, types.ErrOptionWithSkipRetry())
+					sr.Stop(streamErr)
+					return
+				}
+				wantStatus = "incomplete"
+			}
 			if streamResp.Response != nil {
 				if streamResp.Response.Model != "" {
 					model = streamResp.Response.Model
@@ -555,7 +571,7 @@ func OaiResponsesToChatStreamHandler(c *gin.Context, info *relaycommon.RelayInfo
 			}
 			var status string
 			if streamErr == nil && (streamResp.Response == nil || (len(streamResp.Response.Status) > 0 &&
-				(common.Unmarshal(streamResp.Response.Status, &status) != nil || status != "completed"))) {
+				(common.Unmarshal(streamResp.Response.Status, &status) != nil || status != wantStatus))) {
 				streamErr = types.NewOpenAIError(fmt.Errorf("invalid responses completion"), types.ErrorCodeBadResponse, http.StatusBadGateway, types.ErrOptionWithSkipRetry())
 			}
 			completed = streamErr == nil
@@ -565,7 +581,7 @@ func OaiResponsesToChatStreamHandler(c *gin.Context, info *relaycommon.RelayInfo
 				sr.Done()
 			}
 
-		case "error", "response.error", "response.failed", "response.incomplete":
+		case "error", "response.error", "response.failed":
 			if streamErr == nil {
 				streamErr = nativeResponsesFailure(streamResp.Response)
 			}
@@ -608,6 +624,9 @@ func OaiResponsesToChatStreamHandler(c *gin.Context, info *relaycommon.RelayInfo
 		finishReason := "stop"
 		if sawToolCall {
 			finishReason = "tool_calls"
+		}
+		if truncationReason != "" {
+			finishReason = truncationReason
 		}
 		stop := helper.GenerateStopResponse(responseId, createAt, model, finishReason)
 		if info.RelayFormat == types.RelayFormatClaude {

@@ -72,6 +72,14 @@ func TestZTAPIWorkbenchQianxingSimulatedLedger(t *testing.T) {
 	}
 }
 
+func TestZTAPIWorkbenchMeteredTruncationResumesWithoutSecondDebit(t *testing.T) {
+	f := newM2MediaFixture(t, m2MediaRoute{"zt-gpt-6-sol", "gpt-6-sol", "gpt-6-sol", model.ZTAPIProviderOpenAI,
+		"responses", "responses", "https://fast.qianxing.pro", "/v1/responses", 42, 12288})
+	f.truncatedResponses = true
+	settled := f.runWire(t, f.current, nil, true)
+	require.Equal(t, model.ZTAPISettlementSettled, settled.Status)
+}
+
 func TestZTAPIWorkbenchQianxingPairedCatalogLedger(t *testing.T) {
 	path := os.Getenv("ZTAPI_QIANXING_PAIRED_CATALOG")
 	if path == "" {
@@ -218,15 +226,16 @@ func TestZTAPIWorkbenchM2RetailRepriceE2E(t *testing.T) {
 }
 
 type m2MediaFixture struct {
-	db      *gorm.DB
-	engine  *gin.Engine
-	route   m2MediaRoute
-	routes  []m2MediaRoute
-	userID  int
-	access  string
-	current *model.ZTAPIRuntimePublication
-	limit   int64
-	resume  bool
+	db                 *gorm.DB
+	engine             *gin.Engine
+	route              m2MediaRoute
+	routes             []m2MediaRoute
+	userID             int
+	access             string
+	current            *model.ZTAPIRuntimePublication
+	limit              int64
+	resume             bool
+	truncatedResponses bool
 }
 
 func newM2MediaFixture(t *testing.T, target m2MediaRoute, pairedCatalog ...string) m2MediaFixture {
@@ -838,6 +847,11 @@ func (f m2MediaFixture) runWire(t *testing.T, want *model.ZTAPIRuntimePublicatio
 		seen = append(seen, upstreamRequest{req.Header.Clone(), body})
 		seenMu.Unlock()
 		sse := m2MediaSSE(v, supplierID)
+		if f.truncatedResponses {
+			sse = strings.ReplaceAll(sse, "response.completed", "response.incomplete")
+			sse = strings.Replace(sse, `"status":"completed","output"`,
+				`"status":"incomplete","incomplete_details":{"reason":"max_output_tokens"},"output"`, 1)
+		}
 		if v.origin == "https://fast.qianxing.pro" && v.protocol == "messages" {
 			sse = strings.Replace(sse, `"input_tokens":12,"output_tokens":0`,
 				`"input_tokens":16,"output_tokens":0,"cache_read_input_tokens":0,"cache_creation_input_tokens":16335,"cache_creation":{"ephemeral_5m_input_tokens":4397,"ephemeral_1h_input_tokens":11938}`, 1)
@@ -909,6 +923,9 @@ func (f m2MediaFixture) runWire(t *testing.T, want *model.ZTAPIRuntimePublicatio
 	require.Contains(t, rec.Body.String(), "m2-image-result")
 	if v.client == "messages" {
 		require.Contains(t, rec.Body.String(), "event: message_stop")
+	} else if f.truncatedResponses {
+		require.Contains(t, rec.Body.String(), "event: response.incomplete")
+		require.NotContains(t, rec.Body.String(), "event: response.completed")
 	} else {
 		require.Contains(t, rec.Body.String(), "event: response.completed")
 	}
@@ -979,6 +996,9 @@ func (f m2MediaFixture) runWire(t *testing.T, want *model.ZTAPIRuntimePublicatio
 		require.Contains(t, first.Body.String(), "id: 2\n")
 		require.NotContains(t, first.Body.String(), "id: 1\n")
 		require.Contains(t, first.Body.String(), "m2-image-result")
+		if f.truncatedResponses {
+			require.Contains(t, first.Body.String(), "event: response.incomplete")
+		}
 		require.Len(t, seen, 1, "subscribers cannot dispatch a second supplier request")
 		require.Len(t, readLedger(), 2, "subscribers cannot post a second debit")
 		assertBalances(before-charged, keyQuota-charged)

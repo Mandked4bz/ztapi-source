@@ -120,3 +120,33 @@ func TestZTAPIWorkbenchReceiptRejectsTruncationAndMalformedTail(t *testing.T) {
 		})
 	}
 }
+
+func TestZTAPIWorkbenchProtocolReceiptVariants(t *testing.T) {
+	for _, reason := range []string{"max_tokens", "pause_turn", "refusal", "model_context_window_exceeded", "unknown"} {
+		t.Run("messages/"+reason, func(t *testing.T) {
+			s := &workbenchSSEReceipt{path: "/v1/messages"}
+			require.True(t, s.frame("message_start", []byte(`{"type":"message_start","message":{"type":"message","id":"msg_fixture"}}`), false))
+			require.True(t, s.frame("ping", []byte(`{"type":"ping"}`), false))
+			for _, block := range []string{"thinking", "redacted_thinking", "server_tool_use"} {
+				require.True(t, s.frame("content_block_start", []byte(`{"type":"content_block_start","content_block":{"type":"`+block+`"}}`), false))
+			}
+			ok := s.frame("message_delta", []byte(`{"type":"message_delta","delta":{"stop_reason":"`+reason+`"}}`), false)
+			require.Equal(t, reason != "unknown", ok)
+			require.Equal(t, ok, s.frame("message_stop", []byte(`{"type":"message_stop"}`), false))
+		})
+	}
+	for _, id := range []string{"msg_test", "cmpl-test", "req_test", "550e8400-e29b-41d4-a716-446655440000", "20261216", "sk-test"} {
+		t.Run("chat/"+id, func(t *testing.T) {
+			s := &workbenchSSEReceipt{path: "/v1/chat/completions"}
+			choice := []byte(`{"object":"chat.completion.chunk","id":"` + id + `","choices":[{"finish_reason":"length"}]}`)
+			require.Equal(t, id != "sk-test", s.frame("", choice, false))
+			if id == "sk-test" {
+				return
+			}
+			require.False(t, s.frame("", []byte(`{"object":"chat.completion.chunk","id":"`+id+`","choices":null}`), false))
+			require.True(t, s.frame("", []byte(`{"object":"chat.completion.chunk","id":"`+id+`","choices":null,"usage":{"prompt_tokens":4,"completion_tokens":2,"total_tokens":6}}`), false))
+			require.False(t, s.frame("", []byte(`{"object":"chat.completion.chunk","id":"req_conflict","choices":[]}`), false))
+			require.True(t, s.frame("", []byte("[DONE]"), false))
+		})
+	}
+}
