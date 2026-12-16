@@ -92,7 +92,7 @@ func postZTAPIDurableTextQuota(c *gin.Context, info *relaycommon.RelayInfo, usag
 		return true
 	}
 	for _, attempt := range relaycommon.SnapshotZTAPIBillingAttempts(c) {
-		if !attempt.Dispatched {
+		if !attempt.Dispatched || session.qianxingReceiptAttempts[attempt.Index] {
 			continue
 		}
 		if err = model.RecordZTAPIRequestAttemptResponse(session.row.OperationID, attempt.Index, attempt.ChannelID, attempt.HTTPStatus, attempt.UpstreamRequestID); err != nil {

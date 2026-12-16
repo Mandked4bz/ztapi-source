@@ -19,14 +19,15 @@ import (
 )
 
 type ztapiDurableBilling struct {
-	mu              sync.Mutex
-	row             *model.ZTAPIRequestSettlement
-	info            *relaycommon.RelayInfo
-	usageJSON       string
-	dimensionsJSON  string
-	attempt         *model.ZTAPIRequestAttempt
-	safetyOutcome   bool
-	safetyPersisted bool
+	qianxingReceiptAttempts map[int]bool
+	mu                      sync.Mutex
+	row                     *model.ZTAPIRequestSettlement
+	info                    *relaycommon.RelayInfo
+	usageJSON               string
+	dimensionsJSON          string
+	attempt                 *model.ZTAPIRequestAttempt
+	safetyOutcome           bool
+	safetyPersisted         bool
 }
 
 func newZTAPIDurableBilling(info *relaycommon.RelayInfo, amount int) (*ztapiDurableBilling, *types.NewAPIError) {
@@ -279,11 +280,15 @@ func ObserveZTAPIBillingResponse(info *relaycommon.RelayInfo, response *http.Res
 			}
 		}
 	}
-	id := ""
+	id, invalidReceipt := ztapiQianxingBillingRequestID(response, s.attempt.ChannelID, s.attempt.Protocol, billingResponseCredential(info))
+	if invalidReceipt {
+		return model.ErrZTAPISettlementInvalid
+	}
+	qianxingID := id != ""
 	contract := info.ZTAPIPublicationSnapshot
 	bodyFieldOwnsRequestID := contract != nil && contract.ImageProtocolContract != nil &&
 		contract.ImageProtocolContract.RequestIDSource == types.ZTAPIResponseIDSourceBodyField
-	if !bodyFieldOwnsRequestID {
+	if id == "" && !bodyFieldOwnsRequestID {
 		for _, name := range []string{common.RequestIdKey, "x-request-id", "request-id", "x-goog-request-id", "x-amzn-requestid"} {
 			if v := strings.TrimSpace(response.Header.Get(name)); v != "" && len(v) <= 200 && !strings.ContainsAny(v, "\r\n\x00") {
 				id = v
@@ -291,7 +296,28 @@ func ObserveZTAPIBillingResponse(info *relaycommon.RelayInfo, response *http.Res
 			}
 		}
 	}
-	return model.RecordZTAPIRequestAttemptResponse(s.row.OperationID, s.attempt.Attempt, s.attempt.ChannelID, response.StatusCode, id)
+	return s.recordBillingResponse(response.StatusCode, id, qianxingID)
+}
+
+func billingResponseCredential(info *relaycommon.RelayInfo) string {
+	if info.ChannelMeta == nil {
+		return ""
+	}
+	return info.ApiKey
+}
+
+// A health observation must not overwrite the supplier's statement wire ID.
+func (s *ztapiDurableBilling) recordBillingResponse(status int, id string, qianxingID bool) error {
+	if err := model.RecordZTAPIRequestAttemptResponse(s.row.OperationID, s.attempt.Attempt, s.attempt.ChannelID, status, id); err != nil {
+		return err
+	}
+	if qianxingID {
+		if s.qianxingReceiptAttempts == nil {
+			s.qianxingReceiptAttempts = make(map[int]bool, 1)
+		}
+		s.qianxingReceiptAttempts[s.attempt.Attempt] = true
+	}
+	return nil
 }
 
 func ReleaseZTAPIBillingBeforeHTTPSend(info *relaycommon.RelayInfo) error {
