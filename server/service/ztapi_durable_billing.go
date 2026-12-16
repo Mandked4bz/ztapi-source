@@ -23,6 +23,7 @@ import (
 )
 
 type ztapiDurableBilling struct {
+	qianxingReceiptAttempts map[int]bool
 	mu                      sync.Mutex
 	row                     *model.ZTAPIRequestSettlement
 	info                    *relaycommon.RelayInfo
@@ -395,12 +396,16 @@ func ObserveZTAPIBillingResponse(info *relaycommon.RelayInfo, response *http.Res
 			}
 		}
 	}
-	id := ""
+	id, invalidReceipt := ztapiQianxingBillingRequestID(response, s.attempt.ChannelID, s.attempt.Protocol, billingResponseCredential(info))
+	if invalidReceipt {
+		return model.ErrZTAPISettlementInvalid
+	}
+	qianxingID := id != ""
 	headerPresent := false
 	contract := info.ZTAPIPublicationSnapshot
 	bodyFieldOwnsRequestID := contract != nil && contract.ImageProtocolContract != nil &&
 		contract.ImageProtocolContract.RequestIDSource == types.ZTAPIResponseIDSourceBodyField
-	if !bodyFieldOwnsRequestID {
+	if id == "" && !bodyFieldOwnsRequestID {
 		for _, name := range []string{"x-request-id", "request-id", "x-goog-request-id", "x-amzn-requestid"} {
 			if values := response.Header.Values(name); len(values) != 0 {
 				headerPresent = true
@@ -421,7 +426,7 @@ func ObserveZTAPIBillingResponse(info *relaycommon.RelayInfo, response *http.Res
 			}
 		}
 	}
-	if err := model.RecordZTAPIRequestAttemptResponse(s.row.OperationID, s.attempt.Attempt, s.attempt.ChannelID, response.StatusCode, id); err != nil {
+	if err := s.recordBillingResponse(response.StatusCode, id, qianxingID); err != nil {
 		return err
 	}
 	if s.row.WorkbenchTaskID != "" && s.attempt.Attempt == 1 && !bodyFieldOwnsRequestID && !headerPresent && id == "" &&
@@ -441,6 +446,27 @@ func ObserveZTAPIBillingResponse(info *relaycommon.RelayInfo, response *http.Res
 				response.Body = s.workbenchSSEReceipt
 			}
 		}
+	}
+	return nil
+}
+
+func billingResponseCredential(info *relaycommon.RelayInfo) string {
+	if info.ChannelMeta == nil {
+		return ""
+	}
+	return info.ApiKey
+}
+
+// A health observation must not overwrite the supplier's statement wire ID.
+func (s *ztapiDurableBilling) recordBillingResponse(status int, id string, qianxingID bool) error {
+	if err := model.RecordZTAPIRequestAttemptResponse(s.row.OperationID, s.attempt.Attempt, s.attempt.ChannelID, status, id); err != nil {
+		return err
+	}
+	if qianxingID {
+		if s.qianxingReceiptAttempts == nil {
+			s.qianxingReceiptAttempts = make(map[int]bool, 1)
+		}
+		s.qianxingReceiptAttempts[s.attempt.Attempt] = true
 	}
 	return nil
 }

@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"bytes"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"regexp"
@@ -20,7 +21,7 @@ const workbenchReceiptStreamLimit = 8 * 1024 * 1024
 
 var workbenchSSEIDSuffix = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]*$`)
 
-// Observe complete supplier frames without changing any response bytes.
+// Observe complete supplier frames without rewriting their response bytes.
 // In particular, a client-facing ID made by a protocol adapter cannot be
 // used as supplier evidence.
 type workbenchSSEReceipt struct {
@@ -28,6 +29,8 @@ type workbenchSSEReceipt struct {
 	reader                            *bufio.Reader
 	output                            []byte
 	readErr                           error
+	closeOnce                         sync.Once
+	closeErr                          error
 	mu                                sync.Mutex
 	path, credential                  string
 	id, event                         string
@@ -35,6 +38,20 @@ type workbenchSSEReceipt struct {
 	total                             int
 	invalid, stopped, done, sawFinish bool
 	transportID, eof                  bool
+	localTerminalClose                bool
+	responsesCreated, responsesQueued bool
+}
+
+func (s *workbenchSSEReceipt) Close() error {
+	s.closeOnce.Do(func() {
+		s.mu.Lock()
+		s.localTerminalClose = (s.path == "/v1/responses" || s.path == model.ZTAPIWorkbenchHubResponsesPath) &&
+			s.stopped && s.id != "" && !s.invalid
+		s.mu.Unlock()
+		// Read may be blocked in the transport; never hold the observer lock here.
+		s.closeErr = s.ReadCloser.Close()
+	})
+	return s.closeErr
 }
 
 func (s *workbenchSSEReceipt) Read(p []byte) (int, error) {
@@ -83,8 +100,17 @@ func (s *workbenchSSEReceipt) observe(fragment []byte, err error) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.eof = err == io.EOF
-	if len(fragment) > workbenchReceiptStreamLimit-s.total || err != nil && err != io.EOF && err != bufio.ErrBufferFull {
+	if len(fragment) > workbenchReceiptStreamLimit-s.total {
 		s.invalid = true
+		return true
+	}
+	if err != nil && err != io.EOF && err != bufio.ErrBufferFull {
+		if s.discardLocallyClosedTail(fragment, err) {
+			s.line, s.data, s.output = nil, nil, nil
+			s.readErr = io.EOF
+		} else {
+			s.invalid = true
+		}
 		return true
 	}
 	s.total += len(fragment)
@@ -97,6 +123,28 @@ func (s *workbenchSSEReceipt) observe(fragment []byte, err error) bool {
 	s.invalid = !s.readLine(line)
 	s.line = s.line[:0]
 	return len(line) == 0 || s.invalid
+}
+
+// Only a local, post-terminal close can cut a legal Responses tail short.
+// Messages still require a real EOF, and a malformed frame is never forgiven.
+func (s *workbenchSSEReceipt) discardLocallyClosedTail(fragment []byte, err error) bool {
+	if !s.localTerminalClose || s.invalid || s.event != "" || s.transportID ||
+		(!errors.Is(err, io.ErrClosedPipe) && !errors.Is(err, http.ErrBodyReadAfterClose) &&
+			err.Error() != "http2: response body closed") {
+		return false
+	}
+	tail := bytes.TrimSuffix(append(s.line, fragment...), []byte("\r"))
+	if bytes.ContainsRune(tail, '\n') {
+		return false
+	}
+	if len(s.data) != 0 && (s.done || !bytes.Equal(s.data, []byte("[DONE]"))) {
+		return false
+	}
+	if len(bytes.TrimSpace(tail)) == 0 || bytes.HasPrefix(tail, []byte(":")) {
+		return true
+	}
+	return !s.done && len(s.data) == 0 &&
+		(bytes.HasPrefix([]byte("data: [DONE]"), tail) || bytes.HasPrefix([]byte("data:[DONE]"), tail))
 }
 
 func (s *workbenchSSEReceipt) readLine(line []byte) bool {
@@ -236,19 +284,42 @@ func (s *workbenchSSEReceipt) frame(event string, data []byte, transportID bool)
 		return false
 	}
 	switch kind {
-	case "response.created", "response.in_progress", "response.completed":
+	case "response.queued", "response.created", "response.in_progress", "response.completed":
 		var response map[string]json.RawMessage
-		if (s.id == "") != (kind == "response.created") || common.Unmarshal(obj["response"], &response) != nil ||
+		if s.id == "" && kind != "response.created" && kind != "response.queued" ||
+			common.Unmarshal(obj["response"], &response) != nil ||
 			!s.bindID(workbenchImageString(response["id"]), "resp_") ||
 			obj["response_id"] != nil && workbenchImageString(obj["response_id"]) != s.id ||
 			response["error"] != nil && !bytes.Equal(response["error"], []byte("null")) {
 			return false
 		}
-		if kind == "response.completed" {
+		switch kind {
+		case "response.queued":
+			if s.responsesQueued {
+				return false
+			}
+			s.responsesQueued = true
+		case "response.created":
+			if s.responsesCreated {
+				return false
+			}
+			s.responsesCreated = true
+		case "response.completed":
 			s.stopped = workbenchImageString(response["status"]) == "completed"
 			return s.stopped
 		}
 		return true
+	case "response.metadata":
+		if s.id == "" || obj["response_id"] != nil && workbenchImageString(obj["response_id"]) != s.id {
+			return false
+		}
+		if obj["response"] == nil {
+			return true
+		}
+		var response map[string]json.RawMessage
+		return common.Unmarshal(obj["response"], &response) == nil &&
+			workbenchImageString(response["id"]) == s.id &&
+			(response["error"] == nil || bytes.Equal(response["error"], []byte("null")))
 	case "response.failed", "response.incomplete", "response.error":
 		return false
 	default:
