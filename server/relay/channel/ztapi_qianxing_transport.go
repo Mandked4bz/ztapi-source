@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/QuantumNous/new-api/constant"
+	"github.com/QuantumNous/new-api/service"
 	"github.com/QuantumNous/new-api/types"
 	"github.com/tidwall/gjson"
 	"github.com/tidwall/sjson"
@@ -31,7 +32,7 @@ func isQianxingTextTransport(req *http.Request) bool {
 
 // Only the already constructed supplier request is touched. The client wire
 // remains available for the Workbench admission hash and replay checks.
-func stripQianxingOutboundControls(req *http.Request) *types.NewAPIError {
+func stripQianxingOutboundControls(req *http.Request, rewind bool) *types.NewAPIError {
 	invalid := func() *types.NewAPIError {
 		return guardWireError("invalid Qianxing upstream JSON request", http.StatusBadRequest)
 	}
@@ -82,8 +83,11 @@ func stripQianxingOutboundControls(req *http.Request) *types.NewAPIError {
 			return invalid()
 		}
 	}
-	req.GetBody = func() (io.ReadCloser, error) { return io.NopCloser(bytes.NewReader(data)), nil }
-	req.Body, _ = req.GetBody()
+	req.Body = io.NopCloser(bytes.NewReader(data))
+	req.GetBody = nil
+	if rewind {
+		req.GetBody = service.ZTAPIBufferedBodyFactory(data)
+	}
 	req.ContentLength = int64(len(data))
 	req.Header.Del("Content-Length")
 	req.TransferEncoding = nil

@@ -322,9 +322,15 @@ func DoApiRequest(a Adaptor, c *gin.Context, info *common.RelayInfo, requestBody
 		return nil, fmt.Errorf("new request failed: %w", err)
 	}
 	applyUpstreamContentLength(req, info)
-	if usesTokenGuardTransport(info) {
-		if storage, ok := common.BorrowOutboundBodyStorage(requestBody); ok {
+	if storage, ok := common.BorrowOutboundBodyStorage(requestBody); ok {
+		if usesTokenGuardTransport(info) {
 			req.Body = tokenGuardBorrowedBody{storage}
+		} else if info.ChannelMeta != nil && service.ZTAPIQianxingSafeReplay(req, info.ChannelId) && !storage.IsDisk() {
+			if offset, err := storage.Seek(0, io.SeekCurrent); err == nil && offset == 0 {
+				if data, err := storage.Bytes(); err == nil && int64(len(data)) == req.ContentLength {
+					req.GetBody = service.ZTAPIBufferedBodyFactory(data)
+				}
+			}
 		}
 	}
 	bodySize := req.ContentLength
@@ -516,8 +522,9 @@ func doRequest(c *gin.Context, req *http.Request, info *common.RelayInfo) (*http
 	}
 	req = req.WithContext(c.Request.Context())
 	qianxing := isQianxingTextTransport(req)
+	safeReplay := info != nil && info.ChannelMeta != nil && service.ZTAPIQianxingSafeReplay(req, info.ChannelId)
 	if qianxing {
-		if err := stripQianxingOutboundControls(req); err != nil {
+		if err := stripQianxingOutboundControls(req, safeReplay); err != nil {
 			return nil, err
 		}
 		common.CaptureZTAPIOutboundRequestMetering(info, req.ContentLength)
@@ -530,7 +537,7 @@ func doRequest(c *gin.Context, req *http.Request, info *common.RelayInfo) (*http
 				_ = req.Body.Close()
 			}
 		}()
-		if err := validateTokenGuardWire(req); err != nil {
+		if err := validateTokenGuardWireForTransport(req, safeReplay); err != nil {
 			return nil, err
 		}
 	}
@@ -545,7 +552,7 @@ func doRequest(c *gin.Context, req *http.Request, info *common.RelayInfo) (*http
 	} else {
 		client = service.GetHttpClient()
 	}
-	if qianxing || guarded || (info != nil && info.ZTAPIPublicationSnapshot != nil && info.ZTAPIPublicationSnapshot.Modality == "image") {
+	if qianxing || safeReplay || guarded || (info != nil && info.ZTAPIPublicationSnapshot != nil && info.ZTAPIPublicationSnapshot.Modality == "image") {
 		// These contracts freeze the exact upstream path. Clone the
 		// selected client so shared and proxy clients retain legacy behavior.
 		managedClient := *client
@@ -553,6 +560,9 @@ func doRequest(c *gin.Context, req *http.Request, info *common.RelayInfo) (*http
 			return http.ErrUseLastResponse
 		}
 		client = &managedClient
+	}
+	if safeReplay {
+		client = service.QianxingHTTP1Client(client, req)
 	}
 
 	if err := service.ReserveZTAPIReasoningOutputBudget(info); err != nil {
@@ -652,7 +662,7 @@ func doRequest(c *gin.Context, req *http.Request, info *common.RelayInfo) (*http
 		options := []types.NewAPIErrorOptions{
 			types.ErrOptionWithHideErrMsg("upstream error: do request failed"),
 		}
-		if lease != nil {
+		if lease != nil || safeReplay {
 			options = append(options, types.ErrOptionWithSkipRetry())
 		}
 		if c.Request.Context().Err() != nil {
