@@ -2,6 +2,7 @@ package openai
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
@@ -223,6 +224,7 @@ func OaiResponsesStreamHandler(c *gin.Context, info *relaycommon.RelayInfo, resp
 	var failedBeforeOutput bool
 	seenHosted := make(map[string]string)
 	terminal := "missing"
+	var responseID string
 	defer func() {
 		writeState := "not_completed"
 		if clientCtx.Err() == context.Canceled {
@@ -243,20 +245,31 @@ func OaiResponsesStreamHandler(c *gin.Context, info *relaycommon.RelayInfo, resp
 
 	helper.StreamScannerHandler(c, resp, info, func(data string, sr *helper.StreamResult) {
 		var event struct {
-			Type string `json:"type"`
-			Error any   `json:"error"`
+			Type  string `json:"type"`
+			Error any    `json:"error"`
 		}
 		if err := common.UnmarshalJsonStr(data, &event); err != nil {
 			streamErr = types.NewOpenAIError(err, types.ErrorCodeBadResponseBody, http.StatusBadGateway, types.ErrOptionWithSkipRetry())
 			sr.Error(err)
 			return
 		}
-		// This provider extension is opaque, not an official Responses event or receipt.
-		if event.Type == "response.metadata" {
-			return
-		}
 		if drain != nil && clientCtx.Err() != nil && drain.Remaining(clientCtx) <= 0 {
 			sr.Stop(clientCtx.Err())
+			return
+		}
+		switch event.Type {
+		case "response.metadata":
+			return
+		case dto.ResponsesCodexMetadata, dto.ResponsesWebsocketTiming:
+			// Do not feed supplier diagnostics to DTO coercion, usage,
+			// request-ID binding, or the client-facing stream.
+			var obj map[string]json.RawMessage
+			if common.RejectDuplicateJsonObjectMembers(strings.NewReader(data)) != nil ||
+				common.UnmarshalJsonStr(data, &obj) != nil ||
+				!dto.ValidResponsesVendorTelemetry(event.Type, obj, responseID) {
+				streamErr = types.NewOpenAIError(fmt.Errorf("invalid responses telemetry"), types.ErrorCodeBadResponseBody, http.StatusBadGateway, types.ErrOptionWithSkipRetry())
+				sr.Stop(streamErr)
+			}
 			return
 		}
 		if observed := relaycommon.ObserveZTAPIOpenAIUsage(c, info, []byte(data)); observed != nil {
@@ -282,6 +295,9 @@ func OaiResponsesStreamHandler(c *gin.Context, info *relaycommon.RelayInfo, resp
 			streamResponse.Response != nil && len(streamResponse.Response.Output) == 0
 		seenFrame = true
 		if streamResponse.Response != nil {
+			if responseID == "" && (streamResponse.Type == "response.created" || streamResponse.Type == "response.queued") {
+				responseID = streamResponse.Response.ID
+			}
 			captureNativeHostedCalls(info, streamResponse.Response.Output, seenHosted)
 		}
 		switch streamResponse.Type {
