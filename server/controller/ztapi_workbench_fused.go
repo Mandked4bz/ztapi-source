@@ -18,6 +18,7 @@ import (
 const WorkbenchFusedCapability = "single-v1"
 const WorkbenchFusedHeader = "X-ZTAPI-Workbench-Fused"
 const workbenchFusedTokenKey = "ztapi-workbench-fused-token"
+const WorkbenchFusedControlFenceKey = "ztapi-workbench-fused-control-fence"
 
 func WorkbenchFusedEnabled() bool { return os.Getenv("ZTAPI_WORKBENCH_SINGLE_UPLOAD") == "true" }
 

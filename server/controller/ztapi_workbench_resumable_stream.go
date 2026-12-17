@@ -16,6 +16,7 @@ import (
 	"github.com/QuantumNous/new-api/model"
 	"github.com/QuantumNous/new-api/service"
 	"github.com/gin-gonic/gin"
+	"gorm.io/gorm"
 )
 
 const workbenchResumableStreamProtocol = service.ZTAPIWorkbenchStreamProtocolResumable
@@ -276,20 +277,45 @@ func loadOwnedWorkbenchSettlement(ctx context.Context, userID, tokenID int, task
 	return &row, nil
 }
 
-func (b workbenchStreamBinding) authorizedSettlement(c *gin.Context, key *model.Token, messages bool) *model.ZTAPIRequestSettlement {
+func (b workbenchStreamBinding) authorizedSettlement(c *gin.Context, key *model.Token, messages, allowFence bool) (*model.ZTAPIRequestSettlement, bool) {
 	if !workbenchReplayUUID.MatchString(b.Task) || !workbenchReplayUUID.MatchString(b.Hold) || (!messages && b.ResumeToken != "") {
 		c.Status(http.StatusBadRequest)
-		return nil
+		return nil, false
 	}
 	row, err := loadOwnedWorkbenchSettlement(c.Request.Context(), key.UserId, key.Id, b.Task, b.Hold, messages)
 	fused := c.GetHeader(WorkbenchFusedHeader) == WorkbenchFusedCapability
+	version, versionOK := fusedSingleHeader(c, WorkbenchFusedHeader, true)
+	proof, proofOK := fusedSingleHeader(c, "X-ZTAPI-Workbench-Proof", true)
+	if err != nil && allowFence && c.GetBool(WorkbenchFusedControlFenceKey) && versionOK && version == WorkbenchFusedCapability &&
+		proofOK && validWorkbenchFusedProof(proof) && b.Hold[14] == '5' && bytes.IndexByte([]byte("89ab"), b.Hold[19]) >= 0 &&
+		(!messages || subtle.ConstantTimeCompare([]byte(b.ResumeToken), []byte(proof)) == 1) &&
+		c.Request.URL.RawQuery == "" && !c.Request.URL.ForceQuery {
+		if !errors.Is(err, gorm.ErrRecordNotFound) {
+			c.Status(http.StatusServiceUnavailable)
+			return nil, false
+		}
+		fenced, fenceErr := model.FenceZTAPIWorkbenchUndispatched(c.Request.Context(), key, b.Task, b.Hold, proof, messages)
+		if fenceErr != nil {
+			c.Status(http.StatusServiceUnavailable)
+			return nil, false
+		}
+		if fenced {
+			return nil, true
+		}
+		// Admission may have won while the control request inserted the fence.
+		row, err = loadOwnedWorkbenchSettlement(c.Request.Context(), key.UserId, key.Id, b.Task, b.Hold, messages)
+		if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
+			c.Status(http.StatusServiceUnavailable)
+			return nil, false
+		}
+	}
 	if err != nil || fused && !workbenchFusedProofMatches(c, row, c.GetHeader("X-ZTAPI-Workbench-Proof")) ||
 		!fused && messages && (len(b.ResumeToken) != 64 || common.CryptoSecret == "" ||
 			subtle.ConstantTimeCompare([]byte(b.ResumeToken), []byte(workbenchMessagesResumeToken(row))) != 1) {
 		c.Status(http.StatusNotFound)
-		return nil
+		return nil, false
 	}
-	return row
+	return row, false
 }
 
 func writeWorkbenchFramesExpired(c *gin.Context, row *model.ZTAPIRequestSettlement) {
@@ -318,9 +344,8 @@ func writeWorkbenchFramesExpired(c *gin.Context, row *model.ZTAPIRequestSettleme
 	})
 }
 
-// SubscribeZTAPIWorkbenchResponses is strictly read-only: it replays cached
-// logical frames after after_seq or reports authoritative MySQL settlement
-// status when frames were evicted/expired. It never dispatches upstream.
+// Subscribe replays cached frames or reports the authoritative disposition.
+// The only write is an authenticated single-v1 fence for an absent hold.
 func SubscribeZTAPIWorkbenchResponses(c *gin.Context) {
 	subscribeZTAPIWorkbenchStream(c, false)
 }
@@ -342,16 +367,12 @@ func subscribeZTAPIWorkbenchStream(c *gin.Context, messages bool) {
 		c.Status(http.StatusBadRequest)
 		return
 	}
-	row := req.authorizedSettlement(c, key, messages)
-	if row == nil {
+	row, fenced := req.authorizedSettlement(c, key, messages, req.AfterSeq == 0)
+	if fenced || row != nil && row.Status == model.ZTAPISettlementReleased {
+		writeWorkbenchReleased(c, req.Hold)
 		return
 	}
-	if row.Status == model.ZTAPISettlementReleased {
-		c.Header("Cache-Control", "no-store")
-		c.Header("X-ZTAPI-Budget-Hold", row.OperationID)
-		c.Header("X-ZTAPI-Workbench-Settlement", model.ZTAPISettlementReleased)
-		c.Header("X-ZTAPI-Workbench-Dispatched", "false")
-		c.JSON(http.StatusConflict, gin.H{"status": model.ZTAPISettlementReleased, "dispatched": false})
+	if row == nil {
 		return
 	}
 
@@ -485,6 +506,14 @@ func subscribeZTAPIWorkbenchStream(c *gin.Context, messages bool) {
 	}
 }
 
+func writeWorkbenchReleased(c *gin.Context, hold string) {
+	c.Header("Cache-Control", "no-store")
+	c.Header("X-ZTAPI-Budget-Hold", hold)
+	c.Header("X-ZTAPI-Workbench-Settlement", model.ZTAPISettlementReleased)
+	c.Header("X-ZTAPI-Workbench-Dispatched", "false")
+	c.JSON(http.StatusConflict, gin.H{"status": model.ZTAPISettlementReleased, "dispatched": false})
+}
+
 func CancelZTAPIWorkbenchResponses(c *gin.Context) {
 	cancelZTAPIWorkbenchStream(c, false)
 }
@@ -502,7 +531,13 @@ func cancelZTAPIWorkbenchStream(c *gin.Context, messages bool) {
 	if _, ok := readWorkbenchStreamReplay(c, &req, 8192); !ok {
 		return
 	}
-	row := req.authorizedSettlement(c, key, messages)
+	row, fenced := req.authorizedSettlement(c, key, messages, true)
+	if fenced {
+		c.Header("Cache-Control", "no-store")
+		c.JSON(http.StatusOK, gin.H{"cancelled": true, "cancel_state": "stopped",
+			"status": model.ZTAPISettlementReleased, "dispatched": false})
+		return
+	}
 	if row == nil {
 		return
 	}

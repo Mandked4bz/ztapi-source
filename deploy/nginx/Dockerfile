@@ -40,6 +40,7 @@ ARG ZTAPI_SOURCE_COMMIT
 COPY --from=public-build /workspace/web/console/dist/ /usr/share/nginx/public/
 COPY --from=admin-build /workspace/server/web/classic/dist/ /usr/share/nginx/admin/
 COPY deploy/nginx/ztapi.conf /etc/nginx/conf.d/default.conf
+COPY deploy/nginx/workbench-single-v1-headers.conf /etc/nginx/snippets/workbench-single-v1-headers.conf
 COPY server/LICENSE server/NOTICE server/THIRD-PARTY-LICENSES.md /licenses/
 RUN test "${#ZTAPI_RELEASE_VERSION}" -eq 40 \
     && test "${#ZTAPI_SOURCE_COMMIT}" -eq 40 \

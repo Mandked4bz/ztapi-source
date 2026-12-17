@@ -2,14 +2,18 @@ package model
 
 import (
 	"context"
+	"crypto/subtle"
 	"errors"
 	"fmt"
 
+	"github.com/QuantumNous/new-api/common"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 )
 
 const ZTAPIWorkbenchMaxRetryCap = int64(10 * 500000)
+const workbenchUndispatchedFence = "undispatched-v1"
+const workbenchUndispatchedFencesPerKey = 8
 
 var ErrZTAPIWorkbenchRecoveryDenied = errors.New("workbench recovery is not eligible")
 var ErrZTAPIWorkbenchRecoveryCap = fmt.Errorf("workbench recovery allowance: %w", ErrZTAPIWorkbenchRecoveryDenied)
@@ -36,6 +40,70 @@ func GetZTAPIWorkbenchFusedAttempt(ctx context.Context, hold string) (ZTAPIWorkb
 	var a ZTAPIWorkbenchFusedAttempt
 	err := DB.WithContext(ctx).Where("hold = ?", hold).Take(&a).Error
 	return a, err
+}
+
+func (a ZTAPIWorkbenchFusedAttempt) IsUndispatchedFence() bool {
+	return a.StepID == workbenchUndispatchedFence
+}
+
+// A fence occupies the same primary key that every single-v1 admission must
+// insert before reserving. Keep it durable, including across a blue/green rollback.
+func FenceZTAPIWorkbenchUndispatched(ctx context.Context, key *Token, task, hold, proof string, messages bool) (bool, error) {
+	if key == nil || !key.WorkbenchOnly || key.Id < 1 || key.UserId < 1 ||
+		!workbenchTaskPattern.MatchString(task) || !workbenchTaskPattern.MatchString(hold) ||
+		!workbenchHashPattern.MatchString(proof) {
+		return false, ErrZTAPISettlementInvalid
+	}
+	marker := ZTAPIWorkbenchFusedAttempt{Hold: hold, StepID: workbenchUndispatchedFence,
+		TaskID: fmt.Sprintf("undispatched-key/%d", key.Id),
+		ResumeHash: common.HashZTAPIKey(fmt.Sprintf("workbench/undispatched/v1/%d/%d/%t/%s/%s/%s",
+			key.UserId, key.Id, messages, task, hold, proof))}
+	sealed := false
+	err := ztapiSettlementTransaction(func(tx *gorm.DB) error {
+		tx = tx.WithContext(ctx)
+		// Same lock order as paid recovery. Limit new markers for a live task key,
+		// but never throttle an idempotent readback of a committed fence.
+		if _, err := lockWorkbenchRecoveryOwner(tx, key.UserId); err != nil {
+			return err
+		}
+		var actual ZTAPIWorkbenchFusedAttempt
+		if err := tx.Where("hold = ?", hold).Take(&actual).Error; errors.Is(err, gorm.ErrRecordNotFound) {
+			var count int64
+			if err := tx.Model(&ZTAPIWorkbenchFusedAttempt{}).Where("task_id = ? AND step_id = ?", marker.TaskID, marker.StepID).Count(&count).Error; err != nil {
+				return err
+			}
+			if count >= workbenchUndispatchedFencesPerKey {
+				return nil
+			}
+			if err := tx.Clauses(clause.OnConflict{DoNothing: true}).Create(&marker).Error; err != nil {
+				return err
+			}
+			// Use a current read, not the snapshot that missed a concurrent admission.
+			if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("hold = ?", hold).Take(&actual).Error; err != nil {
+				return err
+			}
+		} else if err != nil {
+			return err
+		}
+		if actual.StepID != marker.StepID || actual.TaskID != marker.TaskID ||
+			subtle.ConstantTimeCompare([]byte(actual.ResumeHash), []byte(marker.ResumeHash)) != 1 {
+			return nil
+		}
+		// Never contradict a settlement, even one made by an older protocol or a
+		// different owner. A collision rolls back the prospective marker.
+		if _, err := ztapiSettlementLock(tx, hold); !errors.Is(err, gorm.ErrRecordNotFound) {
+			if err == nil {
+				return ErrZTAPISettlementConflict
+			}
+			return err
+		}
+		sealed = true
+		return nil
+	})
+	if errors.Is(err, ErrZTAPISettlementConflict) {
+		return false, nil
+	}
+	return sealed && err == nil, err
 }
 
 func MarkZTAPIWorkbenchFusedFault(ctx context.Context, row ZTAPIRequestSettlement) error {

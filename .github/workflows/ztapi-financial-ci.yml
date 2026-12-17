@@ -92,7 +92,7 @@ jobs:
           ZTAPI_FUSED_MYSQL_TEST_DSN: root:ztapi_media_ci_only@tcp(127.0.0.1:3306)/ztapi_commercial_test?charset=utf8mb4
           ZTAPI_REDIS_TEST_URL: redis://:ztapi_media_ci_only@127.0.0.1:6379/13
           ZTAPI_REQUIRE_FUSED_REAL_STORES: true
-        run: go test ./controller ./router -run '^(TestWorkbenchFusedRealStores|TestWorkbenchFusedProxyFrameLimit|TestRC41BStreamResumeSixGates|TestRC47MessagesStreamResume)$' -v -count=1 -timeout=5m
+        run: go test ./controller ./router -run '^(TestWorkbenchFusedRealStores|TestWorkbenchFusedNginxHeaderTemplate|TestWorkbenchFusedProxyFrameLimit|TestRC41BStreamResumeSixGates|TestRC47MessagesStreamResume)$' -v -count=1 -timeout=5m
 
       - name: Verify Workbench exact routes and shared wallet under simulated upstream
         working-directory: server

@@ -254,6 +254,14 @@ func admitWorkbenchReserve(c *gin.Context, key *model.Token, limit int64, messag
 		rows, err = model.BeginZTAPIWorkbenchBatchWithParent(parentScope, req.Task, limit, legs, service.ZTAPIWorkbenchPilotPolicies(c)...)
 	}
 	if err != nil {
+		if fused != nil {
+			if saved, checkErr := model.GetZTAPIWorkbenchFusedAttempt(c.Request.Context(), fused.Hold); checkErr == nil && saved.IsUndispatchedFence() {
+				// No release receipt is emitted from dispatch; use the proof-bound control route.
+				c.Header("X-ZTAPI-Budget-Hold", fused.Hold)
+				c.Status(http.StatusConflict)
+				return nil
+			}
+		}
 		if errors.Is(err, model.ErrZTAPIWorkbenchRecoveryCap) {
 			c.Header("X-ZTAPI-Workbench-Error", "recovery-cap")
 			c.Status(http.StatusPaymentRequired)

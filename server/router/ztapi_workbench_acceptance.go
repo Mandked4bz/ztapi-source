@@ -268,6 +268,10 @@ func (p workbenchAcceptancePolicy) dispatchGate(c *gin.Context) {
 		c.AbortWithStatus(http.StatusNotImplemented)
 		return
 	}
+	if p.fusedLimit > 0 && protocol != "" && protocol == p.modelProtocol(key.ModelLimits) &&
+		(strings.HasSuffix(route, "/subscribe") || strings.HasSuffix(route, "/cancel")) {
+		c.Set(controller.WorkbenchFusedControlFenceKey, true)
+	}
 	// Messages stream control validates the protocol on the owned hold, even
 	// when a drain listener no longer has that model in its dispatch pins.
 	if route != "/__workbench_budget/release" && p.jointExecution && !(drain && protocol == workbenchMessagesProtocol) &&

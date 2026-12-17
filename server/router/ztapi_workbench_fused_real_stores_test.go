@@ -78,10 +78,12 @@ func TestWorkbenchFusedRealStores(t *testing.T) {
 		child.DBName = name
 		return setupZTAPIAuthRouterTestDBWithDialect(t, mysql.Open(child.FormatDSN()))
 	}
-	testWorkbenchFusedLoopback(t, func(t *testing.T, route m2MediaRoute) m2MediaFixture {
+	fixture := func(t *testing.T, route m2MediaRoute) m2MediaFixture {
 		f := newM2MediaFixtureWithDB(t, route, setup)
 		t.Cleanup(service.SetWorkbenchStreamStoreForTest(store))
 		return f
-	})
+	}
+	testWorkbenchFusedLoopback(t, fixture)
+	t.Run("undispatched-fencing", func(t *testing.T) { testWorkbenchFusedUndispatchedFence(t, fixture) })
 	t.Run("redis-wire-limit", func(t *testing.T) { assertFusedReplayWireLimit(t, store) })
 }
