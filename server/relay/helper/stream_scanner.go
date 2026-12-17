@@ -5,6 +5,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"mime"
 	"net/http"
 	"strings"
 	"sync"
@@ -48,6 +49,13 @@ func streamingTimeoutDuration(seconds int) time.Duration {
 	return time.Duration(seconds) * time.Second
 }
 
+// Managed resumable streams keep the downstream connection alive without
+// passing ping bytes through the supplier event parser or replay store.
+func OwnsSSEHeartbeat(w gin.ResponseWriter) bool {
+	managed, ok := w.(interface{ OwnsSSEHeartbeat() bool })
+	return ok && managed.OwnsSSEHeartbeat()
+}
+
 func StreamScannerHandler(c *gin.Context, resp *http.Response, info *relaycommon.RelayInfo, dataHandler func(data string, sr *StreamResult)) {
 
 	if resp == nil || dataHandler == nil {
@@ -79,7 +87,7 @@ func StreamScannerHandler(c *gin.Context, resp *http.Response, info *relaycommon
 	ctx = context.WithValue(ctx, "stop_chan", stopChan)
 
 	generalSettings := operation_setting.GetGeneralSetting()
-	pingEnabled := generalSettings.PingIntervalEnabled && !info.DisablePing
+	pingEnabled := generalSettings.PingIntervalEnabled && !info.DisablePing && !OwnsSSEHeartbeat(c.Writer)
 	pingInterval := time.Duration(generalSettings.PingIntervalSeconds) * time.Second
 	if pingInterval <= 0 {
 		pingInterval = DefaultPingInterval
@@ -130,6 +138,13 @@ func StreamScannerHandler(c *gin.Context, resp *http.Response, info *relaycommon
 
 	scanner.Split(bufio.ScanLines)
 	SetEventStreamHeaders(c)
+	if resp.StatusCode == http.StatusOK {
+		if kind, _, err := mime.ParseMediaType(resp.Header.Get("Content-Type")); err == nil && kind == "text/event-stream" {
+			if managed, ok := c.Writer.(interface{ StartAdmittedSSEHeartbeat() }); ok {
+				managed.StartAdmittedSSEHeartbeat()
+			}
+		}
+	}
 
 	// Handle ping data sending with improved error handling
 	if pingEnabled && pingTicker != nil {

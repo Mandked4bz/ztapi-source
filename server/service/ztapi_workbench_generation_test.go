@@ -97,6 +97,70 @@ func generationFixture(t *testing.T, public, source, upstream, protocol string, 
 	return price, e
 }
 
+func TestZTAPIWorkbenchQianxingAstraSummaryIsOutboundOnly(t *testing.T) {
+	const public, source, origin = "zt-gpt-6.3-astra", "gpt-6.3-astra", "https://fast.qianxing.pro"
+	const format = types.RelayFormatOpenAIResponses
+	price, execution := generationFixture(t, public, source, source, "responses", 41, false)
+	execution.PinnedUpstreamOrigin = origin
+	frozen, err := common.Marshal(price)
+	require.NoError(t, err)
+	wire := func(alias, reasoning string) string {
+		return fmt.Sprintf(`{"model":%q,"input":"fixture","stream":true,"store":false,"max_output_tokens":2048%s}`, alias, reasoning)
+	}
+	hold := &model.ZTAPIRequestSettlement{WorkbenchTaskID: "test", PublicModel: public, PriceSnapshotJSON: string(frozen), WorkbenchOutputMax: 2048}
+	info := &relaycommon.RelayInfo{RelayFormat: format, ZTAPIPublicationSnapshot: price,
+		ChannelMeta: &relaycommon.ChannelMeta{ChannelId: execution.PinnedChannelID, ChannelType: constant.ChannelTypeOpenAI,
+			UpstreamModelName: source, ChannelBaseUrl: origin}}
+	control := `,"reasoning":{"effort":"high"}`
+	session := &ztapiDurableBilling{row: hold, info: info, workbenchExecution: execution,
+		workbenchGeneration: workbenchGenerationControl{effort: "high"}}
+	info.Billing = session
+	original := wire(public, control)
+	hold.WorkbenchBodySHA256 = common.HashZTAPIKey(original)
+	c, _ := gin.CreateTestContext(httptest.NewRecorder())
+	c.Request = httptest.NewRequest(http.MethodPost, "/v1/responses", nil)
+	c.Request = c.Request.WithContext(model.WithZTAPIWorkbenchExecution(c.Request.Context(), execution))
+	check := func(input string, limit int) (string, error) {
+		hold.WorkbenchOutboundMax = limit
+		req := httptest.NewRequest(http.MethodPost, origin+"/v1/responses", strings.NewReader(input))
+		req.Header.Set("Content-Type", "application/json")
+		if err := CheckZTAPIWorkbenchOutbound(info, req); err != nil {
+			return "", err
+		}
+		out, err := io.ReadAll(req.Body)
+		require.Equal(t, int64(len(out)), req.ContentLength)
+		return string(out), err
+	}
+	upstream := wire(source, control)
+	withSummary := strings.Replace(upstream, `"effort":"high"`, `"effort":"high","summary":"auto"`, 1)
+	t.Setenv("ZTAPI_WORKBENCH_QIANXING_ASTRA_REASONING_SUMMARY", "false")
+	got, err := check(upstream, len(withSummary))
+	require.NoError(t, err)
+	require.Equal(t, upstream, got)
+	t.Setenv("ZTAPI_WORKBENCH_QIANXING_ASTRA_REASONING_SUMMARY", "true")
+	got, err = check(upstream, len(withSummary))
+	require.NoError(t, err)
+	require.Equal(t, withSummary, got)
+	require.Equal(t, common.HashZTAPIKey(original), hold.WorkbenchBodySHA256)
+	got, err = check(upstream, len(withSummary)-1)
+	require.NoError(t, err)
+	require.Equal(t, upstream, got, "summary cannot grow the adopted wire budget")
+	_, err = check(withSummary, len(withSummary))
+	require.Error(t, err, "preexisting summary must fail before the trusted transform")
+	_, err = ZTAPIWorkbenchPinnedResponsesWireOutput(c, []byte(strings.Replace(withSummary, source, public, 1)), price)
+	require.ErrorIs(t, err, model.ErrZTAPISettlementInvalid, "client ingress shape stays strict")
+	for _, level := range []string{"none", ""} {
+		session.workbenchGeneration.effort = level
+		payload := wire(source, "")
+		if level != "" {
+			payload = wire(source, strings.Replace(control, "high", level, 1))
+		}
+		got, err = check(payload, len(withSummary))
+		require.NoError(t, err)
+		require.Equal(t, payload, got)
+	}
+}
+
 func TestZTAPIWorkbenchGenerationResponsesWireIsStrictAndPinned(t *testing.T) {
 	price, e := generationFixture(t, "zt-gpt-6.1-sol", "gpt-6.1-sol", "gpt-6.1-sol-hc", "responses", 2, true)
 	c, _ := gin.CreateTestContext(httptest.NewRecorder())

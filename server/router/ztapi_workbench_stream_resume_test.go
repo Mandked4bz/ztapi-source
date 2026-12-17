@@ -292,8 +292,20 @@ func TestRC41BStreamResumeSixGates(t *testing.T) {
 		cancelCh := upstreamCancelled
 		upstreamMu.Unlock()
 
+		if mode == "reject-before-sse" {
+			w.WriteHeader(520)
+			return
+		}
 		w.Header().Set("Content-Type", "text/event-stream")
 		w.WriteHeader(http.StatusOK)
+		if mode == "pause-before-first-frame" {
+			w.(http.Flusher).Flush()
+			select {
+			case <-finishCh:
+			case <-r.Context().Done():
+				return
+			}
+		}
 		id := fmt.Sprintf("resp_rc41b_%d", hit)
 		_, _ = fmt.Fprintf(w, "event: response.created\ndata: {\"type\":\"response.created\",\"response\":{\"id\":%q,\"model\":%q,\"status\":\"in_progress\"}}\n\n", id, sourceModel)
 		_, _ = io.WriteString(w, "event: response.output_text.delta\ndata: {\"type\":\"response.output_text.delta\",\"delta\":\"part-A \"}\n\n")
@@ -504,6 +516,92 @@ func TestRC41BStreamResumeSixGates(t *testing.T) {
 		relCode, _, _ := doJSON(apiA, secretA, "/__workbench_budget/release", map[string]string{"task": task, "hold": hold}, nil)
 		require.Equal(t, http.StatusConflict, relCode)
 		require.Equal(t, beforeHits, upstreamHits.Load(), "must never invoke upstream a second time")
+	})
+
+	t.Run("original_heartbeat_before_first_event_and_replays_only_model_frames", func(t *testing.T) {
+		upstreamMu.Lock()
+		upstreamMode = "pause-before-first-frame"
+		releaseFinish = make(chan struct{})
+		finish := releaseFinish
+		upstreamMu.Unlock()
+		t.Cleanup(func() {
+			upstreamMu.Lock()
+			upstreamMode = ""
+			upstreamMu.Unlock()
+		})
+		task := uuid.NewString()
+		wire := wireFor("idle-before-first-event")
+		code, _, raw := doJSON(apiA, secretA, "/__workbench_budget/reserve", map[string]any{
+			"task": task, "request": uuid.NewString(), "model": publicModel,
+			"legs": []map[string]string{{"stage": "main", "wire": wire}},
+		}, nil)
+		require.Equal(t, http.StatusOK, code, raw)
+		var parsed struct{ Holds []struct{ ID string } }
+		require.NoError(t, json.Unmarshal([]byte(raw), &parsed))
+		hold := parsed.Holds[0].ID
+		ctx, cancel := context.WithTimeout(context.Background(), 4*time.Second)
+		defer cancel()
+		req, err := http.NewRequestWithContext(ctx, http.MethodPost, apiA.URL+"/__workbench_budget/responses", strings.NewReader(wire))
+		require.NoError(t, err)
+		req.Header.Set("Authorization", "Bearer "+secretA)
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("X-ZTAPI-Task", task)
+		req.Header.Set("X-ZTAPI-Hold", hold)
+		req.Header.Set("X-ZTAPI-Workbench-Stream", "resumable-v1")
+		before := upstreamHits.Load()
+		resp, err := apiA.Client().Do(req)
+		require.NoError(t, err)
+		defer resp.Body.Close()
+		require.Equal(t, http.StatusOK, resp.StatusCode)
+		require.Equal(t, "no", resp.Header.Get("X-Accel-Buffering"))
+		buf := bufio.NewReader(resp.Body)
+		for range 4 {
+			line, err := buf.ReadString('\n')
+			require.NoError(t, err)
+			require.Equal(t, ": heartbeat\n", line)
+			line, err = buf.ReadString('\n')
+			require.NoError(t, err)
+			require.Equal(t, "\n", line)
+		}
+		beforeFinish, err := redisStore.ReadAfter(ctx, hold, 0)
+		require.NoError(t, err)
+		require.Empty(t, beforeFinish.Frames, "a heartbeat is not a replay or billing frame")
+		close(finish)
+		rest, err := io.ReadAll(buf)
+		require.NoError(t, err)
+		require.Contains(t, string(rest), "id: 1\nevent: response.created\n")
+		require.Contains(t, string(rest), "id: 3\nevent: response.completed\n")
+		after, err := redisStore.ReadAfter(ctx, hold, 0)
+		require.NoError(t, err)
+		require.Len(t, after.Frames, 3)
+		require.True(t, after.Frames[2].Terminal)
+		require.Equal(t, before+1, upstreamHits.Load())
+		var row model.ZTAPIRequestSettlement
+		require.NoError(t, db.Where("operation_id = ?", hold).Take(&row).Error)
+		require.Equal(t, model.ZTAPISettlementSettled, row.Status)
+	})
+
+	t.Run("supplier_http_error_is_not_committed_as_heartbeat_stream", func(t *testing.T) {
+		upstreamMu.Lock()
+		upstreamMode = "reject-before-sse"
+		upstreamMu.Unlock()
+		defer func() { upstreamMu.Lock(); upstreamMode = ""; upstreamMu.Unlock() }()
+		task := uuid.NewString()
+		wire := wireFor("supplier-http-520")
+		code, _, raw := doJSON(apiA, secretA, "/__workbench_budget/reserve", map[string]any{
+			"task": task, "request": uuid.NewString(), "model": publicModel,
+			"legs": []map[string]string{{"stage": "main", "wire": wire}},
+		}, nil)
+		require.Equal(t, http.StatusOK, code, raw)
+		var parsed struct{ Holds []struct{ ID string } }
+		require.NoError(t, json.Unmarshal([]byte(raw), &parsed))
+		hold := parsed.Holds[0].ID
+		code, hdr, raw := doJSON(apiA, secretA, "/__workbench_budget/responses", wire, map[string]string{
+			"X-ZTAPI-Task": task, "X-ZTAPI-Hold": hold, "X-ZTAPI-Workbench-Stream": "resumable-v1",
+		})
+		require.GreaterOrEqual(t, code, 400, raw)
+		require.Empty(t, hdr.Get("X-ZTAPI-Workbench-Stream"))
+		require.NotContains(t, raw, ": heartbeat")
 	})
 
 	// Gate 3 & Gate 6: Mid-stream client disconnect + MySQL settles + terminal frame caught up via read-only /subscribe with heartbeat & cross-user isolation.

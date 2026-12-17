@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"os"
 	"regexp"
 	"slices"
 	"strings"
@@ -768,6 +769,25 @@ func CheckZTAPIWorkbenchOutbound(info *relaycommon.RelayInfo, req *http.Request)
 	}
 	if (s.pilot.BatchID != "" && !s.pilot.Native || s.opusBeta) && (nonImageSize > 131072 || output > 2048) {
 		return model.ErrZTAPIWorkbenchPilotLimit
+	}
+	// The user wire has already passed the original hash and field checks. Only
+	// this supplier request may opt in, and only within the adopted hold limits.
+	if os.Getenv("ZTAPI_WORKBENCH_QIANXING_ASTRA_REASONING_SUMMARY") == "true" &&
+		!messages && !chatMode && s.pilot.BatchID == "" && !s.opusBeta &&
+		s.row.PublicModel == "zt-gpt-6.3-astra" && s.workbenchExecution.AllowsQianxingResponsesControls(s.row.PublicModel) &&
+		req.URL.Scheme == "https" && req.URL.Host == "fast.qianxing.pro" && req.URL.Path == "/v1/responses" &&
+		s.workbenchGeneration.effort != "" && s.workbenchGeneration.effort != "none" {
+		if enhanced, patchErr := sjson.SetBytes(data, "reasoning.summary", "auto"); patchErr == nil && int64(len(enhanced)) <= limit {
+			fits := image == nil
+			if image != nil {
+				enhancedSize := nonImageSize + len(enhanced) - len(data)
+				quota, quoteErr := workbenchQuote(snapshot, enhancedSize, output, image.authorized.ImageInputTokens)
+				fits = enhancedSize <= image.authorized.outboundNonImageMax && quoteErr == nil && quota <= s.row.ReservedQuota
+			}
+			if fits {
+				data = enhanced
+			}
+		}
 	}
 	req.Body = io.NopCloser(bytes.NewReader(data))
 	req.ContentLength = int64(len(data))

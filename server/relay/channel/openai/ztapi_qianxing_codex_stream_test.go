@@ -13,7 +13,7 @@ import (
 func TestZTAPINativeQianxingCodexTelemetryStream(t *testing.T) {
 	raw, err := os.ReadFile("../../../testdata/qianxing_codex_responses_22373.sse")
 	require.NoError(t, err)
-	wire := string(raw)
+	wire := strings.ReplaceAll(string(raw), "\r\n", "\n")
 	frames := strings.Split(strings.TrimSpace(wire), "\n\n")
 	require.Len(t, frames, 135)
 	require.Contains(t, frames[0], "event: codex.response.metadata")

@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
-  "release_commit": "93c547268d0d3416551f38e5599fa104b3af7dad",
+  "release_commit": "abef134fb2cf050909b613855a2e4d0b8d89496b",
   "source_repository": "https://github.com/ffff582/ztapi-source",
-  "source_tag": "production-93c547268d0d3416551f38e5599fa104b3af7dad",
+  "source_tag": "production-abef134fb2cf050909b613855a2e4d0b8d89496b",
   "files": [
     {
       "path": ".dockerignore",
@@ -51,7 +51,7 @@
     },
     {
       "path": "MODIFICATIONS.md",
-      "sha256": "59743ded53c8e265928b30c31429ae62c063afc872670f26b90d159bac1972cc",
+      "sha256": "e87530513f2e24393526dcdff19d989e6182735c49ad0ad0c538fc373b0fc8e7",
       "size": 695
     },
     {
@@ -66,7 +66,7 @@
     },
     {
       "path": "SOURCE-OFFER.md",
-      "sha256": "3489dcba7b70e6e288b570b903a55b583f64f6141723de1c005721a217a520bb",
+      "sha256": "0d4035193adf09bb0472a7b2b50d1404902cb696bae9bdd487fc0b0eb0bc2901",
       "size": 942
     },
     {
@@ -2251,8 +2251,8 @@
     },
     {
       "path": "server/controller/ztapi_workbench_native_relay.go",
-      "sha256": "9f5852cc95e149052c075c82ed8af2220f6b4c6682b265221ea7b1131a132e01",
-      "size": 8862
+      "sha256": "2f02c65987e438e83b43070759a014833a71b046a9a43913c2a97ac7878f13b7",
+      "size": 9120
     },
     {
       "path": "server/controller/ztapi_workbench_provisional_stream.go",
@@ -2276,8 +2276,8 @@
     },
     {
       "path": "server/controller/ztapi_workbench_resumable_stream.go",
-      "sha256": "3c7ee400fa89db810059148c19dd6d0d11ad14d3a6357ed29dee146b98746c10",
-      "size": 18002
+      "sha256": "e1380c2654c0451bf210aea7c18b40818c5ab109faed5f2b3308199e4fcdbd03",
+      "size": 19146
     },
     {
       "path": "server/controller/ztapi_workbench_stream_replay.go",
@@ -5091,8 +5091,8 @@
     },
     {
       "path": "server/relay/channel/api_request.go",
-      "sha256": "0e5d88d7aa14609c30340fdd4649d0c4e124d8d97b8e0056cae36b29cf2400de",
-      "size": 24098
+      "sha256": "4cbb749525ada97d844d10bebcad24b49ec9f72d65d79a43e8e9e711b5f8d126",
+      "size": 24136
     },
     {
       "path": "server/relay/channel/api_request_test.go",
@@ -5636,8 +5636,8 @@
     },
     {
       "path": "server/relay/channel/openai/ztapi_qianxing_codex_stream_test.go",
-      "sha256": "216b52bff89790f0c7895e567cfaff9f5a284a269b543f200f829b5683a31e74",
-      "size": 1445
+      "sha256": "72f53e9af286c5c8ee36fc795370363cf73c5f60e3258cc448d8aab9385c4780",
+      "size": 1479
     },
     {
       "path": "server/relay/channel/openai/ztapi_reasoning_acceptance_title_test.go",
@@ -6431,8 +6431,8 @@
     },
     {
       "path": "server/relay/helper/stream_scanner.go",
-      "sha256": "e37f0f6b27b32f84b52b1e9386ddaf60ad586f03879d6d1392fdfed1d3c41a4c",
-      "size": 8898
+      "sha256": "ce9e2488b416201674188d55cf0523cd3d5429dcde26453e9eeea4b54d305d53",
+      "size": 9525
     },
     {
       "path": "server/relay/helper/stream_scanner_shutdown_test.go",
@@ -6976,8 +6976,8 @@
     },
     {
       "path": "server/router/ztapi_workbench_stream_resume_test.go",
-      "sha256": "9e4ef173aeb6eeecb5c769bb2e2580f57f4a87238e7378de10c46fd55efd1c9e",
-      "size": 28639
+      "sha256": "c178497ec140649c2a62d1dd1017a88970eeaa3ff745fc51be6b1f258f3687ed",
+      "size": 32520
     },
     {
       "path": "server/router/ztapi_workbench_wallet_cap_test.go",
@@ -7831,8 +7831,8 @@
     },
     {
       "path": "server/service/ztapi_workbench_generation_test.go",
-      "sha256": "b602059f5dc3b91a0ce9ae087789f564563a65e11eca5af976e6a71bbcb8799e",
-      "size": 22392
+      "sha256": "75b1a8eb74e6da258c90469670714e54a4c94444622bd943f52c1c8b588eb008",
+      "size": 25770
     },
     {
       "path": "server/service/ztapi_workbench_image.go",
@@ -7876,8 +7876,8 @@
     },
     {
       "path": "server/service/ztapi_workbench_native_billing.go",
-      "sha256": "94047c80949a30e4b5d5868b45e0f56db36bbca752bdc928335be939abffe593",
-      "size": 36601
+      "sha256": "84946fd9d15d7eb950d9d8a5fe69951673e132c359102f00713148e9892da906",
+      "size": 37722
     },
     {
       "path": "server/service/ztapi_workbench_native_billing_test.go",

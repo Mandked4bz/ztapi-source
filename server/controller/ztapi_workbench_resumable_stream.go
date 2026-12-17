@@ -21,6 +21,7 @@ import (
 
 const workbenchResumableStreamProtocol = service.ZTAPIWorkbenchStreamProtocolResumable
 const workbenchResumeTokenHeader = "X-ZTAPI-Workbench-Resume-Token"
+const workbenchSSEHeartbeat = ": heartbeat\n\n"
 
 func workbenchMessagesResumeToken(row *model.ZTAPIRequestSettlement) string {
 	return common.GenerateHMAC(fmt.Sprintf("workbench/messages/resume/v1/%d/%d/%s/%s", row.UserID, row.TokenID, row.WorkbenchTaskID, row.OperationID))
@@ -47,6 +48,9 @@ type workbenchResumableStream struct {
 	invalid            bool
 	closed             bool
 	done               bool
+	lastWrite          time.Time
+	stopPing           context.CancelFunc
+	pingDone           chan struct{}
 }
 
 func newWorkbenchResumableStream(w gin.ResponseWriter, httpCtx context.Context, exec *service.ZTAPIWorkbenchResumableExecution, hold, terminal, resumeToken string) *workbenchResumableStream {
@@ -64,6 +68,59 @@ func (s *workbenchResumableStream) size() int {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.total
+}
+
+func (s *workbenchResumableStream) startHeartbeat() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.startHeartbeatLocked()
+}
+
+func (s *workbenchResumableStream) startHeartbeatLocked() {
+	if s.pingDone != nil || s.closed || s.clientDisconnected {
+		return
+	}
+	ctx, cancel := context.WithCancel(s.httpCtx)
+	s.stopPing, s.pingDone = cancel, make(chan struct{})
+	done := s.pingDone
+	interval := service.WorkbenchSubscribeHeartbeatInterval()
+	go func() {
+		defer close(done)
+		ticker := time.NewTicker(interval)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-ticker.C:
+				s.mu.Lock()
+				if ctx.Err() != nil || s.closed || s.invalid || s.clientDisconnected {
+					s.mu.Unlock()
+					return
+				}
+				if time.Since(s.lastWrite) >= interval {
+					// Bound a blocked downstream write without ending supplier execution.
+					controller := http.NewResponseController(s.writer)
+					bounded := controller.SetWriteDeadline(time.Now().Add(2*time.Second)) == nil
+					s.writeDownstreamBestEffort([]byte(workbenchSSEHeartbeat))
+					if bounded {
+						_ = controller.SetWriteDeadline(time.Time{})
+					}
+				}
+				s.mu.Unlock()
+			}
+		}
+	}()
+}
+
+func (s *workbenchResumableStream) stopHeartbeat() {
+	s.mu.Lock()
+	cancel, done := s.stopPing, s.pingDone
+	s.mu.Unlock()
+	if cancel != nil {
+		cancel()
+		<-done
+	}
 }
 
 func (s *workbenchResumableStream) consume(data []byte) error {
@@ -129,9 +186,6 @@ func (s *workbenchResumableStream) frame(raw []byte) error {
 		}
 	}
 	if event == "" && len(data) == 0 {
-		if s.started && s.receipt == nil && bytes.Equal(raw, []byte(": PING\n\n")) {
-			s.writeDownstreamBestEffort(raw)
-		}
 		return nil // Never commit HTTP 200 on a keepalive before supplier admission.
 	}
 	if event == "" && string(data) == "[DONE]" && s.receipt != nil && !s.done {
@@ -187,6 +241,9 @@ func (s *workbenchResumableStream) publishFrame(raw []byte, terminal bool) error
 			service.NotifyWorkbenchStreamSubscribers(s.hold)
 		}
 	}
+	if !terminal {
+		s.startHeartbeatLocked() // A validated model event is also proof of admission.
+	}
 	s.writeDownstreamBestEffort(frame.FormatSSE())
 	return nil
 }
@@ -215,6 +272,7 @@ func (s *workbenchResumableStream) writeDownstreamBestEffort(formatted []byte) {
 		return
 	}
 	s.writer.Flush()
+	s.lastWrite = time.Now()
 }
 
 func (s *workbenchResumableStream) finish(settled func() bool) bool {
@@ -433,6 +491,7 @@ func subscribeZTAPIWorkbenchStream(c *gin.Context, messages bool) {
 	c.Writer.Flush()
 
 	cursor := req.AfterSeq
+	lastWrite := time.Now()
 	writeFrames := func(frames []service.WorkbenchStreamFrame) (reachedTerminal bool, writeOK bool) {
 		for _, frame := range frames {
 			if frame.Seq != cursor+1 {
@@ -443,6 +502,7 @@ func subscribeZTAPIWorkbenchStream(c *gin.Context, messages bool) {
 				return false, false
 			}
 			c.Writer.Flush()
+			lastWrite = time.Now()
 			cursor = frame.Seq
 			if frame.Terminal {
 				return true, true
@@ -455,45 +515,20 @@ func subscribeZTAPIWorkbenchStream(c *gin.Context, messages bool) {
 		return
 	}
 
-	heartbeat := time.NewTicker(service.WorkbenchSubscribeHeartbeatInterval())
-	defer heartbeat.Stop()
-
+	interval := service.WorkbenchSubscribeHeartbeatInterval()
 	ctx := c.Request.Context()
 	for {
-		if ctx.Err() != nil {
-			return
-		}
-		waitCtx, cancelWait := context.WithCancel(ctx)
-		stopHeartbeatForward := make(chan struct{})
-		wroteHeartbeat := false
-		var hbMu sync.Mutex
-		go func() {
-			select {
-			case <-heartbeat.C:
-				hbMu.Lock()
-				wroteHeartbeat = true
-				hbMu.Unlock()
-				cancelWait()
-			case <-stopHeartbeatForward:
-			case <-ctx.Done():
+		if remaining := time.Until(lastWrite.Add(interval)); remaining <= 0 {
+			if ctx.Err() != nil {
+				return
 			}
-		}()
-
-		_ = service.WaitWorkbenchStreamChange(waitCtx, req.Hold, 100*time.Millisecond)
-		close(stopHeartbeatForward)
-		cancelWait()
-
-		if ctx.Err() != nil {
-			return
-		}
-		hbMu.Lock()
-		sendHB := wroteHeartbeat
-		hbMu.Unlock()
-		if sendHB {
-			if n, wErr := c.Writer.Write([]byte(": heartbeat\n\n")); wErr != nil || n != len(": heartbeat\n\n") {
+			if n, wErr := c.Writer.WriteString(workbenchSSEHeartbeat); wErr != nil || n != len(workbenchSSEHeartbeat) {
 				return
 			}
 			c.Writer.Flush()
+			lastWrite = time.Now()
+		} else if !service.WaitWorkbenchStreamChange(ctx, req.Hold, min(100*time.Millisecond, remaining)) {
+			return
 		}
 
 		next, readErr := store.ReadAfter(ctx, req.Hold, cursor)

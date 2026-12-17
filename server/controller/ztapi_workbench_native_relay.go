@@ -88,6 +88,7 @@ func relayZTAPIWorkbench(c *gin.Context, path string, format types.RelayFormat, 
 			defer resumableExec.Finish()
 			c.Request = c.Request.WithContext(execCtx)
 			buffer.resumable = newWorkbenchResumableStream(outer, httpCtx, resumableExec, hold, terminal, resumeToken)
+			defer buffer.resumable.stopHeartbeat()
 		}
 	}
 	c.Writer = buffer
@@ -216,6 +217,15 @@ func (w *workbenchNativeResponse) WriteHeader(status int) {
 }
 func (w *workbenchNativeResponse) WriteHeaderNow() { w.written = true }
 func (w *workbenchNativeResponse) Flush()          { w.WriteHeaderNow() }
+
+func (w *workbenchNativeResponse) OwnsSSEHeartbeat() bool { return w.resumable != nil }
+
+func (w *workbenchNativeResponse) StartAdmittedSSEHeartbeat() {
+	if w.resumable != nil {
+		w.resumable.startHeartbeat()
+	}
+}
+
 func (w *workbenchNativeResponse) Write(p []byte) (int, error) {
 	w.WriteHeaderNow()
 	if w.stream != nil && w.status == http.StatusOK {
