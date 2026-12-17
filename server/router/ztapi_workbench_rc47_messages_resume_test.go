@@ -244,6 +244,15 @@ func testRC47MessagesResume(t *testing.T, api *httptest.Server, drainEngine *gin
 	require.Equal(t, http.StatusOK, status, raw)
 	require.Contains(t, raw, "id: 1\nevent: message_start")
 	require.Contains(t, raw, "fixture-part-one")
+	if mode == "cancel" {
+		// The upstream stop and a read-only replay can complete before the
+		// detached relay finishes persisting its pending settlement.
+		require.Eventually(t, func() bool {
+			var latest model.ZTAPIRequestSettlement
+			return db.Where("operation_id = ?", hold).Take(&latest).Error == nil &&
+				latest.Status != model.ZTAPISettlementReserved
+		}, 2*time.Second, 15*time.Millisecond, "cancelled dispatch must leave reserved")
+	}
 	require.NoError(t, db.Where("operation_id = ?", hold).Take(&row).Error)
 	var ledger []model.BalanceLedger
 	require.NoError(t, db.Where("request_id = ?", hold).Find(&ledger).Error)
