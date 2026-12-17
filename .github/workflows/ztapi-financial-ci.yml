@@ -94,6 +94,12 @@ jobs:
           ZTAPI_REQUIRE_FUSED_REAL_STORES: true
         run: go test ./controller ./router -run '^(TestWorkbenchFusedRealStores|TestWorkbenchFusedNginxHeaderTemplate|TestWorkbenchFusedProxyFrameLimit|TestRC41BStreamResumeSixGates|TestRC47MessagesStreamResume)$' -v -count=1 -timeout=5m
 
+      - name: Verify Workbench WebSocket supplier silence and dispatch safety
+        working-directory: server
+        env:
+          ZTAPI_TEST_QIANXING_QUIET_WS: "1"
+        run: go test -race ./relay/channel ./service -run '^TestZTAPIWorkbenchQianxingWebSocket' -v -count=1 -timeout=4m
+
       - name: Verify Workbench exact routes and shared wallet under simulated upstream
         working-directory: server
         env:

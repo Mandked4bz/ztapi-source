@@ -604,6 +604,13 @@ func doRequest(c *gin.Context, req *http.Request, info *common.RelayInfo) (*http
 	if lease != nil {
 		req = req.WithContext(lease.ctx)
 	}
+	var qianxingWS *qianxingResponsesSocket
+	if workbench && service.ZTAPIWorkbenchQianxingWebSocket(info, req) {
+		qianxingWS = prepareQianxingResponsesSocket(req, dialQianxingResponses)
+		if qianxingWS != nil {
+			defer qianxingWS.closeBeforeSend()
+		}
+	}
 	healthAttempt, healthErr := common.BeginZTAPIHealthUpstream(c, c.GetInt("channel_id"), req.URL.Path, ztapiHealthCredentialMaterial(info, req.Header))
 	if healthErr != nil {
 		return nil, healthErr
@@ -667,15 +674,23 @@ func doRequest(c *gin.Context, req *http.Request, info *common.RelayInfo) (*http
 	if lease != nil {
 		c.Set("ztapi_upstream_admission_dispatched", true)
 	}
-	transportOwnsBody = true // RoundTripper owns the request body, including on errors and early response headers.
-	resp, err := client.Do(req)
+	// Once the socket enters send(), even a failed write can have reached
+	// the supplier. Neither transport nor route retries may regenerate it.
+	var resp *http.Response
+	if qianxingWS != nil {
+		defer req.Body.Close()
+		resp, err = qianxingWS.send(req)
+	} else {
+		transportOwnsBody = true // RoundTripper owns the HTTP request body.
+		resp, err = client.Do(req)
+	}
 	if err != nil {
 		healthAttempt.TransportError(err)
 		logger.LogError(c, "do request failed: "+err.Error())
 		options := []types.NewAPIErrorOptions{
 			types.ErrOptionWithHideErrMsg("upstream error: do request failed"),
 		}
-		if lease != nil || safeReplay {
+		if qianxingWS != nil || lease != nil || safeReplay {
 			options = append(options, types.ErrOptionWithSkipRetry())
 		}
 		if c.Request.Context().Err() != nil {

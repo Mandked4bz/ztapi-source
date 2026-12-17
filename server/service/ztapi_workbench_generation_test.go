@@ -161,6 +161,44 @@ func TestZTAPIWorkbenchQianxingAstraSummaryIsOutboundOnly(t *testing.T) {
 	}
 }
 
+func TestZTAPIWorkbenchQianxingWebSocketRequiresFrozenRoute(t *testing.T) {
+	const public, source, origin = "zt-gpt-6.3-astra", "gpt-6.3-astra", "https://fast.qianxing.pro"
+	price, execution := generationFixture(t, public, source, source, "responses", 13, false)
+	price.QianxingCostSourceID = 1
+	execution.PinnedUpstreamOrigin = origin
+	info := &relaycommon.RelayInfo{
+		IsStream: true, RelayMode: relayconstant.RelayModeResponses, RelayFormat: types.RelayFormatOpenAIResponses,
+		ZTAPIPublicationSnapshot: price,
+		ChannelMeta:              &relaycommon.ChannelMeta{ChannelId: 13, UpstreamModelName: source, ApiKey: "offline"},
+	}
+	hold := &ztapiDurableBilling{row: &model.ZTAPIRequestSettlement{PublicModel: public, WorkbenchTaskID: "hold"}, workbenchExecution: execution}
+	info.Billing = hold
+	req, err := http.NewRequest(http.MethodPost, origin+"/v1/responses", strings.NewReader("{}"))
+	require.NoError(t, err)
+	req.Header.Set("Authorization", "Bearer offline")
+	t.Setenv("ZTAPI_WORKBENCH_QIANXING_RESPONSES_WEBSOCKET", "false")
+	require.False(t, ZTAPIWorkbenchQianxingWebSocket(info, req))
+	t.Setenv("ZTAPI_WORKBENCH_QIANXING_RESPONSES_WEBSOCKET", "true")
+	require.True(t, ZTAPIWorkbenchQianxingWebSocket(info, req))
+	info.ChannelId = 14
+	require.False(t, ZTAPIWorkbenchQianxingWebSocket(info, req))
+	info.ChannelId = 13
+	req.URL.RawQuery = "unapproved=1"
+	require.False(t, ZTAPIWorkbenchQianxingWebSocket(info, req))
+	req.URL.RawQuery = ""
+	req.Header.Set("Authorization", "Bearer spoofed")
+	require.False(t, ZTAPIWorkbenchQianxingWebSocket(info, req))
+	req.Header.Set("Authorization", "Bearer offline")
+	price.QianxingCostSourceID = 0
+	require.False(t, ZTAPIWorkbenchQianxingWebSocket(info, req))
+	price.QianxingCostSourceID = 1
+	price.AllowedChannelIDs = []int{13, 2}
+	require.False(t, ZTAPIWorkbenchQianxingWebSocket(info, req))
+	price.AllowedChannelIDs = []int{13}
+	info.Billing = nil
+	require.False(t, ZTAPIWorkbenchQianxingWebSocket(info, req))
+}
+
 func TestZTAPIWorkbenchGenerationResponsesWireIsStrictAndPinned(t *testing.T) {
 	price, e := generationFixture(t, "zt-gpt-6.1-sol", "gpt-6.1-sol", "gpt-6.1-sol-hc", "responses", 2, true)
 	c, _ := gin.CreateTestContext(httptest.NewRecorder())

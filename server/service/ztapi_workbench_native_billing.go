@@ -806,3 +806,25 @@ func CheckZTAPIWorkbenchOutbound(info *relaycommon.RelayInfo, req *http.Request)
 	}
 	return nil
 }
+
+// ZTAPIWorkbenchQianxingWebSocket is evaluated only after outbound validation.
+// Transport selection must never depend on a client header or model alias.
+func ZTAPIWorkbenchQianxingWebSocket(info *relaycommon.RelayInfo, req *http.Request) bool {
+	if os.Getenv("ZTAPI_WORKBENCH_QIANXING_RESPONSES_WEBSOCKET") != "true" ||
+		info == nil || info.ChannelMeta == nil || !info.IsStream ||
+		info.RelayMode != relayconstant.RelayModeResponses || info.RelayFormat != types.RelayFormatOpenAIResponses ||
+		info.ChannelId != 13 || info.ChannelSetting.Proxy != "" ||
+		req == nil || req.URL == nil || req.GetBody == nil || req.Method != http.MethodPost ||
+		req.URL.String() != "https://fast.qianxing.pro/v1/responses" ||
+		info.ApiKey == "" || req.Header.Get("Authorization") != "Bearer "+info.ApiKey {
+		return false
+	}
+	s, ok := info.Billing.(*ztapiDurableBilling)
+	price := info.ZTAPIPublicationSnapshot
+	return ok && s != nil && s.row != nil && s.row.WorkbenchTaskID != "" &&
+		s.pilot.BatchID == "" && !s.opusBeta && s.workbenchExecution.PinnedChannelID == 13 &&
+		s.workbenchExecution.AllowsQianxingResponsesControls(s.row.PublicModel) &&
+		price != nil && price.QianxingCostSourceID > 0 && slices.Equal(price.AllowedChannelIDs, []int{13}) &&
+		workbenchExecutionMatchesSnapshot(s.workbenchExecution, price) && price.PublicName == s.row.PublicModel &&
+		info.UpstreamModelName == s.workbenchExecution.UpstreamModel
+}
