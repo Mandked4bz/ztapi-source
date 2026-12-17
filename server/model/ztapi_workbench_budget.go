@@ -74,6 +74,14 @@ func BeginZTAPIWorkbenchBatch(taskID string, limit int64, legs []ZTAPIWorkbenchL
 }
 
 func BeginZTAPIWorkbenchBatchWithParent(parent ZTAPIWorkbenchParentScope, taskID string, limit int64, legs []ZTAPIWorkbenchLeg, pilot ...ZTAPIWorkbenchPilotPolicy) ([]ZTAPIRequestSettlement, error) {
+	return beginZTAPIWorkbenchBatch(parent, taskID, limit, legs, nil, pilot...)
+}
+
+func BeginZTAPIWorkbenchFused(parent ZTAPIWorkbenchParentScope, taskID string, limit int64, legs []ZTAPIWorkbenchLeg, fused ZTAPIWorkbenchFusedAttempt) ([]ZTAPIRequestSettlement, error) {
+	return beginZTAPIWorkbenchBatch(parent, taskID, limit, legs, &fused)
+}
+
+func beginZTAPIWorkbenchBatch(parent ZTAPIWorkbenchParentScope, taskID string, limit int64, legs []ZTAPIWorkbenchLeg, fused *ZTAPIWorkbenchFusedAttempt, pilot ...ZTAPIWorkbenchPilotPolicy) ([]ZTAPIRequestSettlement, error) {
 	if len(pilot) > 1 || !parent.Valid() || !workbenchTaskPattern.MatchString(taskID) || limit < 1 || limit > maxBalanceLedgerQuota || !validWorkbenchStages(legs) {
 		return nil, ErrZTAPISettlementInvalid
 	}
@@ -109,11 +117,22 @@ func BeginZTAPIWorkbenchBatchWithParent(parent ZTAPIWorkbenchParentScope, taskID
 		}
 		inputs[i], ids[i] = row, row.OperationID
 	}
+	if fused != nil && (len(inputs) != 1 || !fused.valid(inputs[0])) {
+		return nil, ErrZTAPISettlementInvalid
+	}
 	result := make([]ZTAPIRequestSettlement, 0, len(legs))
 	err := ztapiSettlementTransaction(func(tx *gorm.DB) error {
 		activeParentLimit, parentErr := lockZTAPIWorkbenchParentTx(tx, parent, first.UserID)
 		if parentErr != nil {
 			return parentErr
+		}
+		var recoveryOwner ZTAPIWorkbenchRecoveryOwner
+		if fused != nil && fused.RetryOf != "" {
+			locked, err := lockWorkbenchRecoveryOwner(tx, first.UserID)
+			if err != nil {
+				return err
+			}
+			recoveryOwner = locked
 		}
 		want := ZTAPIWorkbenchTask{ID: taskID, UserID: first.UserID, Model: first.PublicModel, LimitQuota: limit}
 		var pilotBatch *ZTAPIWorkbenchPilotSpend
@@ -157,6 +176,12 @@ func BeginZTAPIWorkbenchBatchWithParent(parent ZTAPIWorkbenchParentScope, taskID
 			return err
 		}
 		if len(found) > 0 {
+			if fused != nil {
+				var saved ZTAPIWorkbenchFusedAttempt
+				if err := tx.Where("hold = ?", fused.Hold).Take(&saved).Error; err != nil || !fused.matches(saved) {
+					return ErrZTAPISettlementConflict
+				}
+			}
 			if len(found) != len(inputs) {
 				return ErrZTAPISettlementConflict
 			}
@@ -226,6 +251,16 @@ func BeginZTAPIWorkbenchBatchWithParent(parent ZTAPIWorkbenchParentScope, taskID
 		}
 		if err := checkZTAPIWorkbenchParentRoomTx(tx, parent.ID, activeParentLimit, inputs); err != nil {
 			return err
+		}
+		if fused != nil {
+			if fused.RetryOf != "" {
+				if err := authorizeWorkbenchRecoveryTx(tx, fused, recoveryOwner, inputs[0]); err != nil {
+					return err
+				}
+			}
+			if err := tx.Create(fused).Error; err != nil {
+				return err
+			}
 		}
 		if len(pilot) == 1 {
 			if err := checkZTAPIWorkbenchPilotWallet(tx, pilot[0], inputs); err != nil {

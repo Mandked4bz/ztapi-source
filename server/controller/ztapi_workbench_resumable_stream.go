@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"strconv"
 	"sync"
 	"time"
 
@@ -41,6 +42,7 @@ type workbenchResumableStream struct {
 	started            bool
 	clientDisconnected bool
 	storeFailed        bool
+	publishedBytes     int
 	invalid            bool
 	closed             bool
 	done               bool
@@ -164,6 +166,10 @@ func (s *workbenchResumableStream) publishFrame(raw []byte, terminal bool) error
 		Raw:      string(raw),
 		Terminal: terminal,
 	}
+	if frame.WireSize() > workbenchResponseLimit-s.publishedBytes {
+		return errWorkbenchStream
+	}
+	s.publishedBytes += frame.WireSize()
 	if !s.storeFailed {
 		store := service.ActiveWorkbenchStreamStore()
 		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
@@ -276,8 +282,10 @@ func (b workbenchStreamBinding) authorizedSettlement(c *gin.Context, key *model.
 		return nil
 	}
 	row, err := loadOwnedWorkbenchSettlement(c.Request.Context(), key.UserId, key.Id, b.Task, b.Hold, messages)
-	if err != nil || messages && (len(b.ResumeToken) != 64 || common.CryptoSecret == "" ||
-		subtle.ConstantTimeCompare([]byte(b.ResumeToken), []byte(workbenchMessagesResumeToken(row))) != 1) {
+	fused := c.GetHeader(WorkbenchFusedHeader) == WorkbenchFusedCapability
+	if err != nil || fused && !workbenchFusedProofMatches(c, row, c.GetHeader("X-ZTAPI-Workbench-Proof")) ||
+		!fused && messages && (len(b.ResumeToken) != 64 || common.CryptoSecret == "" ||
+			subtle.ConstantTimeCompare([]byte(b.ResumeToken), []byte(workbenchMessagesResumeToken(row))) != 1) {
 		c.Status(http.StatusNotFound)
 		return nil
 	}
@@ -294,6 +302,13 @@ func writeWorkbenchFramesExpired(c *gin.Context, row *model.ZTAPIRequestSettleme
 		c.Header("X-ZTAPI-Workbench-Dispatched", "false")
 	}
 	c.Header("X-ZTAPI-Workbench-Frames", "expired")
+	if c.GetHeader(WorkbenchFusedHeader) == WorkbenchFusedCapability && row.Status == model.ZTAPISettlementPending &&
+		row.Dispatched && row.MissingDimensionsJSON == model.ZTAPIMissingUpstreamBillingUnconfirmed {
+		if a, err := model.GetZTAPIWorkbenchFusedAttempt(c.Request.Context(), row.OperationID); err == nil && a.FaultEnded && a.RetryOf == "" {
+			c.Header("X-ZTAPI-Workbench-Recovery", "pending-ended")
+			c.Header("X-ZTAPI-Workbench-Reserved-Quota", strconv.FormatInt(row.ReservedQuota, 10))
+		}
+	}
 	c.JSON(http.StatusGone, gin.H{
 		"status":         row.Status,
 		"dispatched":     row.Dispatched,
@@ -372,6 +387,13 @@ func subscribeZTAPIWorkbenchStream(c *gin.Context, messages bool) {
 		return
 	}
 	if snap.Evicted {
+		if latest, latestErr := loadOwnedWorkbenchSettlement(c.Request.Context(), key.UserId, key.Id, req.Task, req.Hold, messages); latestErr == nil {
+			row = latest
+		}
+		writeWorkbenchFramesExpired(c, row)
+		return
+	}
+	if c.GetHeader(WorkbenchFusedHeader) == WorkbenchFusedCapability && snap.State == service.WorkbenchStreamStateFailed {
 		if latest, latestErr := loadOwnedWorkbenchSettlement(c.Request.Context(), key.UserId, key.Id, req.Task, req.Hold, messages); latestErr == nil {
 			row = latest
 		}

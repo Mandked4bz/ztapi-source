@@ -75,6 +75,9 @@ func relayZTAPIWorkbench(c *gin.Context, path string, format types.RelayFormat, 
 					return
 				}
 				resumeToken = workbenchMessagesResumeToken(row)
+				if proof := c.GetString(workbenchFusedTokenKey); proof != "" {
+					resumeToken = proof
+				}
 			}
 			var execCtx context.Context
 			resumableExec, execCtx = service.StartZTAPIWorkbenchResumableExecution(httpCtx, c.GetInt("id"), c.GetInt("token_id"), task, hold)
@@ -92,9 +95,10 @@ func relayZTAPIWorkbench(c *gin.Context, path string, format types.RelayFormat, 
 	defer func() { c.Writer = outer }()
 	Relay(c, format)
 	c.Writer = outer
-	if status, metadata := service.ZTAPIWorkbenchUpstreamError(c.Request.Context()); status != 0 {
+	supplierStatus, metadata := service.ZTAPIWorkbenchUpstreamError(c.Request.Context())
+	if supplierStatus != 0 {
 		ctx, cancel := context.WithTimeout(context.WithoutCancel(c.Request.Context()), 2*time.Second)
-		err := model.RecordZTAPIWorkbenchUpstreamError(ctx, task, hold, c.GetInt("id"), c.GetInt("token_id"), status, metadata)
+		err := model.RecordZTAPIWorkbenchUpstreamError(ctx, task, hold, c.GetInt("id"), c.GetInt("token_id"), supplierStatus, metadata)
 		cancel()
 		if err != nil {
 			logger.LogError(c, "workbench upstream diagnostic write failed")
@@ -120,6 +124,16 @@ func relayZTAPIWorkbench(c *gin.Context, path string, format types.RelayFormat, 
 	}
 	if buffer.resumable != nil {
 		verified := buffer.resumable.finish(settled)
+		failureStatus := supplierStatus
+		if failureStatus == 0 {
+			failureStatus = buffer.status
+		}
+		temporary := failureStatus == http.StatusOK || failureStatus == http.StatusRequestTimeout ||
+			(failureStatus >= 500 && failureStatus <= 599)
+		if temporary && !verified && c.GetString(workbenchFusedTokenKey) != "" && !buffer.resumable.invalid &&
+			buffer.resumable.receipt == nil && !resumableExec.IsCancelled() && resumableExec.IsDispatched() {
+			markWorkbenchFusedFault(c, task, hold, format == types.RelayFormatClaude)
+		}
 		if verified || outer.Written() || httpCtx.Err() != nil {
 			return
 		}

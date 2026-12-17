@@ -82,6 +82,10 @@ func mountWorkbenchBudgetRoutesWithSelection(r gin.IRouter, taskLimitQuota int64
 func mountWorkbenchResponsesEndpoints(group gin.IRouter, taskLimitQuota int64, selected gin.HandlerFunc) {
 	group.POST("/reserve", controller.ReserveZTAPIWorkbench(taskLimitQuota))
 	chain := []gin.HandlerFunc{func(c *gin.Context) {
+		if len(c.Request.Header.Values(controller.WorkbenchFusedHeader)) != 0 {
+			c.AbortWithStatus(http.StatusNotImplemented)
+			return
+		}
 		if c.Request.URL.RawQuery != "" || c.Request.URL.ForceQuery || c.GetHeader("Content-Type") != "application/json" ||
 			!bindInboundWorkbenchSessionHeader(c, workbenchResponsesProtocol) {
 			c.AbortWithStatus(http.StatusBadRequest)
@@ -115,6 +119,10 @@ func mountWorkbenchMessagesRoutes(r gin.IRouter, limit int64, gate, selected gin
 func mountWorkbenchMessagesEndpoints(group gin.IRouter, limit int64, selected gin.HandlerFunc) {
 	group.POST("/messages/reserve", controller.ReserveZTAPIWorkbenchMessages(limit))
 	group.POST("/messages", func(c *gin.Context) {
+		if len(c.Request.Header.Values(controller.WorkbenchFusedHeader)) != 0 {
+			c.AbortWithStatus(http.StatusNotImplemented)
+			return
+		}
 		if c.Request.URL.RawQuery != "" || c.Request.URL.ForceQuery || c.GetHeader("Content-Type") != "application/json" ||
 			c.GetHeader("anthropic-beta") != "" || !bindInboundWorkbenchSessionHeader(c, workbenchMessagesProtocol) {
 			c.AbortWithStatus(http.StatusBadRequest)

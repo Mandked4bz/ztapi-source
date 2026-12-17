@@ -21,8 +21,8 @@ const (
 
 	ZTAPIWorkbenchStreamTTL         = 300 * time.Second
 	ZTAPIWorkbenchStreamMaxLifetime = 600 * time.Second
-	ZTAPIWorkbenchStreamMaxFrames   = 32768
-	ZTAPIWorkbenchStreamMaxBytes    = 8 * 1024 * 1024
+	ZTAPIWorkbenchStreamMaxFrames   = 65536
+	ZTAPIWorkbenchStreamMaxBytes    = 16 * 1024 * 1024
 
 	WorkbenchStreamStateRunning   = "running"
 	WorkbenchStreamStateCompleted = "completed"
@@ -48,6 +48,8 @@ type WorkbenchStreamFrame struct {
 func (f WorkbenchStreamFrame) FormatSSE() []byte {
 	return []byte(fmt.Sprintf("id: %d\n%s", f.Seq, f.Raw))
 }
+
+func (f WorkbenchStreamFrame) WireSize() int { return len(f.Raw) + 5 + len(strconv.Itoa(f.Seq)) }
 
 type WorkbenchStreamSnapshot struct {
 	Exists        bool
@@ -155,12 +157,12 @@ func (m *MemoryWorkbenchStreamStore) AppendFrame(_ context.Context, hold string,
 		}
 		return ErrWorkbenchStreamEvicted
 	}
-	if frame.Seq > ZTAPIWorkbenchStreamMaxFrames || len(frame.Raw) > ZTAPIWorkbenchStreamMaxBytes-rec.totalBytes {
+	if frame.Seq > ZTAPIWorkbenchStreamMaxFrames || frame.WireSize() > ZTAPIWorkbenchStreamMaxBytes-rec.totalBytes {
 		return ErrWorkbenchStreamOverflow
 	}
 	rec.frames = append(rec.frames, frame)
 	rec.maxSeq = frame.Seq
-	rec.totalBytes += len(frame.Raw)
+	rec.totalBytes += frame.WireSize()
 	if frame.Terminal {
 		rec.state = WorkbenchStreamStateCompleted
 	}
@@ -295,7 +297,7 @@ func (s *RedisWorkbenchStreamStore) AppendFrame(ctx context.Context, hold string
 	if s == nil || s.rdb == nil || hold == "" || frame.Seq < 1 || len(frame.Raw) == 0 || ttl <= 0 {
 		return errors.New("invalid redis stream frame")
 	}
-	if frame.Seq > ZTAPIWorkbenchStreamMaxFrames || len(frame.Raw) > ZTAPIWorkbenchStreamMaxBytes {
+	if frame.Seq > ZTAPIWorkbenchStreamMaxFrames || frame.WireSize() > ZTAPIWorkbenchStreamMaxBytes {
 		return ErrWorkbenchStreamOverflow
 	}
 	encoded, err := json.Marshal(frame)
@@ -305,7 +307,7 @@ func (s *RedisWorkbenchStreamStore) AppendFrame(ctx context.Context, hold string
 	metaKey, framesKey := workbenchStreamRedisKeys(hold)
 	pipe := s.rdb.TxPipeline()
 	rpush := pipe.RPush(ctx, framesKey, string(encoded))
-	bytesCmd := pipe.HIncrBy(ctx, metaKey, "bytes", int64(len(frame.Raw)))
+	bytesCmd := pipe.HIncrBy(ctx, metaKey, "bytes", int64(frame.WireSize()))
 	if frame.Terminal {
 		pipe.HSet(ctx, metaKey, "max_seq", frame.Seq, "state", WorkbenchStreamStateCompleted)
 	} else {

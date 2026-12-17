@@ -282,6 +282,11 @@ func setupZTAPIAuthRouterTestDB(t *testing.T) *gorm.DB {
 
 func setupZTAPIAuthRouterTestDBWithDSN(t *testing.T, dsn string) *gorm.DB {
 	t.Helper()
+	return setupZTAPIAuthRouterTestDBWithDialect(t, sqlite.Open(dsn))
+}
+
+func setupZTAPIAuthRouterTestDBWithDialect(t *testing.T, dialect gorm.Dialector) *gorm.DB {
+	t.Helper()
 	gin.SetMode(gin.TestMode)
 	originalDB := model.DB
 	originalLogDB := model.LOG_DB
@@ -290,14 +295,14 @@ func setupZTAPIAuthRouterTestDBWithDSN(t *testing.T, dsn string) *gorm.DB {
 	originalPostgreSQL := common.UsingPostgreSQL
 	originalRedisEnabled := common.RedisEnabled
 	originalMemoryCacheEnabled := common.MemoryCacheEnabled
-	common.UsingSQLite = true
-	common.UsingMySQL = false
+	common.UsingSQLite = dialect.Name() == "sqlite"
+	common.UsingMySQL = dialect.Name() == "mysql"
 	common.UsingPostgreSQL = false
 	common.RedisEnabled = false
 	common.MemoryCacheEnabled = false
-	db, err := gorm.Open(sqlite.Open(dsn), &gorm.Config{})
+	db, err := gorm.Open(dialect, &gorm.Config{})
 	if err != nil {
-		t.Fatalf("open sqlite: %v", err)
+		t.Fatalf("open router test database: %v", err)
 	}
 	sqlDB, err := db.DB()
 	if err != nil {

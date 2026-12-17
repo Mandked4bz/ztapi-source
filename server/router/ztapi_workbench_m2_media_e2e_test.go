@@ -260,6 +260,11 @@ type m2MediaFixture struct {
 
 func newM2MediaFixture(t *testing.T, target m2MediaRoute, pairedCatalog ...string) m2MediaFixture {
 	t.Helper()
+	return newM2MediaFixtureWithDB(t, target, setupZTAPIAuthRouterTestDB, pairedCatalog...)
+}
+
+func newM2MediaFixtureWithDB(t *testing.T, target m2MediaRoute, setup func(*testing.T) *gorm.DB, pairedCatalog ...string) m2MediaFixture {
+	t.Helper()
 	t.Setenv("ZTAPI_HEALTH_ENABLED", "false")
 	t.Setenv("ZTAPI_WORKBENCH_MARKET_HEALTH", "false")
 	t.Setenv("ZTAPI_WORKBENCH_DISABLE_STREAM_RESUME", "true")
@@ -280,7 +285,7 @@ func newM2MediaFixture(t *testing.T, target m2MediaRoute, pairedCatalog ...strin
 	require.NoError(t, i18n.Init())
 	t.Cleanup(func() { common.TranslateMessage = translate })
 	initializeRouterRelayTestColumnNames(t)
-	db := setupZTAPIAuthRouterTestDB(t)
+	db := setup(t)
 	oldRate, oldBatch, oldQuota := setting.ModelRequestRateLimitEnabled, common.BatchUpdateEnabled, common.QuotaPerUnit
 	oldGlobal, oldCritical := common.GlobalApiRateLimitEnable, common.CriticalRateLimitEnable
 	setting.ModelRequestRateLimitEnabled, common.BatchUpdateEnabled, common.QuotaPerUnit = false, false, 500_000
@@ -296,6 +301,9 @@ func newM2MediaFixture(t *testing.T, target m2MediaRoute, pairedCatalog ...strin
 		&model.ZTAPIRequestSettlement{}, &model.ZTAPIRequestAttempt{}, &model.ZTAPISettlementFinalizationIntent{},
 		&model.ZTAPIWorkbenchTask{}, &model.ZTAPIModelConfig{}, &model.ZTAPIModelPriceSource{},
 		&model.ZTAPIModelPublicationSnapshot{}, &model.ZTAPIAuditEvent{}, &model.ZTAPIHealthState{}, &model.ZTAPIHealthEvent{}))
+	if os.Getenv("ZTAPI_WORKBENCH_SINGLE_UPLOAD") == "true" {
+		require.NoError(t, db.AutoMigrate(&model.ZTAPIWorkbenchFusedAttempt{}, &model.ZTAPIWorkbenchRecoveryOwner{}))
+	}
 	require.NoError(t, model.MigrateZTAPISupplierRefund(db))
 	require.NoError(t, model.MigrateZTAPIAttemptBilling(db))
 	require.NoError(t, model.MigrateZTAPISettlementLogOutbox(db))

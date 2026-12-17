@@ -164,6 +164,7 @@ func newTestStreamResumeRedisClient(t *testing.T) (*redis.Client, *inMemoryRESPS
 			go func() {
 				defer sConn.Close()
 				reader := bufio.NewReader(sConn)
+				writer := bufio.NewWriter(sConn)
 				var inTx bool
 				var queued [][]string
 				for {
@@ -217,7 +218,11 @@ func newTestStreamResumeRedisClient(t *testing.T) (*redis.Client, *inMemoryRESPS
 						reply = execCmd(args)
 						state.mu.Unlock()
 					}
-					if _, err := io.WriteString(sConn, reply); err != nil {
+					// net.Pipe has no socket buffers. Let the client finish sending MULTI through EXEC.
+					if _, err := writer.WriteString(reply); err != nil {
+						return
+					}
+					if !inTx && writer.Flush() != nil {
 						return
 					}
 				}

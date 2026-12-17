@@ -9,12 +9,13 @@ import (
 	"sync"
 
 	"github.com/QuantumNous/new-api/dto"
+	"github.com/QuantumNous/new-api/service"
 	"github.com/gin-gonic/gin"
 )
 
 const workbenchStreamHeader = "X-ZTAPI-Workbench-Stream"
 const workbenchStreamProtocol = "provisional-v1"
-const workbenchResponseLimit = 8 * 1024 * 1024
+const workbenchResponseLimit = service.ZTAPIWorkbenchStreamMaxBytes
 
 var errWorkbenchStream = errors.New("workbench stream invalid or interrupted")
 

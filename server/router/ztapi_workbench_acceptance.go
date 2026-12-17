@@ -56,6 +56,7 @@ type workbenchAcceptancePolicy struct {
 	messagesChannelType  int
 	jointExecution       bool
 	generationControls   bool
+	fusedLimit           int64
 	jointCaps            map[string]model.ZTAPIWorkbenchPilotPolicy
 	rc39VisionMetering   bool
 	rc39QAGroup          string
@@ -261,6 +262,12 @@ func (p workbenchAcceptancePolicy) dispatchGate(c *gin.Context) {
 	}
 	route, protocol := c.FullPath(), workbenchRouteProtocol(c.FullPath())
 	drain := isWorkbenchDrainRoute(route)
+	isDispatch := route == "/__workbench_budget/messages" || route == "/__workbench_budget/responses"
+	fused := isDispatch && len(c.Request.Header.Values(controller.WorkbenchFusedHeader)) != 0
+	if fused && p.fusedLimit <= 0 {
+		c.AbortWithStatus(http.StatusNotImplemented)
+		return
+	}
 	// Messages stream control validates the protocol on the owned hold, even
 	// when a drain listener no longer has that model in its dispatch pins.
 	if route != "/__workbench_budget/release" && p.jointExecution && !(drain && protocol == workbenchMessagesProtocol) &&
@@ -271,16 +278,15 @@ func (p workbenchAcceptancePolicy) dispatchGate(c *gin.Context) {
 	if !drain {
 		var snapshot *relaycommon.ZTAPIPublicationSnapshot
 		var status int
-		isDispatch := route == "/__workbench_budget/messages" || route == "/__workbench_budget/responses"
 		if err := p.withCatalogRead(c, func() error {
-			if p.qianxing != nil && isDispatch {
+			if p.qianxing != nil && isDispatch && !fused {
 				snapshot, status = p.authorizeTransitionHold(c, key, user.Group, protocol == workbenchMessagesProtocol)
 				if status != 0 {
 					return nil
 				}
 			}
 			snapshot = p.readUsableModelSnapshot(c, key.ModelLimits, user.Group, nil)
-			if snapshot != nil && p.followsWorkbenchPublication() && isDispatch {
+			if snapshot != nil && p.followsWorkbenchPublication() && isDispatch && !fused {
 				snapshot, status = workbenchOwnedFrozenPrice(c, key, p.requestPin(c, key.ModelLimits).pin, snapshot, protocol == workbenchMessagesProtocol)
 			}
 			return nil
@@ -318,6 +324,14 @@ func (p workbenchAcceptancePolicy) dispatchGate(c *gin.Context) {
 			}
 			c.Request = c.Request.WithContext(model.WithZTAPIWorkbenchExecution(c.Request.Context(), execution))
 		}
+	}
+	if fused {
+		row := controller.ReserveZTAPIWorkbenchFused(c, key, p.fusedLimit, protocol == workbenchMessagesProtocol)
+		if row == nil {
+			c.Abort()
+			return
+		}
+		defer controller.CleanupUnclaimedWorkbenchFused(row)
 	}
 	c.Next()
 }

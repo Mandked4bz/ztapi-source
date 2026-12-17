@@ -449,6 +449,9 @@ func mountWorkbenchPilotConfig(r gin.IRouter, config workbenchPilotConfig) error
 
 func mountWorkbenchFirstPartyPilot(r gin.IRouter, config workbenchPilotConfig, p workbenchAcceptancePolicy, fable model.ZTAPIWorkbenchPilotPolicy) {
 	p.generationControls = config.DispatchEnabled && !config.ReadOnly && !config.DrainOnly && p.followsWorkbenchPublication()
+	if p.generationControls && workbenchStreamResumeEnabled() && controller.WorkbenchFusedEnabled() && model.ZTAPIWorkbenchFusedReady() {
+		p.fusedLimit = config.TaskLimitQuota
+	}
 	walletReady := func() bool {
 		now := time.Now()
 		if fable.BatchID != "" && !fable.ValidAt(now) {
@@ -483,6 +486,10 @@ func mountWorkbenchFirstPartyPilot(r gin.IRouter, config workbenchPilotConfig, p
 			}
 			if (p.jointExecution || p.messagesChannelType != 0) && service.ZTAPIWorkbenchMessagesStreamResumeEnabled() {
 				manifest["messages_stream_resume"] = service.ZTAPIWorkbenchStreamResumeCapability
+			}
+			if p.fusedLimit > 0 {
+				manifest["single_upload"] = controller.WorkbenchFusedCapability
+				manifest["recovery_cap_quota"] = model.ZTAPIWorkbenchMaxRetryCap
 			}
 			if workbenchRC41CBudgetAffinityEnabled() {
 				manifest["parent_budget"] = service.ZTAPIWorkbenchParentBudgetCapability
