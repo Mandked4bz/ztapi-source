@@ -3,6 +3,7 @@ package channel
 import (
 	"bytes"
 	"context"
+	"crypto/tls"
 	"encoding/json"
 	"errors"
 	"io"
@@ -43,13 +44,25 @@ type qianxingResponsesSocket struct {
 	started bool
 }
 
-func dialQianxingResponses(ctx context.Context, headers http.Header) (*websocket.Conn, error) {
-	dialer := websocket.Dialer{HandshakeTimeout: 8 * time.Second}
-	conn, resp, err := dialer.DialContext(ctx, qianxingWSOrigin, headers)
-	if err != nil && resp != nil && resp.Body != nil {
-		_ = resp.Body.Close()
+func qianxingResponsesDialer(client *http.Client) qianxingWSDial {
+	dialer := websocket.Dialer{HandshakeTimeout: 8 * time.Second, TLSClientConfig: &tls.Config{
+		ServerName: "fast.qianxing.pro", MinVersion: tls.VersionTLS12,
+	}}
+	if transport, ok := client.Transport.(*http.Transport); ok {
+		// Keep the configured network dialer and trust roots, but do not
+		// inherit an HTTP proxy or disabled certificate/hostname validation.
+		dialer.NetDialContext = transport.DialContext
+		if transport.TLSClientConfig != nil {
+			dialer.TLSClientConfig.RootCAs = transport.TLSClientConfig.RootCAs
+		}
 	}
-	return conn, err
+	return func(ctx context.Context, headers http.Header) (*websocket.Conn, error) {
+		conn, resp, err := dialer.DialContext(ctx, qianxingWSOrigin, headers)
+		if err != nil && resp != nil && resp.Body != nil {
+			_ = resp.Body.Close()
+		}
+		return conn, err
+	}
 }
 
 // A nil socket means no create was ever written; the original HTTP request
@@ -128,19 +141,33 @@ func (s *qianxingResponsesSocket) send(req *http.Request) (*http.Response, error
 }
 
 type qianxingWSBody struct {
-	*io.PipeReader
+	reader    *io.PipeReader
+	writer    *io.PipeWriter
 	closeOnce sync.Once
 	cancel    context.CancelFunc
+	terminal  atomic.Bool
 }
 
+func (b *qianxingWSBody) Read(p []byte) (int, error) { return b.reader.Read(p) }
+
 func (b *qianxingWSBody) Close() error {
-	b.closeOnce.Do(b.cancel)
-	return b.PipeReader.Close()
+	b.closeOnce.Do(func() {
+		// Closing the read end races the scanner's next Read and can return
+		// ErrClosedPipe after a good terminal. Close the producer instead.
+		var err error
+		if !b.terminal.Load() {
+			err = context.Canceled
+		}
+		_ = b.writer.CloseWithError(err)
+		b.cancel()
+	})
+	return nil
 }
 
 func streamQianxingResponsesSocket(ctx context.Context, conn *websocket.Conn, pingEvery, pongTimeout time.Duration) io.ReadCloser {
 	ctx, cancel := context.WithCancel(ctx)
 	reader, writer := io.Pipe()
+	body := &qianxingWSBody{reader: reader, writer: writer, cancel: cancel}
 	stop := context.AfterFunc(ctx, func() {
 		_ = conn.Close()
 		_ = writer.CloseWithError(ctx.Err())
@@ -197,27 +224,32 @@ func streamQianxingResponsesSocket(ctx context.Context, conn *websocket.Conn, pi
 			var event struct {
 				Type string `json:"type"`
 			}
-			var compact bytes.Buffer
+			var frame bytes.Buffer
 			if kind != websocket.TextMessage || !utf8.Valid(raw) ||
 				json.Unmarshal(raw, &event) != nil || !qianxingWSEvent.MatchString(event.Type) ||
-				len(event.Type) > 100 || json.Compact(&compact, raw) != nil {
+				len(event.Type) > 100 {
 				end = errQianxingWSFrame
 				return
 			}
-			if _, err := io.WriteString(writer, "event: "+event.Type+"\ndata: "); err != nil {
+			frame.Grow(len(raw) + len(event.Type) + 18)
+			frame.WriteString("event: " + event.Type + "\ndata: ")
+			if json.Compact(&frame, raw) != nil {
+				end = errQianxingWSFrame
 				return
 			}
-			if _, err := compact.WriteTo(writer); err != nil {
-				return
-			}
-			if _, err := io.WriteString(writer, "\n\n"); err != nil {
-				return
-			}
+			frame.WriteString("\n\n")
+			terminal := false
 			switch event.Type {
 			case "response.completed", "response.incomplete", "response.failed", "response.error", "error":
+				terminal = true
+				body.terminal.Store(true)
+			}
+			// Write the SSE delimiter with the payload. The existing receipt
+			// observer still verifies the entire frame before settlement.
+			if _, err := writer.Write(frame.Bytes()); err != nil || terminal {
 				return
 			}
 		}
 	}()
-	return &qianxingWSBody{PipeReader: reader, cancel: cancel}
+	return body
 }

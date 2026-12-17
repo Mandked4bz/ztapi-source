@@ -606,7 +606,7 @@ func doRequest(c *gin.Context, req *http.Request, info *common.RelayInfo) (*http
 	}
 	var qianxingWS *qianxingResponsesSocket
 	if workbench && service.ZTAPIWorkbenchQianxingWebSocket(info, req) {
-		qianxingWS = prepareQianxingResponsesSocket(req, dialQianxingResponses)
+		qianxingWS = prepareQianxingResponsesSocket(req, qianxingResponsesDialer(client))
 		if qianxingWS != nil {
 			defer qianxingWS.closeBeforeSend()
 		}

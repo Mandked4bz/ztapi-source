@@ -84,6 +84,7 @@ func TestWorkbenchFusedRealStores(t *testing.T) {
 		return f
 	}
 	testWorkbenchFusedLoopback(t, fixture)
+	t.Run("qianxing-websocket-receipt", func(t *testing.T) { testWorkbenchFusedQianxingWebSocket(t, fixture) })
 	t.Run("undispatched-fencing", func(t *testing.T) { testWorkbenchFusedUndispatchedFence(t, fixture) })
 	t.Run("redis-wire-limit", func(t *testing.T) { assertFusedReplayWireLimit(t, store) })
 }

@@ -200,3 +200,29 @@ func TestZTAPIWorkbenchQianxingWebSocketDropsAfterWriteWithoutReplay(t *testing.
 	require.Equal(t, int32(1), calls.Load())
 	require.Equal(t, int32(1), writes.Load())
 }
+
+func TestZTAPIWorkbenchQianxingWebSocketCloseUnblocksReader(t *testing.T) {
+	for _, terminal := range []bool{false, true} {
+		reader, writer := io.Pipe()
+		_, cancel := context.WithCancel(context.Background())
+		body := &qianxingWSBody{reader: reader, writer: writer, cancel: cancel}
+		body.terminal.Store(terminal)
+		readErr := make(chan error, 1)
+		go func() {
+			_, err := body.Read(make([]byte, 16))
+			readErr <- err
+		}()
+		require.NoError(t, body.Close())
+		require.NoError(t, body.Close())
+		select {
+		case err := <-readErr:
+			if terminal {
+				require.ErrorIs(t, err, io.EOF, "accepted terminal close must not return closed pipe")
+			} else {
+				require.ErrorIs(t, err, context.Canceled, "pre-terminal close is not success")
+			}
+		case <-time.After(time.Second):
+			t.Fatal("body Close did not unblock scanner read")
+		}
+	}
+}
