@@ -58,6 +58,13 @@ func TestCNYPublicOrdersRequireExplicitPaymentMethods(t *testing.T) {
 	t.Setenv("ZTAPI_CNY_TOPUP_METHODS", "alipay,unknown")
 	_, ok = cnyTopUpForUser(1)
 	require.False(t, ok)
+	t.Setenv("ZTAPI_CNY_TOPUP_PUBLIC", "false")
+	t.Setenv("ZTAPI_CNY_TOPUP_TEST_USER_ID", "1")
+	t.Setenv("ZTAPI_CNY_TOPUP_METHODS", "alipay")
+	_, ok = cnyTopUpForUser(1)
+	require.True(t, ok)
+	_, ok = cnyTopUpForUser(2)
+	require.False(t, ok)
 }
 
 func TestCNYNoticeAcknowledgesOnlyDurableMatchingPayment(t *testing.T) {
@@ -99,6 +106,7 @@ func TestCNYNoticeAcknowledgesOnlyDurableMatchingPayment(t *testing.T) {
 		})
 	})
 	router.GET("/info", func(c *gin.Context) { c.Set("id", user.Id); GetCNYTopUpInfo(c) })
+	notifyPath := "/notify"
 	notify := func(status, paid, method string, correctSig bool) *httptest.ResponseRecorder {
 		canonical := "money=" + paid + "&out_trade_no=CNY-fixture&param=CNY-fixture&pid=app-fixture&trade_no=fixture-trade&trade_status=" + status + "&type=" + method
 		sign := fmt.Sprintf("%x", md5.Sum([]byte(canonical+key)))
@@ -107,7 +115,7 @@ func TestCNYNoticeAcknowledgesOnlyDurableMatchingPayment(t *testing.T) {
 		}
 		query := url.Values{"pid": {"app-fixture"}, "out_trade_no": {"CNY-fixture"}, "param": {"CNY-fixture"},
 			"money": {paid}, "trade_status": {status}, "trade_no": {"fixture-trade"}, "type": {method}, "sign": {sign}, "sign_type": {"MD5"}}
-		request := httptest.NewRequest("GET", "/notify?"+query.Encode(), nil)
+		request := httptest.NewRequest("GET", notifyPath+"?"+query.Encode(), nil)
 		response := httptest.NewRecorder()
 		router.ServeHTTP(response, request)
 		return response
@@ -145,4 +153,18 @@ func TestCNYNoticeAcknowledgesOnlyDurableMatchingPayment(t *testing.T) {
 	require.Equal(t, model.CNYTopUpPaid, order.State)
 	require.Empty(t, order.CheckoutQR)
 	require.Positive(t, order.RefundNoticeAt)
+	// A delayed signed callback remains idempotent even after the primary
+	// merchant is replaced, and the old callback never credits a new identity.
+	for k, v := range map[string]string{"MERCHANT": "merchant-fixture", "APP": "app-fixture",
+		"KEY": key, "CHECKOUT_HOST": "checkout.example.test", "CALLBACK_ORIGIN": "https://cny-test.ztapi.vip"} {
+		t.Setenv("ZTAPI_CNY_TOPUP_LEGACY_"+k, v)
+	}
+	t.Setenv("ZTAPI_CNY_TOPUP_MERCHANT", "new-merchant")
+	t.Setenv("ZTAPI_CNY_TOPUP_APP", "1533")
+	router.GET("/legacy", CNYTopUpNotify)
+	notifyPath = "/legacy"
+	require.Equal(t, "success", notify(service.CNYTradeSuccess, "10.00", "alipay", true).Body.String())
+	require.Equal(t, "fail", notify(service.CNYTradeSuccess, "10.00", "alipay", false).Body.String())
+	require.NoError(t, db.Model(&model.BalanceLedger{}).Where("user_id = ?", user.Id).Count(&ledgerRows).Error)
+	require.EqualValues(t, 1, ledgerRows)
 }

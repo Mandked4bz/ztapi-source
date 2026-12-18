@@ -54,6 +54,11 @@ func cnyTopUpForUser(user int) (cnyTopUpConfig, bool) {
 		}
 	}
 	g, ok := service.LoadCNYGateway()
+	for _, method := range methods {
+		if !g.SupportsMethod(method) {
+			return cnyTopUpConfig{}, false
+		}
+	}
 	rateRaw := os.Getenv("ZTAPI_CNY_TOPUP_CNY_PER_U")
 	if len(rateRaw) == 0 || len(rateRaw) > 20 {
 		return cnyTopUpConfig{}, false
@@ -195,6 +200,14 @@ func GetAdminCNYTopUpOrders(c *gin.Context) {
 func CNYTopUpNotify(c *gin.Context) {
 	c.Header("Cache-Control", "no-store")
 	g, ok := service.LoadCNYGateway()
+	// Legacy in-flight orders and refund notifications have a separate
+	// merchant identity. Only a verified legacy callback can select it.
+	if legacy, configured := service.LoadLegacyCNYGateway(); configured && (!ok || legacy.AppID != g.AppID) {
+		if _, err := legacy.DecodeNotice([]byte(c.Request.URL.RawQuery)); err == nil {
+			handleCNYTopUpNotify(c, legacy, legacy.VerifyPaid)
+			return
+		}
+	}
 	if !ok {
 		c.String(http.StatusBadRequest, "fail")
 		return

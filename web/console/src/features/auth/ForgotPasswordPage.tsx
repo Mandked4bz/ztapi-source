@@ -35,7 +35,7 @@ export function ForgotPasswordPage() {
       });
       setSent(true);
     } catch (requestError) {
-      setError(authErrorMessage(requestError));
+      setError(t(authErrorMessage(requestError)));
     } finally {
       setPending(false);
     }

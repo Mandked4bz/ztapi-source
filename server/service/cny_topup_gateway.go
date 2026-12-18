@@ -42,6 +42,7 @@ type CNYGateway struct {
 	MerchantNo, AppID                 string
 	key, checkoutHost, callbackOrigin string
 	client                            *http.Client
+	rsa                               *cnyRSAConfig
 }
 
 type CNYCheckout struct {
@@ -57,11 +58,25 @@ func (n CNYPaymentNotice) Evidence() model.CNYPaymentEvidence { return n.evidenc
 func (n CNYPaymentNotice) Status() string                     { return n.status }
 
 func LoadCNYGateway() (CNYGateway, bool) {
-	g := CNYGateway{MerchantNo: os.Getenv("ZTAPI_CNY_TOPUP_MERCHANT"), AppID: os.Getenv("ZTAPI_CNY_TOPUP_APP"),
-		key: os.Getenv("ZTAPI_CNY_TOPUP_KEY"), checkoutHost: os.Getenv("ZTAPI_CNY_TOPUP_CHECKOUT_HOST"),
-		callbackOrigin: os.Getenv("ZTAPI_CNY_TOPUP_CALLBACK_ORIGIN")}
-	if !model.ValidCNYPaymentID(g.MerchantNo) || !model.ValidCNYPaymentID(g.AppID) || len(g.key) < 20 || len(g.key) > 128 ||
-		g.checkoutHost == "" || strings.ContainsAny(g.checkoutHost, ":/?#@ ") || net.ParseIP(g.checkoutHost) != nil ||
+	const prefix = "ZTAPI_CNY_TOPUP_"
+	if origin := os.Getenv(prefix + "GATEWAY_ORIGIN"); origin != "" {
+		return loadCNYRSA(prefix, origin)
+	}
+	return loadLegacyCNYGateway(prefix)
+}
+
+// Legacy credentials are never used to create a new order when RSA is configured.
+func LoadLegacyCNYGateway() (CNYGateway, bool) {
+	return loadLegacyCNYGateway("ZTAPI_CNY_TOPUP_LEGACY_")
+}
+
+func loadLegacyCNYGateway(prefix string) (CNYGateway, bool) {
+	key, err := cnySecret(prefix + "KEY")
+	g := CNYGateway{MerchantNo: os.Getenv(prefix + "MERCHANT"), AppID: os.Getenv(prefix + "APP"),
+		key: strings.TrimSpace(string(key)), checkoutHost: os.Getenv(prefix + "CHECKOUT_HOST"),
+		callbackOrigin: os.Getenv(prefix + "CALLBACK_ORIGIN")}
+	if err != nil || !model.ValidCNYPaymentID(g.MerchantNo) || !model.ValidCNYPaymentID(g.AppID) || len(g.key) < 20 || len(g.key) > 128 ||
+		!validCNYCheckoutHosts(g.checkoutHost) ||
 		(g.callbackOrigin != "https://ztapi.vip" && g.callbackOrigin != "https://cny-test.ztapi.vip") {
 		return CNYGateway{}, false
 	}
@@ -73,6 +88,9 @@ func (g CNYGateway) CreateCheckout(ctx context.Context, order model.CNYTopUpOrde
 	if g.client == nil || order.MerchantNo != g.MerchantNo || order.AppID != g.AppID || !model.ValidCNYPaymentID(order.OrderNo) ||
 		order.PayFen <= 0 || (order.Method != "alipay" && order.Method != "wxpay") || net.ParseIP(clientIP) == nil {
 		return CNYCheckout{}, errCNYGateway
+	}
+	if g.rsa != nil {
+		return g.createRSA(ctx, order, clientIP)
 	}
 	fields := map[string]string{
 		"pid": g.AppID, "money": decimal.New(order.PayFen, -2).StringFixed(2),
@@ -118,6 +136,14 @@ func (g CNYGateway) CreateCheckout(ctx context.Context, order model.CNYTopUpOrde
 }
 
 func (g CNYGateway) readReply(req *http.Request) (map[string]json.RawMessage, error) {
+	reply, err := g.readCNYReply(req)
+	if err != nil || string(reply["code"]) != "1" {
+		return nil, errCNYGateway
+	}
+	return reply, nil
+}
+
+func (g CNYGateway) readCNYReply(req *http.Request) (map[string]json.RawMessage, error) {
 	req.Header.Set("User-Agent", cnyClientUserAgent)
 	resp, err := g.client.Do(req)
 	if err != nil {
@@ -130,7 +156,7 @@ func (g CNYGateway) readReply(req *http.Request) (map[string]json.RawMessage, er
 		return nil, errCNYGateway
 	}
 	var reply map[string]json.RawMessage
-	if common.Unmarshal(raw, &reply) != nil || string(reply["code"]) != "1" {
+	if common.Unmarshal(raw, &reply) != nil || reply == nil {
 		return nil, errCNYGateway
 	}
 	return reply, nil
@@ -154,6 +180,9 @@ func cnyReplyIdentity(raw json.RawMessage) string {
 }
 
 func (g CNYGateway) VerifyPaid(ctx context.Context, notice CNYPaymentNotice) error {
+	if g.rsa != nil {
+		return g.verifyRSAPaid(ctx, notice)
+	}
 	evidence := notice.Evidence()
 	if notice.Status() != CNYTradeSuccess || g.client == nil || g.key == "" || evidence.MerchantNo != g.MerchantNo || evidence.AppID != g.AppID ||
 		!model.ValidCNYPaymentID(evidence.OrderNo) || !model.ValidCNYPaymentID(evidence.TradeNo) {
@@ -186,11 +215,19 @@ func (g CNYGateway) VerifyPaid(ctx context.Context, notice CNYPaymentNotice) err
 }
 
 func (g CNYGateway) validCheckoutURL(s string) bool {
-	if len(s) > 2048 || strings.ContainsAny(s, "\\\r\n\t") {
+	if len(s) > 2048 || cnyHasControl(s) || strings.Contains(s, "\\") {
 		return false
 	}
 	u, err := url.Parse(s)
-	return err == nil && u.Scheme == "https" && u.User == nil && u.Opaque == "" && strings.EqualFold(u.Host, g.checkoutHost) && u.Fragment == ""
+	if err != nil || u.Scheme != "https" || u.User != nil || u.Opaque != "" || u.Fragment != "" {
+		return false
+	}
+	for _, host := range strings.Split(g.checkoutHost, ",") {
+		if strings.EqualFold(u.Host, strings.TrimSpace(host)) {
+			return true
+		}
+	}
+	return false
 }
 
 func (g CNYGateway) validCheckoutQR(s, method string) bool {
@@ -212,6 +249,9 @@ func (g CNYGateway) validCheckoutQR(s, method string) bool {
 }
 
 func (g CNYGateway) DecodeNotice(raw []byte) (CNYPaymentNotice, error) {
+	if g.rsa != nil {
+		return g.decodeRSANotice(raw)
+	}
 	if len(raw) > 8192 || g.key == "" {
 		return CNYPaymentNotice{}, errCNYGateway
 	}

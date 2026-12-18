@@ -931,6 +931,30 @@ describe('protected authentication routes', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent(uiMessage);
   });
 
+  it('shows a localized security-block message for a non-JSON login challenge', async () => {
+    localStorage.setItem('ztapi.locale', 'en');
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
+      switch (requestUrl(input)) {
+        case '/api/auth/login':
+          return new Response('cc challenge required', { status: 456 });
+        case '/api/status':
+          return jsonResponse({ success: true, data: {} });
+        default:
+          return jsonResponse({ success: false, message: 'unauthorized' }, 401);
+      }
+    }));
+
+    renderRoute('/login');
+    await screen.findByRole('heading', { name: 'Sign in to ZTAPI' });
+    fireEvent.change(screen.getByLabelText('Username'), { target: { value: 'alice' } });
+    fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'correct-horse' } });
+    fireEvent.click(screen.getByRole('button', { name: /^Sign in$/ }));
+
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('Security protection blocked this request.');
+    expect(alert).not.toHaveTextContent('cc challenge required');
+  });
+
   it('maps unknown server errors to generic copy without exposing details', async () => {
     const rawMessage = 'upstream channel alpha leaked header x-secret';
     vi.stubGlobal(

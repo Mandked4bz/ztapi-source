@@ -78,6 +78,33 @@ describe('WalletPage', () => {
     vi.unstubAllGlobals();
   });
 
+  it.each([
+    [{ enabled: false }, false],
+    [{ enabled: true, min_cny: '10.00', max_cny: '2000.00', cny_per_u: '7.30', methods: ['alipay'] }, true],
+  ] as const)('renders only enabled methods (%j)', async (cny, enabled) => {
+    const fetchMock = vi.fn((input: RequestInfo | URL) => {
+      const path = requestPath(input);
+      if (path.endsWith('/api/user/topup/info')) return Promise.resolve(success(configuration()));
+      if (path.endsWith('/api/user/topup/cny/info')) return Promise.resolve(success(cny));
+      if (path.endsWith('/api/user/topup/cny/orders')) return Promise.resolve(success([]));
+      return accountRead(path);
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    render(<WalletPage />);
+    await act(async () => undefined);
+    expect(screen.getByRole('radio', { name: 'USDT' })).toBeChecked();
+    expect(screen.queryByRole('radio', { name: '微信支付' })).not.toBeInTheDocument();
+    if (enabled) {
+      fireEvent.click(await screen.findByRole('radio', { name: '支付宝' }));
+      expect(screen.getByLabelText('充值金额')).toBeVisible();
+      expect(screen.getByText('¥10.00 - ¥2000.00 · 1 U = ¥7.30')).toBeVisible();
+    } else {
+      expect(screen.queryByRole('radio', { name: '支付宝' })).not.toBeInTheDocument();
+      expect(screen.queryByText('该支付方式暂不可用。')).not.toBeInTheDocument();
+    }
+    expect(fetchMock.mock.calls.filter(([input]) => requestPath(input).endsWith('/api/user/topup/cny/info'))).toHaveLength(1);
+  });
+
   it('switches recharge methods without discarding either draft or submitting an order', async () => {
     const fetchMock = vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
       const path = requestPath(input);
@@ -92,7 +119,7 @@ describe('WalletPage', () => {
 
     render(<WalletPage />);
     const usdt = screen.getByRole('radio', { name: 'USDT' });
-    const alipay = screen.getByRole('radio', { name: '支付宝' });
+    const alipay = await screen.findByRole('radio', { name: '支付宝' });
     const wechat = screen.getByRole('radio', { name: '微信支付' });
     const usdtAmount = await screen.findByLabelText('充值数量');
     expect(usdt).toBeChecked();
@@ -186,6 +213,8 @@ describe('WalletPage', () => {
       if (path.endsWith('/api/user/topup/info')) {
         return Promise.resolve(success(configuration()));
       }
+      if (path.endsWith('/api/user/topup/cny/info')) return Promise.resolve(success({ enabled: true, min_cny: '10.00', cny_per_u: '7.30', methods: ['alipay'] }));
+      if (path.endsWith('/api/user/topup/cny/orders')) return Promise.resolve(success([]));
       if (path.endsWith('/api/user/topup/usdt-trc20/orders') && init?.method === 'POST') {
         return Promise.resolve(success(order(), 201));
       }

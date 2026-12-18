@@ -1,9 +1,11 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { apiClient } from '../../api/client';
-import { CNYTopUp } from './CNYTopUp';
+import { CNYTopUp, type CNYTopUpConfig } from './CNYTopUp';
 
 const onBalanceChange = () => undefined;
+const both: CNYTopUpConfig = { enabled: true, min_cny: '1.00', max_cny: '50.00', cny_per_u: '6.67', methods: ['alipay', 'wxpay'] };
+const alipay: CNYTopUpConfig = { enabled: true, min_cny: '1.00', max_cny: '50.00', cny_per_u: '7.30', methods: ['alipay'] };
 
 afterEach(() => {
   cleanup();
@@ -11,20 +13,20 @@ afterEach(() => {
 });
 
 it('does not offer CNY payment when new orders are closed', async () => {
-  const get = vi.spyOn(apiClient, 'get').mockResolvedValueOnce({ enabled: false }).mockResolvedValueOnce([]);
-  await act(async () => { render(<CNYTopUp method="alipay" onBalanceChange={onBalanceChange} />); });
+  const get = vi.spyOn(apiClient, 'get').mockResolvedValueOnce([]);
+  await act(async () => { render(<CNYTopUp method="alipay" config={{ enabled: false }} onBalanceChange={onBalanceChange} />); });
   await waitFor(() => expect(get).toHaveBeenCalledWith('/user/topup/cny/orders'));
   expect(screen.getByText('该支付方式暂不可用。')).toBeVisible();
   expect(screen.queryByLabelText('充值金额')).not.toBeInTheDocument();
 });
 
 it('lets a customer enter an arbitrary cent amount and shows the locked order before leaving the site', async () => {
-  vi.spyOn(apiClient, 'get').mockResolvedValueOnce({ enabled: true, min_cny: '1.00', max_cny: '50.00', cny_per_u: '6.67', methods: ['alipay', 'wxpay'] }).mockResolvedValueOnce([]);
+  vi.spyOn(apiClient, 'get').mockResolvedValueOnce([]);
   const post = vi.spyOn(apiClient, 'post').mockResolvedValue({
     order_no: 'CNY-test-order', status: 'pending', method: 'wxpay', amount_cny: '12.37', credit_u: '1.854572', cny_per_u: '6.67',
     checkout_url: 'https://checkout.example.test/order', created_at: Date.now() / 1000,
   });
-  render(<CNYTopUp method="wxpay" onBalanceChange={onBalanceChange} />);
+  render(<CNYTopUp method="wxpay" config={both} onBalanceChange={onBalanceChange} />);
   fireEvent.change(await screen.findByLabelText('充值金额'), { target: { value: '12.37' } });
   fireEvent.click(screen.getByRole('button', { name: '创建充值订单' }));
   expect(await screen.findByText('¥12.37')).toBeVisible();
@@ -34,12 +36,11 @@ it('lets a customer enter an arbitrary cent amount and shows the locked order be
 });
 
 it('renders a QR-only checkout as a local QR image without a navigation link', async () => {
-  vi.spyOn(apiClient, 'get').mockResolvedValueOnce({ enabled: true, min_cny: '1.00', max_cny: '1.00', cny_per_u: '6.67', methods: ['alipay', 'wxpay'] })
-    .mockResolvedValue([{
+  vi.spyOn(apiClient, 'get').mockResolvedValue([{
       order_no: 'CNY-test-qr', status: 'pending', method: 'wxpay', amount_cny: '1.00', credit_u: '0.149925',
       checkout_url: '', checkout_qr: 'weixin://wxpay/bizpayurl/up?pr=fixture', created_at: Date.now() / 1000,
     }]);
-  render(<CNYTopUp method="wxpay" onBalanceChange={onBalanceChange} />);
+  render(<CNYTopUp method="wxpay" config={both} onBalanceChange={onBalanceChange} />);
   const qr = await screen.findByRole('img', { name: '付款二维码' });
   expect(qr.tagName).toBe('svg');
   expect(qr.querySelector('image')).toBeNull();
@@ -47,19 +48,19 @@ it('renders a QR-only checkout as a local QR image without a navigation link', a
 });
 
 it('does not silently substitute an enabled method for the selected unavailable method', async () => {
-  vi.spyOn(apiClient, 'get').mockResolvedValueOnce({ enabled: true, min_cny: '1.00', max_cny: '50.00', cny_per_u: '7', methods: ['alipay'] }).mockResolvedValueOnce([]);
-  const { rerender } = render(<CNYTopUp method="wxpay" onBalanceChange={onBalanceChange} />);
+  vi.spyOn(apiClient, 'get').mockResolvedValueOnce([]);
+  const { rerender } = render(<CNYTopUp method="wxpay" config={alipay} onBalanceChange={onBalanceChange} />);
   expect(await screen.findByText('该支付方式暂不可用。')).toBeVisible();
   expect(screen.queryByRole('button', { name: '创建充值订单' })).not.toBeInTheDocument();
-  rerender(<CNYTopUp method="alipay" onBalanceChange={onBalanceChange} />);
+  rerender(<CNYTopUp method="alipay" config={alipay} onBalanceChange={onBalanceChange} />);
   expect(screen.getByLabelText('充值金额')).toBeVisible();
   expect(screen.getByRole('link', { name: '退款请联系平台客服' })).toHaveAttribute('href', 'https://t.me/gan66');
 });
 
 it('keeps an uncertain order retry tied to its original payment method after switching', async () => {
-  vi.spyOn(apiClient, 'get').mockResolvedValueOnce({ enabled: true, min_cny: '1.00', cny_per_u: '7', methods: ['alipay', 'wxpay'] }).mockResolvedValue([]);
+  vi.spyOn(apiClient, 'get').mockResolvedValue([]);
   const post = vi.spyOn(apiClient, 'post').mockRejectedValue(new Error('Order result unknown'));
-  const { rerender } = render(<CNYTopUp method="alipay" onBalanceChange={onBalanceChange} />);
+  const { rerender } = render(<CNYTopUp method="alipay" config={both} onBalanceChange={onBalanceChange} />);
   fireEvent.change(await screen.findByLabelText('充值金额'), { target: { value: '12.37' } });
 
   async function submit() {
@@ -67,9 +68,9 @@ it('keeps an uncertain order retry tied to its original payment method after swi
   }
 
   await submit();
-  rerender(<CNYTopUp method="wxpay" onBalanceChange={onBalanceChange} />);
+  rerender(<CNYTopUp method="wxpay" config={both} onBalanceChange={onBalanceChange} />);
   await submit();
-  rerender(<CNYTopUp method="alipay" onBalanceChange={onBalanceChange} />);
+  rerender(<CNYTopUp method="alipay" config={both} onBalanceChange={onBalanceChange} />);
   await submit();
   const bodies = post.mock.calls.map(([, body]) => body as { idempotency_key: string });
   expect(bodies).toHaveLength(3);
@@ -80,8 +81,23 @@ it('keeps an uncertain order retry tied to its original payment method after swi
 });
 
 it('does not enforce a retail maximum when the server omits it', async () => {
-  vi.spyOn(apiClient, 'get').mockResolvedValueOnce({ enabled: true, min_cny: '0.01', cny_per_u: '7', methods: ['alipay'] }).mockResolvedValueOnce([]);
-  render(<CNYTopUp method="alipay" onBalanceChange={onBalanceChange} />);
+  vi.spyOn(apiClient, 'get').mockResolvedValueOnce([]);
+  render(<CNYTopUp method="alipay" config={{ enabled: true, min_cny: '0.01', cny_per_u: '7', methods: ['alipay'] }} onBalanceChange={onBalanceChange} />);
   fireEvent.change(await screen.findByLabelText('充值金额'), { target: { value: '600.00' } });
   expect(screen.getByRole('button', { name: '创建充值订单' })).toBeEnabled();
+});
+
+it('renders an Alipay QR and jump link while keeping disabled history read-only', async () => {
+  vi.spyOn(apiClient, 'get').mockResolvedValue([{
+    order_no: 'CNY-alipay', method: 'alipay', status: 'pending', amount_cny: '10.00', credit_u: '1.369863',
+    checkout_url: 'https://mclient.alipay.com/pay', checkout_qr: 'https://qr.alipay.com/pay', created_at: Date.now()/1000,
+  }]);
+  const { rerender } = render(<CNYTopUp method="alipay" config={alipay} onBalanceChange={onBalanceChange} />);
+  expect(await screen.findByRole('img', { name: '付款二维码' })).toBeVisible();
+  expect(screen.getByRole('link', { name: '前往支付宝付款' })).toHaveAttribute('href', 'https://mclient.alipay.com/pay');
+  rerender(<CNYTopUp method="alipay" config={{ enabled: false }} historyOnly onBalanceChange={onBalanceChange} />);
+  expect(await screen.findByText('人民币充值记录')).toBeVisible();
+  expect(screen.getByText('¥10.00')).toBeVisible();
+  expect(screen.queryByRole('link', { name: '前往支付宝付款' })).not.toBeInTheDocument();
+  expect(screen.queryByRole('img', { name: '付款二维码' })).not.toBeInTheDocument();
 });

@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
-  "release_commit": "92bc09408e44061bc68a369922f315ccd5ada3b4",
+  "release_commit": "3b84b1f7efbd5768b342ffa372d2124d64e2cc6c",
   "source_repository": "https://github.com/ffff582/ztapi-source",
-  "source_tag": "production-92bc09408e44061bc68a369922f315ccd5ada3b4",
+  "source_tag": "production-3b84b1f7efbd5768b342ffa372d2124d64e2cc6c",
   "files": [
     {
       "path": ".dockerignore",
@@ -51,7 +51,7 @@
     },
     {
       "path": "MODIFICATIONS.md",
-      "sha256": "0267822a29e985ff9d9aec34dca71b7a90245671dcf4ac934d06e481f4f70ab4",
+      "sha256": "a244332a87eede02c7dad3be26d1c6193cf5d6a34f1b0ddb4113c65acfdfcb90",
       "size": 695
     },
     {
@@ -66,7 +66,7 @@
     },
     {
       "path": "SOURCE-OFFER.md",
-      "sha256": "1b768767a2c5126bba4d35a05dd2edb23b17e57ec68e6a8aa1b089aa35f8f2a3",
+      "sha256": "40783e98980def7b8a1df2e296fbf4d7c93a7460235e353ee1f879438df699df",
       "size": 942
     },
     {
@@ -1961,13 +1961,13 @@
     },
     {
       "path": "server/controller/topup_cny.go",
-      "sha256": "0a904fa5e831ff945d39372b66a4d026bace2eb60c386ddd0d2a95f89811f66a",
-      "size": 10541
+      "sha256": "a7810c89df31b4fbdaac47b3b85c03cb4949d8e05c28c9f825d33c9b3e613bfb",
+      "size": 11047
     },
     {
       "path": "server/controller/topup_cny_test.go",
-      "sha256": "d3f1ea76b32099162aa1307cee6a2197a2e4c9cee3f86a9a898001cf9f704e5b",
-      "size": 7258
+      "sha256": "f2cfd2e7984a918c65972a42ac39556f4c77bd8492bebb67cb467ac0925cf074",
+      "size": 8424
     },
     {
       "path": "server/controller/topup_creem.go",
@@ -7286,13 +7286,23 @@
     },
     {
       "path": "server/service/cny_topup_gateway.go",
-      "sha256": "fd66de8ae16164bdeaabc84eba5a6a7818d52a403d6766e010eb4b65c6d01682",
-      "size": 10019
+      "sha256": "3067cee115dac2c2797802bc67decec691cbd8c6e0e57f7f5547b5fcd63631bf",
+      "size": 10981
     },
     {
       "path": "server/service/cny_topup_gateway_test.go",
       "sha256": "1dae61e9ff4b19c7fa22f0ebe12562575aed420c7a5d9ba84277530043b26f93",
       "size": 9878
+    },
+    {
+      "path": "server/service/cny_topup_rsa.go",
+      "sha256": "855f7947455b3b9d71aa09cc01fcc3ed3f9f958061aab3121ff2d766bccaf6af",
+      "size": 13829
+    },
+    {
+      "path": "server/service/cny_topup_rsa_test.go",
+      "sha256": "a3082e6b284392e0db735ef0ac7fc027cd59e51abbfe09b33476792f398aec29",
+      "size": 11003
     },
     {
       "path": "server/service/codex_credential_refresh.go",
@@ -14351,8 +14361,8 @@
     },
     {
       "path": "web/console/src/api/client.auth-errors.test.ts",
-      "sha256": "e1614ca73ceb9f7a887e9e0d4dd91b3391c9c673aa473994629037d1ceb10951",
-      "size": 1648
+      "sha256": "c1e0fd204c613e3c72851b51622e282f38041590f315d224b364a26b7dc9fc5b",
+      "size": 4076
     },
     {
       "path": "web/console/src/api/client.cache.test.ts",
@@ -14366,8 +14376,8 @@
     },
     {
       "path": "web/console/src/api/client.ts",
-      "sha256": "128e36260d15a59a88186186ee5e4aabb52edfb8c27e925752bfafc869efa62e",
-      "size": 13534
+      "sha256": "c152782d31128c17d61fa097168e6f7eec370e68c2028e59ffddcc98c9632120",
+      "size": 14579
     },
     {
       "path": "web/console/src/api/contracts.embeddings.test.ts",
@@ -14606,8 +14616,8 @@
     },
     {
       "path": "web/console/src/features/auth/ForgotPasswordPage.tsx",
-      "sha256": "c8661df38262cf7d92d34c20d100278e4110f1d8f388a671a00601781ea16eb3",
-      "size": 2879
+      "sha256": "14283a74e297649f684a33c23cf3a717cd163e9b65cb443aba875564b745fa90",
+      "size": 2882
     },
     {
       "path": "web/console/src/features/auth/InlineNotice.tsx",
@@ -14616,8 +14626,8 @@
     },
     {
       "path": "web/console/src/features/auth/LoginPage.tsx",
-      "sha256": "e95e7226dda3ae5c2093a76ecd579e272e59b9ae150b3157045c52162249f38d",
-      "size": 5388
+      "sha256": "c11eb16afc8c850604827575dfa37cd905f090182a8113ed4277f99014ffbc04",
+      "size": 5421
     },
     {
       "path": "web/console/src/features/auth/PasswordField.tsx",
@@ -14636,8 +14646,8 @@
     },
     {
       "path": "web/console/src/features/auth/ResetPasswordPage.tsx",
-      "sha256": "cbdc1c9e8840a03fca84292eccc735f3a92056dba845bb9ea77f79053f7cc828",
-      "size": 3711
+      "sha256": "caec0110b1f605b4bc48a1900c24d88a67d772520dfcea375224672af365e4a7",
+      "size": 3714
     },
     {
       "path": "web/console/src/features/auth/auth-components.test.tsx",
@@ -14651,8 +14661,8 @@
     },
     {
       "path": "web/console/src/features/auth/auth.test.tsx",
-      "sha256": "c07454f331f474143921a2080766b8a69cab2b1e03e76f1530c63f42780246a1",
-      "size": 51412
+      "sha256": "8eb216705c79f6e4320c03ae269dc8143111d873a9aecdc8ffc9534764783234",
+      "size": 52532
     },
     {
       "path": "web/console/src/features/auth/return-to.test.ts",
@@ -15306,18 +15316,18 @@
     },
     {
       "path": "web/console/src/features/wallet/CNYTopUp.test.tsx",
-      "sha256": "b30495610d24b944c9fd377180d5d251b2a62f1f295ce6938185dc839cf3c37a",
-      "size": 5495
+      "sha256": "1e2c6a2f50317f9feb8ea9dcf51f7ea324ab49ab83abc4b70597dd2ab8df74d4",
+      "size": 6520
     },
     {
       "path": "web/console/src/features/wallet/CNYTopUp.tsx",
-      "sha256": "cf19795b8eaa7e1389221acd81f3a38c896f7a192f76c5b31b675cc4a4f20303",
-      "size": 8509
+      "sha256": "f305403d6b9cb1b21c9e040d7c999f6f58fa821f50db60eda2c9a808de698b37",
+      "size": 8577
     },
     {
       "path": "web/console/src/features/wallet/PendingSettlements.browser.mjs",
-      "sha256": "c0a30648215b1c3a83f209cdf1a2249fbb46f10f37c5b2d2c604ab3b2391024a",
-      "size": 10824
+      "sha256": "73e163d1372219b720366d32b9e8f2576e98416a8c446e07f3a7dac08eb5956f",
+      "size": 10772
     },
     {
       "path": "web/console/src/features/wallet/PendingSettlements.test.tsx",
@@ -15346,13 +15356,13 @@
     },
     {
       "path": "web/console/src/features/wallet/WalletPage.test.tsx",
-      "sha256": "251b03d6aa8d83e59e840bfff3328db0e623a38e68067ae893106a294e42c3ba",
-      "size": 13118
+      "sha256": "dd093df652cf0246bfd9c15051176215173445a78dc7ab1fde3df9678910b684",
+      "size": 14885
     },
     {
       "path": "web/console/src/features/wallet/WalletPage.tsx",
-      "sha256": "16efba3d633ad5a0b46940909eee695de7a1efb135e02983d3b6db3295342011",
-      "size": 18278
+      "sha256": "3825a09d36b7e6878484fd51a7df1b61762872e45e7c17006ced69e4fc89fc62",
+      "size": 19037
     },
     {
       "path": "web/console/src/features/wallet/cny-topup.css",
@@ -15376,8 +15386,8 @@
     },
     {
       "path": "web/console/src/i18n/locale.tsx",
-      "sha256": "d276cebf5c8a9c77d76964d1c3d4facf220af138cd19d2ab4f1cad55569e80d5",
-      "size": 113790
+      "sha256": "69e8f6e402959afa7e2b5b83691adda4f96d113ef49d02503fba07766496f605",
+      "size": 114405
     },
     {
       "path": "web/console/src/main.tsx",

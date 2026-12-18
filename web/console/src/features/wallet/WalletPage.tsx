@@ -15,7 +15,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { apiClient } from '../../api/client';
 import { copyTextToClipboard } from '../../utils/clipboard';
 import { AccountBalance, formatAccountUnits } from './AccountBalance';
-import { CNYTopUp, type CNYPaymentMethod } from './CNYTopUp';
+import { CNYTopUp, type CNYPaymentMethod, type CNYTopUpConfig } from './CNYTopUp';
 import { PendingSettlements } from './PendingSettlements';
 import { TopUpHistory, formatTopUpTime } from './TopUpHistory';
 import {
@@ -77,6 +77,11 @@ function formatCountdown(seconds: number) {
 export function WalletPage() {
   const { locale, t } = useLocale();
   const [method, setMethod] = useState<'usdt' | CNYPaymentMethod>('usdt');
+  const [cnyConfig, setCNYConfig] = useState<CNYTopUpConfig | null>();
+  const methods = cnyConfig?.enabled && Array.isArray(cnyConfig.methods) ? cnyConfig.methods : [];
+  const alipayEnabled = methods.includes('alipay');
+  const wechatEnabled = methods.includes('wxpay');
+  const cnyEnabled = alipayEnabled || wechatEnabled;
   const [pageState, setPageState] = useState<PageState>('loading');
   const [configuration, setConfiguration] = useState<USDTTopUpInfo | null>(null);
   const [amount, setAmount] = useState('');
@@ -89,6 +94,16 @@ export function WalletPage() {
   const [cnyBalanceVersion, setCNYBalanceVersion] = useState(0);
   const refreshCNYBalance = useCallback(() => setCNYBalanceVersion((version) => version + 1), []);
   const pollingRef = useRef(false);
+
+  useEffect(() => {
+    let active = true;
+    void apiClient.get<CNYTopUpConfig>('/user/topup/cny/info').then((next) => {
+      if (active) setCNYConfig(next);
+    }).catch(() => {
+      if (active) setCNYConfig(null);
+    });
+    return () => { active = false; };
+  }, []);
 
   const commitOrder = useCallback((nextOrder: USDTTopUpOrder) => {
     setOrder(nextOrder);
@@ -455,18 +470,19 @@ export function WalletPage() {
           <input type="radio" name="wallet-recharge-method" checked={method === 'usdt'} onChange={() => setMethod('usdt')} />
           <span><WalletCards aria-hidden="true" size={16} />USDT</span>
         </label>
-        <label>
+        {alipayEnabled && <label>
           <input type="radio" name="wallet-recharge-method" checked={method === 'alipay'} onChange={() => setMethod('alipay')} />
           <span><CreditCard aria-hidden="true" size={16} />{t('支付宝')}</span>
-        </label>
-        <label>
+        </label>}
+        {wechatEnabled && <label>
           <input type="radio" name="wallet-recharge-method" checked={method === 'wxpay'} onChange={() => setMethod('wxpay')} />
           <span><Smartphone aria-hidden="true" size={16} />{t('微信支付')}</span>
-        </label>
+        </label>}
       </fieldset>
       {usdtPanel}
-      <div hidden={method === 'usdt'}>
-        <CNYTopUp method={method === 'usdt' ? 'alipay' : method} onBalanceChange={refreshCNYBalance} />
+      <div hidden={cnyEnabled && method === 'usdt'}>
+        <CNYTopUp method={method === 'usdt' ? (alipayEnabled ? 'alipay' : 'wxpay') : method}
+          config={cnyConfig} historyOnly={!cnyEnabled} onBalanceChange={refreshCNYBalance} />
       </div>
     </div>
   );

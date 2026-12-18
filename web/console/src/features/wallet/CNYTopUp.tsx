@@ -18,7 +18,7 @@ type Order = {
   method: CNYPaymentMethod;
   created_at: number;
 };
-type Config = { enabled: true; min_cny: string; max_cny?: string; cny_per_u: string; methods: CNYPaymentMethod[] } | { enabled: false };
+export type CNYTopUpConfig = { enabled: true; min_cny: string; max_cny?: string; cny_per_u: string; methods: CNYPaymentMethod[] } | { enabled: false };
 
 const ordersPath = '/user/topup/cny/orders';
 const centAmount = /^\d{1,8}(\.\d{1,2})?$/;
@@ -36,9 +36,10 @@ function safeCheckout(value: string) {
   }
 }
 
-export function CNYTopUp({ method, onBalanceChange }: { method: CNYPaymentMethod; onBalanceChange: () => void }) {
+export function CNYTopUp({ method, config, historyOnly = false, onBalanceChange }: {
+  method: CNYPaymentMethod; config: CNYTopUpConfig | null | undefined; historyOnly?: boolean; onBalanceChange: () => void;
+}) {
   const { t } = useLocale();
-  const [config, setConfig] = useState<Config | null>();
   const [orders, setOrders] = useState<Order[]>([]);
   const [amount, setAmount] = useState('');
   const [submitting, setSubmitting] = useState(false);
@@ -48,16 +49,6 @@ export function CNYTopUp({ method, onBalanceChange }: { method: CNYPaymentMethod
   const draft = useRef<Partial<Record<CNYPaymentMethod, { amount: string; key: string; orderNo?: string }>>>({});
   const previous = useRef<Order[]>([]);
   const awaitingRecentPayment = orders.some((order) => order.status === 'pending' && order.created_at > Date.now() / 1000 - 1800);
-
-  useEffect(() => {
-    let alive = true;
-    void apiClient.get<Config>('/user/topup/cny/info').then((next) => {
-      if (alive) setConfig(next);
-    }).catch(() => {
-      if (alive) setConfig(null);
-    });
-    return () => { alive = false; };
-  }, []);
 
   useEffect(() => {
     if (!config) return;
@@ -91,7 +82,7 @@ export function CNYTopUp({ method, onBalanceChange }: { method: CNYPaymentMethod
   }, [config, onBalanceChange, awaitingRecentPayment, refreshKey]);
 
   const amountValid = config?.enabled && centAmount.test(amount) && Number(amount) >= Number(config.min_cny) && (!config.max_cny || Number(amount) <= Number(config.max_cny));
-  const methodEnabled = config?.enabled && Array.isArray(config.methods) && config.methods.includes(method);
+  const methodEnabled = !historyOnly && config?.enabled && Array.isArray(config.methods) && config.methods.includes(method);
 
   async function create(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -118,15 +109,16 @@ export function CNYTopUp({ method, onBalanceChange }: { method: CNYPaymentMethod
     }
   }
 
+  if (historyOnly && orders.length === 0) return null;
   return (
     <section className="console-panel cny-topup" aria-labelledby="cny-topup-heading">
       <div className="console-panel__heading">
         <CreditCard aria-hidden="true" size={20} />
-        <h2 id="cny-topup-heading">{t(methodLabels[method])}</h2>
+        <h2 id="cny-topup-heading">{t(historyOnly ? '人民币充值记录' : methodLabels[method])}</h2>
       </div>
       {config === undefined && <p className="console-field__help" aria-live="polite">{t('正在加载充值配置...')}</p>}
       {config === null && <p className="console-alert" role="alert">{t('充值配置加载失败，请稍后重试。')}</p>}
-      {config && !methodEnabled && <p className="console-field__help">{t('该支付方式暂不可用。')}</p>}
+      {!historyOnly && config && !methodEnabled && <p className="console-field__help">{t('该支付方式暂不可用。')}</p>}
       {config?.enabled && methodEnabled && (
         <form className="cny-topup__form" onSubmit={(event) => void create(event)}>
           <div className="console-field">
@@ -150,7 +142,7 @@ export function CNYTopUp({ method, onBalanceChange }: { method: CNYPaymentMethod
       </button>}
       {orders.length > 0 && <ul className="cny-topup__orders" aria-live="polite">
         {orders.map((order) => {
-          const canPay = config?.enabled && order.status === 'pending';
+          const canPay = !historyOnly && config?.enabled && Array.isArray(config.methods) && config.methods.includes(order.method) && order.status === 'pending';
           const checkout = canPay ? safeCheckout(order.checkout_url) : null;
           const qr = canPay ? order.checkout_qr : undefined;
           return <li key={order.order_no}>
@@ -158,7 +150,7 @@ export function CNYTopUp({ method, onBalanceChange }: { method: CNYPaymentMethod
             <dl><div><dt>{t('应付金额')}</dt><dd>¥{order.amount_cny}</dd></div>
               <div><dt>{t('订单额度')}</dt><dd>{order.credit_u} U</dd></div></dl>
             {checkout && <a className="console-button" href={checkout} target="_blank" rel="noopener noreferrer">
-              {t('前往付款')}<ExternalLink aria-hidden="true" size={16} />
+              {t(order.method === 'alipay' ? '前往支付宝付款' : '前往付款')}<ExternalLink aria-hidden="true" size={16} />
             </a>}
             {qr && <div className="cny-topup__qr">
               <QRCodeSVG value={qr} size={160} marginSize={4} role="img" aria-label={t('付款二维码')} />
