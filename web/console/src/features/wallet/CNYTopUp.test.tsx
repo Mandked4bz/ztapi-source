@@ -54,7 +54,8 @@ it('does not silently substitute an enabled method for the selected unavailable 
   expect(screen.queryByRole('button', { name: '创建充值订单' })).not.toBeInTheDocument();
   rerender(<CNYTopUp method="alipay" config={alipay} onBalanceChange={onBalanceChange} />);
   expect(screen.getByLabelText('充值金额')).toBeVisible();
-  expect(screen.getByRole('link', { name: '退款请联系平台客服' })).toHaveAttribute('href', 'https://t.me/gan66');
+  expect(screen.queryByText('退款请联系平台客服')).not.toBeInTheDocument();
+  expect(document.querySelector('a[href*="t.me/gan66"]')).toBeNull();
 });
 
 it('keeps an uncertain order retry tied to its original payment method after switching', async () => {
@@ -94,10 +95,27 @@ it('renders an Alipay QR and jump link while keeping disabled history read-only'
   }]);
   const { rerender } = render(<CNYTopUp method="alipay" config={alipay} onBalanceChange={onBalanceChange} />);
   expect(await screen.findByRole('img', { name: '付款二维码' })).toBeVisible();
-  expect(screen.getByRole('link', { name: '前往支付宝付款' })).toHaveAttribute('href', 'https://mclient.alipay.com/pay');
+  expect(screen.getByRole('link', { name: '打开收银台页面' })).toHaveAttribute('href', 'https://mclient.alipay.com/pay');
   rerender(<CNYTopUp method="alipay" config={{ enabled: false }} historyOnly onBalanceChange={onBalanceChange} />);
   expect(await screen.findByText('人民币充值记录')).toBeVisible();
   expect(screen.getByText('¥10.00')).toBeVisible();
-  expect(screen.queryByRole('link', { name: '前往支付宝付款' })).not.toBeInTheDocument();
+  expect(screen.queryByRole('link', { name: '打开收银台页面' })).not.toBeInTheDocument();
   expect(screen.queryByRole('img', { name: '付款二维码' })).not.toBeInTheDocument();
+});
+
+it('offers exact integer-U presets within the limits and floors the estimated quota', async () => {
+  vi.spyOn(apiClient, 'get').mockResolvedValue([]);
+  const config: CNYTopUpConfig = { enabled: true, min_cny: '10.00', max_cny: '140.00', cny_per_u: '7', methods: ['alipay'] };
+  const { rerender } = render(<CNYTopUp method="alipay" config={config} quotaPerUnit={500000} onBalanceChange={onBalanceChange} />);
+  await screen.findByRole('button', { name: '¥70 (10 U)' });
+  expect(screen.getByRole('button', { name: '¥14 (2 U)' })).toBeVisible();
+  expect(screen.queryByRole('button', { name: '¥350 (50 U)' })).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: '¥70 (10 U)' }));
+  expect(screen.getByLabelText('充值金额')).toHaveValue('70.00');
+  expect(screen.getByText('支付 ¥70.00，实际到账 10.00 U')).toBeVisible();
+  fireEvent.change(screen.getByLabelText('充值金额'), { target: { value: '10.00' } });
+  expect(screen.getByText('支付 ¥10.00，实际到账 1.42857 U')).toBeVisible();
+  rerender(<CNYTopUp method="alipay" config={{ ...config, cny_per_u: '7.333' }} quotaPerUnit={500000} onBalanceChange={onBalanceChange} />);
+  expect(screen.queryByRole('button', { name: '¥14.666 (2 U)' })).not.toBeInTheDocument();
+  expect(screen.getByRole('button', { name: '¥73.33 (10 U)' })).toBeVisible();
 });

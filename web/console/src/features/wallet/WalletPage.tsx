@@ -92,6 +92,7 @@ export function WalletPage() {
   const [copied, setCopied] = useState<'amount' | 'address' | null>(null);
   const [countdown, setCountdown] = useState(0);
   const [cnyBalanceVersion, setCNYBalanceVersion] = useState(0);
+  const [quotaPerUnit, setQuotaPerUnit] = useState<number | null>(null);
   const refreshCNYBalance = useCallback(() => setCNYBalanceVersion((version) => version + 1), []);
   const pollingRef = useRef(false);
 
@@ -448,7 +449,6 @@ export function WalletPage() {
           )}
         </div>
       )}
-      <TopUpHistory key={`${order?.trade_no ?? ''}:${order?.status ?? ''}`} />
     </div>
   );
 
@@ -462,8 +462,7 @@ export function WalletPage() {
         <p>{t('为当前 ZTAPI 账户充值。')}</p>
       </header>
 
-      <AccountBalance refreshKey={`${order?.trade_no ?? ''}:${order?.status ?? ''}:${cnyBalanceVersion}`} />
-      <PendingSettlements />
+      <AccountBalance refreshKey={`${order?.trade_no ?? ''}:${order?.status ?? ''}:${cnyBalanceVersion}`} onQuotaPerUnit={setQuotaPerUnit} />
 
       <fieldset className="wallet-method-switch" aria-label={t('充值方式')}>
         <label>
@@ -482,8 +481,12 @@ export function WalletPage() {
       {usdtPanel}
       <div hidden={cnyEnabled && method === 'usdt'}>
         <CNYTopUp method={method === 'usdt' ? (alipayEnabled ? 'alipay' : 'wxpay') : method}
-          config={cnyConfig} historyOnly={!cnyEnabled} onBalanceChange={refreshCNYBalance} />
+          config={cnyConfig} historyOnly={!cnyEnabled} onBalanceChange={refreshCNYBalance} quotaPerUnit={quotaPerUnit} />
       </div>
+      <div hidden={method !== 'usdt'}>
+        <TopUpHistory key={`${order?.trade_no ?? ''}:${order?.status ?? ''}`} />
+      </div>
+      <PendingSettlements />
     </div>
   );
 }

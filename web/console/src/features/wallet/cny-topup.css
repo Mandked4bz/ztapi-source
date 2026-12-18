@@ -1,11 +1,19 @@
 .cny-topup { min-width: 0; }
-.cny-topup__form { display: grid; gap: 1rem; max-width: 28rem; }
-.cny-topup__form > button { justify-self: start; }
-.cny-topup > .console-button { margin-top: .75rem; }
+.cny-topup__form { display: grid; gap: 1rem; min-width: 0; }
+.cny-topup__presets { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.cny-topup__presets button { min-width: 0; white-space: normal; overflow-wrap: anywhere; border-radius: 6px; }
+.cny-topup__presets button[aria-pressed="true"] { border-color: var(--border-focus); background: var(--surface); color: var(--text); }
+.cny-topup__payment, .cny-topup__checkout { display: grid; gap: 12px; min-width: 0; }
+.cny-topup__checkout .wallet-order__status { margin-right: 0; }
+.cny-topup__checkout dl { display: flex; flex-wrap: wrap; gap: 12px 24px; margin: 10px 0 0; }
+.cny-topup__checkout dd { margin: 4px 0 0; font-size: var(--fs-lg); font-weight: 600; font-variant-numeric: tabular-nums; }
 .cny-topup__orders { padding: 0; margin: 1rem 0 0; list-style: none; }
 .cny-topup__orders li { border-top: 1px solid var(--border, #313641); padding: .8rem 0; }
 .cny-topup__id { display: block; margin-top: .25rem; font-size: .85rem; overflow-wrap: anywhere; }
 .cny-topup__orders dl { display: flex; flex-wrap: wrap; column-gap: 1.5rem; row-gap: .5rem; margin: .65rem 0; }
 .cny-topup__orders dd { margin: .2rem 0 0; font-variant-numeric: tabular-nums; }
-.cny-topup__qr { display: grid; justify-items: start; gap: .4rem; margin-top: .75rem; }
-.cny-topup__qr svg { display: block; max-width: 100%; height: auto; }
+.cny-topup__qr { display: grid; justify-items: center; gap: .5rem; margin-top: .75rem; text-align: center; }
+.cny-topup__qr svg { display: block; max-width: 100%; height: auto; background: #fff; border-radius: 6px; }
+@media (max-width: 480px) {
+  .cny-topup__presets { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}

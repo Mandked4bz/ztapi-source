@@ -46,16 +46,16 @@ try {
         case '/api/user/topup/info': return respond({ enable_usdt_trc20_topup: true,
           usdt_trc20_network: 'tron-mainnet', usdt_trc20_asset: 'USDT', usdt_trc20_min_topup: 10, usdt_trc20_order_ttl_seconds: 600 });
         case '/api/user/topup/self': return respond({ page: 1, page_size: 5, total: 0, items: [] });
-        case '/api/user/topup/cny/info': return respond(cnyEnabled ? { enabled: true, min_cny: '1.00', max_cny: '50.00', cny_per_u: '6.67', methods: ['alipay', 'wxpay'] } : { enabled: false });
+        case '/api/user/topup/cny/info': return respond(cnyEnabled ? { enabled: true, min_cny: '10.00', max_cny: '2000.00', cny_per_u: '7', methods: ['alipay'] } : { enabled: false });
         case '/api/user/topup/cny/orders': {
           if (route.request().method() === 'POST') {
             const body = route.request().postDataJSON();
             assert.equal(body.amount_cny, '12.37');
-            assert.equal(body.method, 'wxpay');
+            assert.equal(body.method, 'alipay');
             assert.match(body.idempotency_key, /^[a-f0-9-]{36}$/);
-            cnyOrder = { order_no: 'CNY-fixture-browser', amount_cny: '12.37', credit_u: '1.854572', method: 'wxpay',
+            cnyOrder = { order_no: 'CNY-fixture-browser', amount_cny: '12.37', credit_u: '1.76714', method: 'alipay',
               status: 'pending', checkout_url: qrOnly ? '' : 'https://checkout.example.test/synthetic',
-              checkout_qr: qrOnly ? 'weixin://wxpay/bizpayurl/up?pr=fixture' : '', created_at: Date.now() / 1000 };
+              checkout_qr: qrOnly ? 'https://checkout.example.test/qr' : '', created_at: Date.now() / 1000 };
             return respond(cnyOrder);
           }
           if (cnyOrder?.status === 'paid') cnyPaidReads += 1;
@@ -86,6 +86,13 @@ try {
     await expect(holds.getByText('待核账', { exact: true })).toBeVisible();
     await expect(holds.getByText('2.50 U', { exact: true })).toHaveCount(2);
     await expect(page.getByRole('region', { name: '账户余额' }).getByText('10.00 U')).toBeVisible();
+    const assertPendingBelow = async (panel) => {
+      await expect(panel).toBeVisible();
+      const panelBox = await panel.boundingBox();
+      const holdBox = await holds.boundingBox();
+      assert.ok(panelBox && holdBox && holdBox.y >= panelBox.y + panelBox.height - 1, 'pending reservations must follow the recharge panel');
+    };
+    await assertPendingBelow(page.locator('.wallet-method-panel'));
     const layout = await page.evaluate(() => {
       const issues = [];
       if (document.documentElement.scrollWidth > window.innerWidth + 1) issues.push('page overflow');
@@ -126,29 +133,35 @@ try {
     const wechat = methods.getByRole('radio', { name: '微信支付' });
     await expect(methods.getByRole('radio')).toHaveCount(1);
     await expect(methods.getByRole('radio', { name: '人民币' })).toHaveCount(0);
-    await expect(page.getByRole('region', { name: '支付宝' })).toHaveCount(0);
+    await expect(page.getByRole('region', { name: '支付宝', exact: true })).toHaveCount(0);
     await expect(alipay).toHaveCount(0);
     await expect(wechat).toHaveCount(0);
     cnyEnabled = true;
     await page.reload();
     await expect(page.getByRole('radio', { name: 'USDT' })).toBeChecked();
-    await expect(methods.getByRole('radio')).toHaveCount(3);
+    await expect(methods.getByRole('radio')).toHaveCount(2);
+    await expect(wechat).toHaveCount(0);
     await page.getByLabel('充值数量').fill('25');
     await alipay.check();
-    await page.getByRole('region', { name: '支付宝' }).getByLabel('充值金额').fill('12.37');
-    await wechat.check();
-    const cny = page.getByRole('region', { name: '微信支付' });
+    await assertPendingBelow(page.getByRole('region', { name: '支付宝', exact: true }));
+    const cny = page.getByRole('region', { name: '支付宝', exact: true });
+    await cny.getByRole('button', { name: '¥70 (10 U)' }).click();
+    await expect(cny.getByText('支付 ¥70.00，实际到账 10.00 U')).toBeVisible();
+    await cny.getByLabel('充值金额').fill('12.37');
+    await expect(cny.getByText('支付 ¥12.37，实际到账 1.76714 U')).toBeVisible();
+    await expect(cny.getByText('退款请联系平台客服')).toHaveCount(0);
+    await expect(cny.locator('a[href*="t.me/gan66"]')).toHaveCount(0);
     await expect(page.getByLabel('充值数量')).toBeHidden();
     await expect(cny.getByLabel('充值金额')).toHaveValue('12.37');
     await cny.getByRole('button', { name: '创建充值订单' }).click();
-    await expect(cny.getByText('¥12.37')).toBeVisible();
-    await expect(cny.getByText('1.854572 U')).toBeVisible();
-    const checkout = cny.getByRole('link', { name: '前往付款' });
+    await expect(cny.getByText('¥12.37', { exact: true })).toBeVisible();
+    await expect(cny.getByText('1.76714 U', { exact: true })).toBeVisible();
+    const checkout = cny.getByRole('link', { name: '打开收银台页面' });
     const qr = cny.getByRole('img', { name: '付款二维码' });
     if (qrOnly) {
       await expect(qr).toBeVisible();
       await expect(qr.locator('path').first()).toBeVisible();
-      await expect(checkout).toHaveCount(0);
+      await expect(checkout).toHaveAttribute('href', 'https://checkout.example.test/qr');
     } else {
       await expect(checkout).toHaveAttribute('href', 'https://checkout.example.test/synthetic');
       await checkout.click({ trial: true });
@@ -162,9 +175,9 @@ try {
     await expect(page.getByLabel('充值数量')).toHaveValue('25');
     cnyOrder = { ...cnyOrder, status: 'paid', checkout_url: '', checkout_qr: '' };
     await expect.poll(() => cnyPaidReads).toBeGreaterThan(0);
-    await wechat.check();
+    await alipay.check();
     await expect(cny.getByText('充值已到账')).toBeVisible();
-    await expect(cny.getByRole('link', { name: '前往付款' })).toHaveCount(0);
+    await expect(cny.getByRole('link', { name: '打开收银台页面' })).toHaveCount(0);
     await expect(qr).toHaveCount(0);
     assert.deepEqual(errors, []);
     report.viewports.push({ ...viewport, screenshot, cnyScreenshot, status: 'passed' });

@@ -93,10 +93,18 @@ describe('WalletPage', () => {
     render(<WalletPage />);
     await act(async () => undefined);
     expect(screen.getByRole('radio', { name: 'USDT' })).toBeChecked();
+    const pending = screen.getByRole('region', { name: '待核账预留' });
+    const comesBefore = (element: HTMLElement, next: HTMLElement) =>
+      expect(element.compareDocumentPosition(next) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    comesBefore(screen.getByRole('region', { name: '账户余额' }), screen.getByRole('group', { name: '充值方式' }));
+    comesBefore(screen.getByLabelText('充值数量'), pending);
+    comesBefore(screen.getByRole('region', { name: '充值记录' }), pending);
     expect(screen.queryByRole('radio', { name: '微信支付' })).not.toBeInTheDocument();
     if (enabled) {
       fireEvent.click(await screen.findByRole('radio', { name: '支付宝' }));
       expect(screen.getByLabelText('充值金额')).toBeVisible();
+      comesBefore(screen.getByRole('region', { name: '支付宝' }), pending);
+      expect(pending).toBeVisible();
       expect(screen.getByText('¥10.00 - ¥2000.00 · 1 U = ¥7.30')).toBeVisible();
     } else {
       expect(screen.queryByRole('radio', { name: '支付宝' })).not.toBeInTheDocument();
