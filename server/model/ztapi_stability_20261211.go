@@ -118,41 +118,8 @@ func ValidateZTAPIStabilityAlternatePrice20261211(config int, source, retail str
 	return nil
 }
 
-// Vision is a catalog declaration for these exact published identities, not a
-// claim that their individual supplier routes have been live-tested.
-var ztapiVisionPublicAliases20261211 = map[string]string{
-	"claude-opus-5-5":         "zt-claude-opus-5.5",
-	"claude-opus-5":           "zt-claude-opus-5",
-	"claude-opus-4-8":         "zt-claude-opus-4.8",
-	"claude-opus-4-7":         "zt-claude-opus-4.7",
-	"claude-opus-4-6":         "zt-claude-opus-4.6",
-	"claude-sonnet-5-5":       "zt-claude-sonnet-5.5",
-	"claude-sonnet-5":         "zt-claude-sonnet-5",
-	"claude-sonnet-4-6":       "zt-claude-sonnet-4.6",
-	"claude-haiku-5-5":        "zt-claude-haiku-5.5",
-	"claude-fable-5":          "zt-claude-fable-5",
-	"claude-fable-5-1":        "zt-claude-fable-5-1",
-	"claude-fable-5-2":        "zt-claude-fable-5-2",
-	"gpt-6.2-astra":           "zt-gpt-6.2-astra",
-	"gpt-6.2-sol":             "zt-gpt-6.2-sol",
-	"gpt-6.1-terra":           "zt-gpt-6.1-terra",
-	"gpt-6.1-sol":             "zt-gpt-6.1-sol",
-	"gpt-6-astra":             "zt-gpt-6-astra",
-	"gpt-6-sol":               "zt-gpt-6-sol",
-	"gpt-6-luna":              "zt-gpt-6-luna",
-	"gpt-5.6-terra":           "zt-gpt-5.6-terra",
-	"gpt-5.6-sol":             "zt-gpt-5.6-sol",
-	"gpt-5.6-luna":            "zt-gpt-5.6-luna",
-	"kimi-k3.1-pro":           "zt-kimi-k3.1-pro",
-	"kimi-k3.1-pro-highspeed": "zt-kimi-k3.1-pro-highspeed",
-	"kimi-k3":                 "zt-kimi-k3",
-	"glm-5.3":                 "zt-glm-5.3",
-	"glm-5.3-flash":           "zt-glm-5.3-flash",
-}
-
 func (p ZTAPIRuntimePublication) supportsVision20261211() bool {
-	alias, declared := ztapiVisionPublicAliases20261211[p.SourceModel]
-	return declared && p.Modality == ZTAPIModalityText && alias == p.PublicName
+	return p.Modality == ZTAPIModalityText && common.ZTAPIRC70SupportsVision(p.PublicName, p.SourceModel)
 }
 
 func (p ZTAPIRuntimePublication) VisionInlineInputChannelIDs() []int {

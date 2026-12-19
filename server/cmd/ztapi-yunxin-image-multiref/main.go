@@ -55,6 +55,18 @@ func main() {
 	if flag.NArg() != 0 {
 		fail(errors.New("multiref_unexpected_arguments"))
 	}
+	if o.action == "rc70-preview" || o.action == "rc70-apply" || o.action == "rc70-seal" {
+		result, err := runRC70(o)
+		if err != nil {
+			fail(err)
+		}
+		raw, err := common.Marshal(result)
+		if err != nil {
+			fail(err)
+		}
+		fmt.Println(string(raw))
+		return
+	}
 	result, err := run(o)
 	if err != nil {
 		fail(err)

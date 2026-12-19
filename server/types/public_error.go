@@ -53,7 +53,7 @@ func publicErrorCode(value any, status int, local ErrorCode) any {
 
 func isLocalPublicCode(code ErrorCode) bool {
 	switch code {
-	case ErrorCodeInvalidRequest, ErrorCodeSensitiveWordsDetected, ErrorCodeViolationFeeGrokCSAM,
+	case ErrorCodeInvalidRequest, ErrorCodeImageInputUnsupported, ErrorCodeSensitiveWordsDetected, ErrorCodeViolationFeeGrokCSAM,
 		ErrorCode("invalid_reasoning_effort"),
 		ErrorCodeHostedToolBillingUnavailable,
 		ErrorCodeCountTokenFailed, ErrorCodeModelPriceError, ErrorCodeInvalidApiType,
@@ -172,6 +172,8 @@ func publicLocalErrorMessage(code ErrorCode, status int, internal string) string
 		}
 	}
 	switch code {
+	case ErrorCodeImageInputUnsupported:
+		return "This model does not accept image input. Select a model with vision support."
 	case ErrorCodeInvalidRequest, ErrorCodeBadRequestBody, ErrorCodeReadRequestBodyFailed:
 		return "The request is invalid or exceeds the request size limit. Check the format, prompt and attachments."
 	case ErrorCodeConvertRequestFailed, ErrorCodeInvalidApiType:

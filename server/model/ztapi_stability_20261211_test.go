@@ -86,7 +86,7 @@ func TestZTAPIStability20261211KeepsAllThreeGPTsYunxinOnly(t *testing.T) {
 	}
 }
 
-func TestZTAPIStability20261211VisionCatalog27And6(t *testing.T) {
+func TestZTAPIStability20261211VisionCatalog20And14(t *testing.T) {
 	type identity struct{ source, public string }
 	vision := []identity{
 		{"claude-opus-5-5", "zt-claude-opus-5.5"},
@@ -97,33 +97,34 @@ func TestZTAPIStability20261211VisionCatalog27And6(t *testing.T) {
 		{"claude-sonnet-5-5", "zt-claude-sonnet-5.5"},
 		{"claude-sonnet-5", "zt-claude-sonnet-5"},
 		{"claude-sonnet-4-6", "zt-claude-sonnet-4.6"},
-		{"claude-haiku-5-5", "zt-claude-haiku-5.5"},
 		{"claude-fable-5", "zt-claude-fable-5"},
 		{"claude-fable-5-1", "zt-claude-fable-5-1"},
 		{"claude-fable-5-2", "zt-claude-fable-5-2"},
-		{"gpt-6.2-astra", "zt-gpt-6.2-astra"},
+		{"gpt-6.3-astra", "zt-gpt-6.3-astra"},
 		{"gpt-6.2-sol", "zt-gpt-6.2-sol"},
 		{"gpt-6.1-terra", "zt-gpt-6.1-terra"},
 		{"gpt-6.1-sol", "zt-gpt-6.1-sol"},
 		{"gpt-6-astra", "zt-gpt-6-astra"},
 		{"gpt-6-sol", "zt-gpt-6-sol"},
-		{"gpt-6-luna", "zt-gpt-6-luna"},
 		{"gpt-5.6-terra", "zt-gpt-5.6-terra"},
 		{"gpt-5.6-sol", "zt-gpt-5.6-sol"},
 		{"gpt-5.6-luna", "zt-gpt-5.6-luna"},
+	}
+	text := []identity{
+		{"claude-haiku-5-5", "zt-claude-haiku-5.5"},
+		{"gpt-6.2-astra", "zt-gpt-6.2-astra"},
+		{"gpt-6-luna", "zt-gpt-6-luna"},
 		{"kimi-k3.1-pro", "zt-kimi-k3.1-pro"},
 		{"kimi-k3.1-pro-highspeed", "zt-kimi-k3.1-pro-highspeed"},
 		{"kimi-k3", "zt-kimi-k3"},
 		{"glm-5.3", "zt-glm-5.3"},
 		{"glm-5.3-flash", "zt-glm-5.3-flash"},
-	}
-	text := []identity{
 		{"deepseek-v4.1-flash", "zt-deepseek-v4.1-flash"},
 		{"deepseek-v4-pro", "zt-deepseek-v4-pro"},
 		{"deepseek-v4-flash", "zt-deepseek-v4-flash"},
 		{"glm-5.2", "zt-glm-5.2"},
-		{"qwen3.8-flash", "zt-qwen3.8-flash"},
-		{"qwen3.8-max", "zt-qwen-3.8-max"},
+		{"glm-5", "zt-glm-5"},
+		{"glm-5.1", "zt-glm-5.1"},
 	}
 	var publications []ZTAPIRuntimePublication
 	for i, id := range append(vision, text...) {
@@ -135,8 +136,8 @@ func TestZTAPIStability20261211VisionCatalog27And6(t *testing.T) {
 		})
 	}
 	catalog, prices := buildZTAPIPublicCatalog(publications), projectZTAPIPublicPricing(publications)
-	require.Len(t, catalog, 33)
-	require.Len(t, prices, 33)
+	require.Len(t, catalog, 34)
+	require.Len(t, prices, 34)
 	count := 0
 	for i, p := range publications {
 		want := i < len(vision)
@@ -152,8 +153,8 @@ func TestZTAPIStability20261211VisionCatalog27And6(t *testing.T) {
 			require.Empty(t, p.VisionInlineInputChannelIDs())
 		}
 	}
-	require.Equal(t, 27, count)
-	require.Equal(t, 6, len(catalog)-count)
+	require.Equal(t, 20, count)
+	require.Equal(t, 14, len(catalog)-count)
 }
 
 func TestZTAPIStability20261211VisionRejectsWrongIdentityAndModality(t *testing.T) {

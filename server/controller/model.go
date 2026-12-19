@@ -302,9 +302,15 @@ func ChannelListModels(c *gin.Context) {
 }
 
 func DashboardListModels(c *gin.Context) {
+	catalog, err := getAuthorizedPublicCatalog(c)
+	if err != nil {
+		common.ApiError(c, err)
+		return
+	}
 	c.JSON(200, gin.H{
 		"success": true,
 		"data":    channelId2Models,
+		"catalog": catalog,
 	})
 }
 

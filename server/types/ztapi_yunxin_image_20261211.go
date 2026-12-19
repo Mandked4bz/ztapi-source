@@ -40,6 +40,33 @@ func BuildZTAPIYunxinImageMultiRefProtocol20261211(source string) (ZTAPIImagePro
 	return SealZTAPIImageProtocolContract(ztapiYunxinImageMultiRefProtocol20261211(source))
 }
 
+// BuildZTAPISunburstLandscapeProtocol20261219 narrows the current multi-ref
+// protocol to the observed 3:2 output aspect ratio, without changing a price,
+// output quota, image format, or the multi-reference input contract.
+func BuildZTAPISunburstLandscapeProtocol20261219() (ZTAPIImageProtocolContract, string, error) {
+	return SealZTAPIImageProtocolContract(ztapiSunburstLandscapeProtocol20261219())
+}
+
+func ztapiSunburstLandscapeProtocol20261219() ZTAPIImageProtocolContract {
+	contract := ztapiYunxinImageMultiRefProtocol20261211("gpt-image-2.5-sunburst")
+	contract.Capabilities.Sizes = []string{"1536x1024"}
+	options := contract.Capabilities.RenderOptions[:0]
+	for _, option := range contract.Capabilities.RenderOptions {
+		if option.Size == "1536x1024" {
+			options = append(options, option)
+		}
+	}
+	contract.Capabilities.RenderOptions = options
+	reservations := contract.Reservations[:0]
+	for _, reservation := range contract.Reservations {
+		if reservation.Size == "1536x1024" {
+			reservations = append(reservations, reservation)
+		}
+	}
+	contract.Reservations = reservations
+	return contract
+}
+
 func ztapiYunxinImageMultiRefProtocol20261211(source string) ZTAPIImageProtocolContract {
 	contract := ztapiYunxinImageFullTierProtocol20261211(source)
 	contract.Edit.MaxInputFiles = 10
@@ -144,7 +171,8 @@ func validateZTAPIYunxinImageProtocol20261211(contract ZTAPIImageProtocolContrac
 	contract.EvidenceHash = ""
 	if contract.Version == ZTAPIImageProtocolContractVersionV3 {
 		if matchesZTAPIYunxinImageV3(contract, ztapiYunxinImageFullTierProtocol20261211(contract.ProviderModel)) ||
-			matchesZTAPIYunxinImageV3(contract, ztapiYunxinImageMultiRefProtocol20261211(contract.ProviderModel)) {
+			matchesZTAPIYunxinImageV3(contract, ztapiYunxinImageMultiRefProtocol20261211(contract.ProviderModel)) ||
+			contract.ProviderModel == "gpt-image-2.5-sunburst" && matchesZTAPIYunxinImageV3(contract, ztapiSunburstLandscapeProtocol20261219()) {
 			return nil
 		}
 	} else if reflect.DeepEqual(contract, ztapiYunxinImageProtocol20261211(contract.ProviderModel)) {
@@ -162,7 +190,8 @@ func matchesZTAPIYunxinImageV3(contract, expected ZTAPIImageProtocolContract) bo
 func IsZTAPIYunxinImageMultiRefProtocol20261211(contract ZTAPIImageProtocolContract) bool {
 	contract.EvidenceHash = ""
 	return IsZTAPIYunxinImageUsageProtocol(contract) && contract.Edit != nil && contract.Edit.MaxInputFiles == 10 &&
-		matchesZTAPIYunxinImageV3(contract, ztapiYunxinImageMultiRefProtocol20261211(contract.ProviderModel))
+		(matchesZTAPIYunxinImageV3(contract, ztapiYunxinImageMultiRefProtocol20261211(contract.ProviderModel)) ||
+			contract.ProviderModel == "gpt-image-2.5-sunburst" && matchesZTAPIYunxinImageV3(contract, ztapiSunburstLandscapeProtocol20261219()))
 }
 
 func ZTAPIYunxinImageOfficialTokenPrices20261211() map[string]string {

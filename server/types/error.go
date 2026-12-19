@@ -39,19 +39,20 @@ type ErrorCode string
 
 const (
 	ErrorCodeInvalidRequest         ErrorCode = "invalid_request"
+	ErrorCodeImageInputUnsupported  ErrorCode = "image_input_unsupported"
 	ErrorCodeSensitiveWordsDetected ErrorCode = "sensitive_words_detected"
 	ErrorCodeViolationFeeGrokCSAM   ErrorCode = "violation_fee.grok.csam"
 
 	// new api error
-	ErrorCodeCountTokenFailed        ErrorCode = "count_token_failed"
-	ErrorCodeModelPriceError         ErrorCode = "model_price_error"
-	ErrorCodeInvalidApiType          ErrorCode = "invalid_api_type"
-	ErrorCodeJsonMarshalFailed       ErrorCode = "json_marshal_failed"
+	ErrorCodeCountTokenFailed          ErrorCode = "count_token_failed"
+	ErrorCodeModelPriceError           ErrorCode = "model_price_error"
+	ErrorCodeInvalidApiType            ErrorCode = "invalid_api_type"
+	ErrorCodeJsonMarshalFailed         ErrorCode = "json_marshal_failed"
 	ErrorCodeDoRequestFailed           ErrorCode = "do_request_failed"
 	ErrorCodeRequestQueueUnavailable   ErrorCode = "request_queue_unavailable"
 	ErrorCodeReconciliationUnavailable ErrorCode = "reconciliation_unavailable"
 	ErrorCodeGetChannelFailed          ErrorCode = "get_channel_failed"
-	ErrorCodeGenRelayInfoFailed      ErrorCode = "gen_relay_info_failed"
+	ErrorCodeGenRelayInfoFailed        ErrorCode = "gen_relay_info_failed"
 
 	// channel error
 	ErrorCodeChannelNoAvailableKey        ErrorCode = "channel:no_available_key"

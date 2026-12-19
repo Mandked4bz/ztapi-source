@@ -134,6 +134,18 @@ func Relay(c *gin.Context, relayFormat types.RelayFormat) {
 		return
 	}
 
+	if snapshot := relaycommon.GetZTAPIPublicationSnapshot(c); snapshot != nil && snapshot.Modality == model.ZTAPIModalityText && common.ZTAPIRC70TextOnlyPublic(snapshot.PublicName) {
+		storage, bodyErr := common.GetBodyStorage(c)
+		if bodyErr != nil {
+			newAPIError = types.NewErrorWithStatusCode(bodyErr, types.ErrorCodeInvalidRequest, http.StatusBadRequest, types.ErrOptionWithSkipRetry())
+			return
+		}
+		wire, bodyErr := storage.Bytes()
+		if bodyErr != nil || common.ZTAPIRC70WireHasImage(wire) {
+			newAPIError = types.NewErrorWithStatusCode(errors.New("this model does not accept image input"), types.ErrorCodeImageInputUnsupported, http.StatusBadRequest, types.ErrOptionWithSkipRetry())
+			return
+		}
+	}
 	if err := service.AdmitRelayRemoteMedia(c, request); err != nil {
 		newAPIError = types.NewErrorWithStatusCode(err, types.ErrorCodeInvalidRequest, http.StatusBadRequest, types.ErrOptionWithSkipRetry())
 		return
