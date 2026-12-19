@@ -240,13 +240,23 @@ func testRC47MessagesResume(t *testing.T, api *httptest.Server, drainEngine *gin
 		require.NoError(t, attached.Err())
 	}
 
-	status, _, raw = read(post(ctx, drain, path+"/subscribe", secret, sub(0, token), nil))
-	require.Equal(t, http.StatusOK, status, raw)
-	require.Contains(t, raw, "id: 1\nevent: message_start")
-	require.Contains(t, raw, "fixture-part-one")
+	status, hdr, raw = read(post(ctx, drain, path+"/subscribe", secret, sub(0, token), nil))
 	require.NoError(t, db.Where("operation_id = ?", hold).Take(&row).Error)
 	var ledger []model.BalanceLedger
 	require.NoError(t, db.Where("request_id = ?", hold).Find(&ledger).Error)
+	if unsettled && mode != "cancel" {
+		require.Equal(t, http.StatusGone, status, raw)
+		require.Equal(t, hold, hdr.Get("X-ZTAPI-Budget-Hold"))
+		require.Equal(t, model.ZTAPISettlementPending, hdr.Get("X-ZTAPI-Workbench-Settlement"))
+		require.Equal(t, "true", hdr.Get("X-ZTAPI-Workbench-Dispatched"))
+		require.Equal(t, "expired", hdr.Get("X-ZTAPI-Workbench-Frames"))
+		require.Contains(t, raw, `"frames_expired":true`)
+		require.NotContains(t, raw, "event:")
+	} else {
+		require.Equal(t, http.StatusOK, status, raw)
+		require.Contains(t, raw, "id: 1\nevent: message_start")
+		require.Contains(t, raw, "fixture-part-one")
+	}
 	if unsettled {
 		require.NotContains(t, raw, "event: message_stop\n")
 		require.Equal(t, model.ZTAPISettlementPending, row.Status)
