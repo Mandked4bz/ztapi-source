@@ -22,6 +22,23 @@ func ReleaseZTAPIWorkbenchBeforeAttempt(op, task string, userID, tokenID int, bo
 	})
 }
 
+// A continuation may have only a byte-budget reservation. Rejecting image
+// input is not dispatch authorization; release is still fenced by ownership,
+// the original hash (when bound), and absence of any attempt.
+func ReleaseZTAPIWorkbenchRejectedImage(op, task string, userID, tokenID int, public, bodySHA256 string) (*ZTAPIRequestSettlement, error) {
+	if op == "" || len(op) > 64 || !workbenchTaskPattern.MatchString(task) || userID < 1 || tokenID < 1 ||
+		!common.ZTAPIRC70TextOnlyPublic(public) || !workbenchHashPattern.MatchString(bodySHA256) {
+		return nil, ErrZTAPISettlementInvalid
+	}
+	return releaseZTAPIRequestSettlement(op, func(tx *gorm.DB, row *ZTAPIRequestSettlement) error {
+		if row.WorkbenchTaskID != task || row.UserID != userID || row.TokenID != tokenID || row.PublicModel != public ||
+			(row.WorkbenchBodySHA256 != bodySHA256 && !(row.WorkbenchBodySHA256 == "" && row.WorkbenchStage == "continuation")) {
+			return ErrZTAPISettlementConflict
+		}
+		return requireUnusedWorkbenchHold(tx, row)
+	})
+}
+
 func requireUnusedWorkbenchHold(tx *gorm.DB, row *ZTAPIRequestSettlement) error {
 	if row.Status != ZTAPISettlementReserved || row.Dispatched || row.WorkbenchTaskID == "" || row.WorkbenchOutboundMax < 1 || row.FinalAttempt != 0 {
 		return ErrZTAPISettlementConflict

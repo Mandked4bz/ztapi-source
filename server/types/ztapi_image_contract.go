@@ -33,6 +33,7 @@ const (
 type ZTAPIImageProtocolContract struct {
 	Version               uint64                           `json:"version"`
 	ProviderModel         string                           `json:"provider_model"`
+	UpstreamModel         string                           `json:"upstream_model,omitempty"`
 	EndpointType          string                           `json:"endpoint_type"`
 	Method                string                           `json:"method"`
 	Path                  string                           `json:"path"`
@@ -317,7 +318,7 @@ func normalizeAndValidateZTAPIImageProtocolContract(contract *ZTAPIImageProtocol
 			return errors.New("image usage total field overlaps a dimension field")
 		}
 	}
-	return nil
+	return validateZTAPIYunxinImageProtocol20261211(*contract)
 }
 
 func validateZTAPIImageResponseIDSource(contract *ZTAPIImageProtocolContract) (string, error) {
@@ -648,6 +649,9 @@ func validateZTAPIImageJSONFields(raw []byte) error {
 			return err
 		}
 	case ZTAPIImageProtocolContractVersionV2, ZTAPIImageProtocolContractVersionV3:
+		if _, exists := root["upstream_model"]; exists {
+			baseFields = append(baseFields, "upstream_model")
+		}
 		if policy, exists := root["upstream_request_fields"]; exists {
 			var fields map[string]string
 			if common.Unmarshal(policy, &fields) != nil || fields == nil {

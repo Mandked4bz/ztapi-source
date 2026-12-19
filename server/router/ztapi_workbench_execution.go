@@ -20,6 +20,17 @@ const (
 )
 
 func bindWorkbenchUpstream(pin WorkbenchAcceptanceModel) model.ZTAPIWorkbenchExecution {
+	e := bindWorkbenchUpstreamEvidence(pin)
+	if common.ZTAPIRC70TextOnlyPublic(pin.Model) {
+		// Preserve the historical pin and receipt on disk. Only the effective
+		// capability of the current runtime is narrowed by the RC70 decision.
+		e.ImageInputs, e.ImageReceiptSHA256, e.ImageProbeBodySHA256 = "", "", ""
+		e.MaxInputTokensPerImage = 0
+	}
+	return e
+}
+
+func bindWorkbenchUpstreamEvidence(pin WorkbenchAcceptanceModel) model.ZTAPIWorkbenchExecution {
 	e := *pin.Execution
 	e.PinnedChannelID = pin.ChannelID
 	if pin.UpstreamOrigin == "https://fast.qianxing.pro" {
@@ -39,7 +50,7 @@ func validJointWorkbenchPin(pin WorkbenchAcceptanceModel) bool {
 	if !validWorkbenchExecutionBase(pin) || pin.Execution.IsRC39VisionMetering() {
 		return false
 	}
-	bound := bindWorkbenchUpstream(pin)
+	bound := bindWorkbenchUpstreamEvidence(pin)
 	e := &bound
 	if e.ImageInputs != "" || e.MaxInputTokensPerImage != 0 || e.ImageReceiptSHA256 != "" || e.ImageProbeBodySHA256 != "" {
 		// A text or general supplier receipt cannot authorize image metering.
@@ -92,7 +103,7 @@ func validJointPlatformModels(models []WorkbenchAcceptanceModel) bool {
 		if seen[pin.Model] || !validJointWorkbenchPin(pin) || pin.Execution.ImageProbeBodySHA256 != "" {
 			return false
 		}
-		bound := bindWorkbenchUpstream(pin)
+		bound := bindWorkbenchUpstreamEvidence(pin)
 		if !model.ApprovedWorkbenchVisionReceipt(pin.Model, pin.ChannelID, pin.SnapshotID, pin.Version, bound) {
 			return false
 		}

@@ -36,6 +36,9 @@ func validateZTAPIMediaPriceContractPolicy(source *ZTAPIModelPriceSource) error 
 		return nil
 	}
 	policy := ZTAPIPricePolicy(source.PricePolicy)
+	if policy == ZTAPIPricePolicyYunxinImage20261211 {
+		return validateZTAPIYunxinImagePrice20261211(source)
+	}
 	if isZTAPIDatedRetailPolicy20261107(string(policy)) {
 		_, _, err := ztapiReductionRules20261107(source)
 		return err

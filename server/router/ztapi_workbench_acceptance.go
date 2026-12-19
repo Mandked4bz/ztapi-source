@@ -113,7 +113,7 @@ func newWorkbenchPolicyWithCaps(config WorkbenchAcceptanceConfig, allActiveUsers
 			p.rc39QAGroup = cap.QAGroup
 			p.rc40VisionQAUsername = cap.RC40VisionQAUsername()
 		}
-		if !p.rc39VisionMetering && item.Execution != nil && item.UpstreamOrigin == "https://fast.qianxing.pro" {
+		if !p.rc39VisionMetering && item.Execution != nil && (item.UpstreamOrigin == "https://fast.qianxing.pro" || common.ZTAPIRC70TextOnlyPublic(item.Model)) {
 			bound := bindWorkbenchUpstream(item)
 			item.Execution = &bound
 		}
@@ -637,7 +637,7 @@ func (p workbenchAcceptancePolicy) readAccountCatalog(c *gin.Context, user *mode
 					workbench["context_window_source"] = "publisher"
 				}
 			}
-			if execution.ImageInputs == model.ZTAPIWorkbenchInlineImageInputs && execution.ImageProbeBodySHA256 == "" {
+			if !common.ZTAPIRC70TextOnlyPublic(item.ModelName) && execution.ImageInputs == model.ZTAPIWorkbenchInlineImageInputs && execution.ImageProbeBodySHA256 == "" {
 				workbench["image_inputs"] = execution.ImageInputs
 			}
 			if execution.UsesNativeClaudeMessages() && execution.ImageProbeBodySHA256 == "" {
@@ -645,7 +645,8 @@ func (p workbenchAcceptancePolicy) readAccountCatalog(c *gin.Context, user *mode
 			}
 		}
 		ids = append(ids, item.ModelName)
-		rows = append(rows, gin.H{"model_name": item.ModelName, "modality": item.Modality,
+		_, vision := workbench["image_inputs"]
+		rows = append(rows, gin.H{"model_name": item.ModelName, "modality": item.Modality, "supports_vision": vision,
 			"supported_endpoint_types": item.SupportedEndpointTypes, "workbench": workbench})
 	}
 	result := gin.H{"success": true, "data": ids, "catalog": rows}

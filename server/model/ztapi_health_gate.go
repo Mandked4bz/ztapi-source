@@ -42,8 +42,26 @@ func filterZTAPIHealthAliasCache() error {
 	if epoch != ztapiAliasCache.epoch {
 		return ErrZTAPIModelVersionConflict
 	}
+	replaced := ztapiPublicationReplacementLocked(authority)
 	filterZTAPIHealthAliasCacheLocked(authority)
+	if replaced {
+		// A different process committed a valid publication pointer. Refresh
+		// rather than making the same alias disappear for the full cache TTL.
+		ztapiAliasCache.epoch++
+		ztapiAliasCache.loaded = false
+		return ErrZTAPIModelVersionConflict
+	}
 	return nil
+}
+
+func ztapiPublicationReplacementLocked(authority map[int]ztapiHealthPublication) bool {
+	for _, p := range ztapiAliasCache.aliases {
+		current, ok := authority[p.ModelConfigID]
+		if ok && current.SnapshotID != p.SnapshotID && current.PublicName == p.PublicName && current.SourceModel == p.SourceModel && current.Protocol == p.Protocol && current.ProviderFamily == p.ProviderFamily {
+			return true
+		}
+	}
+	return false
 }
 
 type ztapiHealthPublication struct {

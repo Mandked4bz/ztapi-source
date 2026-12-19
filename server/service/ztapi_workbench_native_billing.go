@@ -184,8 +184,9 @@ func PreflightZTAPIWorkbenchRelay(c *gin.Context, format types.RelayFormat) *typ
 		return workbenchRelayError(http.StatusServiceUnavailable)
 	}
 	capability, imageEnabled := ZTAPIWorkbenchImageCapabilityForContext(c.Request.Context(), price, format)
+	textOnly := common.ZTAPIRC70TextOnlyPublic(price.PublicName)
 	limit := int64(ZTAPIWorkbenchMaxWire)
-	if imageEnabled {
+	if imageEnabled || textOnly {
 		limit = ZTAPIWorkbenchMaxImageWire
 	}
 	if capability.rc39VisionWireLimit > 0 {
@@ -211,6 +212,22 @@ func PreflightZTAPIWorkbenchRelay(c *gin.Context, format types.RelayFormat) *typ
 	body, err := storage.Bytes()
 	if err != nil {
 		return workbenchRelayError(http.StatusBadRequest)
+	}
+	if textOnly && common.ZTAPIRC70WireHasImage(body) {
+		if _, err := model.ReleaseZTAPIWorkbenchRejectedImage(bound.hold, bound.task, c.GetInt("id"), c.GetInt("token_id"), price.PublicName, common.HashZTAPIKey(string(body))); err != nil {
+			if errors.Is(err, model.ErrZTAPISettlementConflict) || errors.Is(err, model.ErrZTAPISettlementInvalid) {
+				return workbenchRelayError(http.StatusConflict)
+			}
+			return workbenchRelayError(http.StatusServiceUnavailable)
+		}
+		c.Header("X-ZTAPI-Budget-Hold", bound.hold)
+		c.Header("X-ZTAPI-Workbench-Settlement", model.ZTAPISettlementReleased)
+		c.Header("X-ZTAPI-Workbench-Dispatched", "false")
+		c.Header("X-ZTAPI-Workbench-Error", "image-input-unsupported")
+		return workbenchRelayError(http.StatusBadRequest)
+	}
+	if textOnly && !imageEnabled && len(body) > ZTAPIWorkbenchMaxWire {
+		return workbenchRelayError(http.StatusRequestEntityTooLarge)
 	}
 	generation := workbenchGenerationForContext(c, price, format)
 	var output int

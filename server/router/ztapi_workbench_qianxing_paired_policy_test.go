@@ -27,12 +27,8 @@ func TestZTAPIWorkbenchQianxingPairedPolicy(t *testing.T) {
 	var conf workbenchPilotConfig
 	require.NoError(t, json.Unmarshal(body, &conf))
 	require.Len(t, conf.Models, 33)
-	var oldVision []string
 	var obsoletePins []string
 	for i, pin := range conf.Models {
-		if pin.Execution.UsesInlineImages() {
-			oldVision = append(oldVision, pin.Model)
-		}
 		pub, err := model.GetZTAPIRuntimePublication(pin.Model)
 		require.NoError(t, err, pin.Model)
 		if !slices.Contains(pub.AllowedChannelIDs, pin.ChannelID) {
@@ -108,9 +104,14 @@ func TestZTAPIWorkbenchQianxingPairedPolicy(t *testing.T) {
 		}
 	}
 	require.ElementsMatch(t, want, catalog.Data)
-	for _, name := range append(oldVision, "zt-gpt-6.3-astra", "zt-claude-fable-5-1") {
-		require.Contains(t, vision, name)
+	var expectedVision []string
+	for _, pin := range conf.Models {
+		if common.ZTAPIRC70SupportsVision(pin.Model, pin.Execution.SourceModel) {
+			expectedVision = append(expectedVision, pin.Model)
+		}
 	}
+	require.Len(t, expectedVision, 20)
+	require.ElementsMatch(t, expectedVision, vision)
 	rec := httptest.NewRecorder()
 	engine.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/.well-known/ztapi-workbench", nil))
 	require.Equal(t, http.StatusOK, rec.Code)

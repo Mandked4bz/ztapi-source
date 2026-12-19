@@ -201,7 +201,7 @@ func TestZTAPIWorkbenchFirstPartyRouter(t *testing.T) {
 		require.ElementsMatch(t, []string{gpt, claude}, result.Data)
 		require.Len(t, result.Catalog, 2)
 		require.Len(t, result.Market, 3)
-		require.Contains(t, result.Market, model.ZTAPIWorkbenchMarketItem{ModelName: pub.PublicName, Modality: pub.Modality, Signal: "available"})
+		require.Contains(t, result.Market, model.ZTAPIWorkbenchMarketItem{ModelName: pub.PublicName, Modality: pub.Modality, Signal: "available", SupportsVision: pub.Modality == model.ZTAPIModalityText && common.ZTAPIRC70SupportsVision(pub.PublicName, pub.SourceModel)})
 		for _, private := range []string{"channel_id", "snapshot_id", "synthetic-market-success"} {
 			require.NotContains(t, body, private)
 		}

@@ -1065,7 +1065,7 @@ func testZTAPIWorkbenchRelayLoopback(t *testing.T, source, upstreamPath, mode st
 			require.NoError(t, db.Model(&unlisted).Updates(map[string]any{"group": "no-project-models", "quota": 1000}).Error)
 			rec = performZTAPIRouterRequest(engine, "GET", catalogPath, "", outside, "127.0.0.1:1100")
 			require.Equal(t, http.StatusOK, rec.Code)
-			require.JSONEq(t, fmt.Sprintf(`{"success":true,"data":[],"catalog":[],"market":[{"model_name":%q,"modality":"text","signal":"unavailable"}]}`, public), rec.Body.String())
+			require.JSONEq(t, fmt.Sprintf(`{"success":true,"data":[],"catalog":[],"market":[{"model_name":%q,"modality":"text","signal":"unavailable","supports_vision":true}]}`, public), rec.Body.String())
 			rec = performZTAPIRouterRequest(engine, "POST", "/api/workbench/keys", keyPolicy, outside, "127.0.0.1:1100")
 			require.Equal(t, http.StatusForbidden, rec.Code)
 			require.NoError(t, db.Model(&unlisted).Update("status", common.UserStatusDisabled).Error)

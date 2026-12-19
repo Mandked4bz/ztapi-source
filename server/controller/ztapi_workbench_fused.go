@@ -78,7 +78,7 @@ func ReserveZTAPIWorkbenchFused(c *gin.Context, key *model.Token, limit int64, m
 	}
 	execution, _ := model.ZTAPIWorkbenchExecutionFromContext(c.Request.Context())
 	maxWire := int64(model.ZTAPIWorkbenchMaxWire)
-	if execution.UsesInlineImages() {
+	if execution.UsesInlineImages() || common.ZTAPIRC70TextOnlyPublic(key.ModelLimits) {
 		maxWire = model.ZTAPIWorkbenchMaxImageWire
 	}
 	if c.Request.ContentLength > maxWire {

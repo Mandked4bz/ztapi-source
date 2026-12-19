@@ -939,11 +939,15 @@ func refreshZTAPIAliasCache() error {
 	ztapiAliasCache.epoch++
 	ztapiAliasCache.aliases = aliases
 	ztapiAliasCache.sources = sources
+	replaced := ztapiPublicationReplacementLocked(authority)
 	filterZTAPIHealthAliasCacheLocked(authority)
 	ztapiAliasCache.catalogEnforced = true
-	ztapiAliasCache.loaded = true
+	ztapiAliasCache.loaded = !replaced
 	ztapiAliasCache.loadedAt = time.Now()
 	ztapiAliasCache.Unlock()
+	if replaced {
+		return ErrZTAPIModelVersionConflict
+	}
 	return nil
 }
 

@@ -312,13 +312,13 @@ func ValidateZTAPIImagePriceProtocolCompatibility(price ZTAPIMediaPriceContract,
 			expected[dimension] = struct{}{}
 		}
 	}
-	if protocol.ProviderModel == "gpt-image-2" {
-		if IsZTAPIGPTImage2NotReportedUsageProtocol(protocol) && ztapiStringSetEquals(expected, []string{
+	if protocol.ProviderModel == "gpt-image-2" || protocol.UpstreamModel != "" {
+		if (IsZTAPIGPTImage2NotReportedUsageProtocol(protocol) || IsZTAPIYunxinImageUsageProtocol(protocol)) && ztapiStringSetEquals(expected, []string{
 			"text_input", "text_cached_input", "image_input", "image_cached_input", "image_output",
 		}) {
 			return nil
 		}
-		return errors.New("gpt-image-2 requires the frozen three-dimensional not-reported-cache usage protocol")
+		return errors.New("OpenAI native image pricing requires the frozen three-dimensional not-reported-cache usage protocol")
 	}
 	if len(protocol.Usage.Fields) != len(expected) {
 		return errors.New("image protocol usage dimensions do not match media pricing")
@@ -373,7 +373,8 @@ func ZTAPIMediaPriceContractSupportsImageOperation(price ZTAPIMediaPriceContract
 }
 
 func ValidateZTAPIImagePriceProtocolCompatibilityForOperation(price ZTAPIMediaPriceContract, protocol ZTAPIImageProtocolContract, operation string) error {
-	if !ZTAPIMediaPriceContractSupportsImageOperation(price, operation) {
+	if !ZTAPIMediaPriceContractSupportsImageOperation(price, operation) &&
+		!(operation == "edit" && ZTAPIYunxinImageUsesSharedOperationPrices20261211(price, protocol)) {
 		return fmt.Errorf("image media pricing does not cover %s operation", operation)
 	}
 	return ValidateZTAPIImagePriceProtocolCompatibility(price, protocol)
@@ -646,6 +647,18 @@ func validateZTAPIMediaPriceMaps(rule ZTAPIMediaPriceRule, expectedShare *decima
 			if sale.Equal(expected) {
 				matched = &share
 				break
+			}
+		}
+		if matched == nil && len(rule.CostUSD) == 1 && len(rule.Conditions) == 1 && rule.ID == dimension && rule.Conditions["token_bucket"] == dimension &&
+			(cell == "D16" || cell == "D17" || cell == "D18") {
+			if raw, ok := ztapiYunxinImageOfficialTokenPrices20261211[dimension]; ok {
+				official := decimal.RequireFromString(raw)
+				costFactor := decimal.RequireFromString("0.40").Mul(decimal.RequireFromString("6.72")).Div(decimal.RequireFromString("6.63"))
+				retailFactor := decimal.RequireFromString("0.78")
+				if cost.Equal(official.Mul(costFactor).RoundCeil(10)) && sale.Equal(official.Mul(retailFactor)) {
+					share := costFactor.Div(retailFactor)
+					matched = &share
+				}
 			}
 		}
 		if matched == nil || (expectedShare != nil && !matched.Equal(*expectedShare)) ||

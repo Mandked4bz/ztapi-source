@@ -14,9 +14,10 @@ import (
 const workbenchSignalFreshness = 15 * time.Minute
 
 type ZTAPIWorkbenchMarketItem struct {
-	ModelName string `json:"model_name"`
-	Modality  string `json:"modality"`
-	Signal    string `json:"signal"`
+	ModelName      string `json:"model_name"`
+	Modality       string `json:"modality"`
+	Signal         string `json:"signal"`
+	SupportsVision bool   `json:"supports_vision"`
 }
 
 // ZTAPIWorkbenchMarket projects existing health evidence, without running a
@@ -57,7 +58,7 @@ func workbenchMarketSnapshot(tx *gorm.DB, now time.Time) ([]ZTAPIWorkbenchMarket
 	}
 	rows := make([]ZTAPIWorkbenchMarketItem, 0, len(pubs))
 	for _, pub := range pubs {
-		rows = append(rows, ZTAPIWorkbenchMarketItem{ModelName: pub.PublicName, Modality: pub.Modality, Signal: signals[pub.PublicName]})
+		rows = append(rows, ZTAPIWorkbenchMarketItem{ModelName: pub.PublicName, Modality: pub.Modality, Signal: signals[pub.PublicName], SupportsVision: pub.Modality == ZTAPIModalityText && common.ZTAPIRC70SupportsVision(pub.PublicName, pub.SourceModel)})
 	}
 	return rows, nil
 }

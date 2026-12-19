@@ -81,8 +81,8 @@ func testWorkbenchSampleMarketSync(t *testing.T, setup func(*testing.T) *gorm.DB
 			Market []model.ZTAPIWorkbenchMarketItem
 		}
 		require.NoError(t, common.Unmarshal(rec.Body.Bytes(), &result))
-		require.Contains(t, result.Market, model.ZTAPIWorkbenchMarketItem{ModelName: route.public, Modality: "text", Signal: want})
-		require.Contains(t, result.Market, model.ZTAPIWorkbenchMarketItem{ModelName: m2SolAnchor.public, Modality: "text", Signal: "available"})
+		require.Contains(t, result.Market, model.ZTAPIWorkbenchMarketItem{ModelName: route.public, Modality: "text", Signal: want, SupportsVision: true})
+		require.Contains(t, result.Market, model.ZTAPIWorkbenchMarketItem{ModelName: m2SolAnchor.public, Modality: "text", Signal: "available", SupportsVision: true})
 	}
 	table := f.db.Table("ztapi_xcloud_sample_routes").Where("source_model = ? AND channel_id = ?", route.source, route.channel)
 	now := time.Now().UTC()

@@ -1,5 +1,7 @@
 package model
 
+import "github.com/QuantumNous/new-api/types"
+
 const (
 	ZTAPIModalityText      = "text"
 	ZTAPIModalityEmbedding = "embedding"
@@ -9,6 +11,9 @@ const (
 
 // The checked-in quotation, not a mutable alias or a name prefix, owns modality.
 func ZTAPIModelModality(sourceModel string) string {
+	if types.ZTAPIYunxinImagePhysicalModel20261211(sourceModel) != "" {
+		return ZTAPIModalityImage
+	}
 	if ztapiQuotationLoadError == nil {
 		for _, entry := range ztapiQuotation.Entries {
 			if entry.Status == "mapped" && entry.SourceModel == sourceModel {

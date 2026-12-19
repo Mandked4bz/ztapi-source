@@ -20,6 +20,7 @@ import (
 // Source model IDs, channel IDs, evidence IDs and upstream price source IDs are
 // intentionally absent.
 type ZTAPIPublicCatalogItem struct {
+	SupportsVision         bool                          `json:"supports_vision"`
 	Modality               string                        `json:"modality"`
 	ModelName              string                        `json:"model_name"`
 	ProviderFamily         string                        `json:"provider_family"`
@@ -557,7 +558,8 @@ func ztapiPublicMediaMetadata(publication ZTAPIRuntimePublication) (*ZTAPIPublic
 		options.ResponseFormats = append([]string(nil), capabilities.ResponseFormats...)
 		options.MinCount = capabilities.MinCount
 		options.MaxCount = capabilities.MaxCount
-		if capabilities.SupportsEdits && types.ZTAPIMediaPriceContractSupportsImageOperation(contract, "edit") {
+		if capabilities.SupportsEdits && (types.ZTAPIMediaPriceContractSupportsImageOperation(contract, "edit") ||
+			(publication.PricePolicy == types.ZTAPIYunxinImagePolicy20261211 && types.ZTAPIYunxinImageUsesSharedOperationPrices20261211(contract, *publication.ImageProtocolContract))) {
 			if publication.ImageProtocolContract.Edit == nil {
 				return nil, nil, ""
 			}
@@ -696,6 +698,9 @@ func loadZTAPIActivePublicationsMatching(db *gorm.DB, publicName string) ([]ZTAP
 			continue
 		}
 		if source.PricePolicy == string(ZTAPIPricePolicyYunxinBTier20261210) && ztapiValidateYunxinBTierSnapshot20261210(&source, retail) != nil {
+			continue
+		}
+		if source.PricePolicy == string(ZTAPIPricePolicyYunxinImage20261211) && validateZTAPIYunxinImageSnapshot20261211(&source, &snapshot) != nil {
 			continue
 		}
 		sourceMultiplier, multiplierErr := ztapiNormalizedSaleMultiplier(source.SaleMultiplier)
@@ -919,6 +924,7 @@ func buildZTAPIPublicCatalog(publications []ZTAPIRuntimePublication) []ZTAPIPubl
 	items := make([]ZTAPIPublicCatalogItem, 0, len(publications))
 	for _, publication := range publications {
 		item := ZTAPIPublicCatalogItem{
+			SupportsVision:         publication.Modality == ZTAPIModalityText && common.ZTAPIRC70SupportsVision(publication.PublicName, publication.SourceModel),
 			Modality:               publication.Modality,
 			ModelName:              publication.PublicName,
 			ProviderFamily:         publication.ProviderFamily,

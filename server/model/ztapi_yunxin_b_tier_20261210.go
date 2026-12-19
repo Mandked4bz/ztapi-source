@@ -581,6 +581,9 @@ func ztapiYunxinBTierRules20261210(source *ZTAPIModelPriceSource) ([]ztapiABFroz
 		return nil, nil, errors.New("missing Yunxin B-tier verified policy")
 	}
 	expected, err := BuildZTAPIYunxinBTierPriceSource20261210(source.SourceModel, source.ModelConfigID, source.OperatorID)
+	if source.SourceModel == "kimi-k3" && source.ModelConfigID == 32 && source.Version == 6 {
+		expected, err = BuildZTAPIYunxinKimiK3CacheSource20261219(source.OperatorID)
+	}
 	if err != nil {
 		return nil, nil, err
 	}
@@ -604,6 +607,31 @@ func ztapiYunxinBTierRules20261210(source *ZTAPIModelPriceSource) ([]ztapiABFroz
 		}
 	}
 	return rules, maxSale, nil
+}
+
+// BuildZTAPIYunxinKimiK3CacheSource20261219 is the approved v6 extension of
+// the D4 contract. The original v5 builder remains unchanged for history.
+func BuildZTAPIYunxinKimiK3CacheSource20261219(operatorID int) (ZTAPIModelPriceSource, error) {
+	source, err := BuildZTAPIYunxinBTierPriceSource20261210("kimi-k3", 32, operatorID)
+	if err != nil {
+		return source, err
+	}
+	var rules []ztapiABFrozenSaleRule
+	if err := common.Unmarshal([]byte(source.TokenPriceRulesJSON), &rules); err != nil || len(rules) != 1 {
+		return ZTAPIModelPriceSource{}, errors.New("invalid historical Kimi K3 price rule")
+	}
+	rules[0].Sale[ZTAPIBillingDimensionCacheWrite5m] = "2.7450980392"
+	rules[0].Sale[ZTAPIBillingDimensionCacheWrite1h] = "5.4901960784"
+	raw, err := common.Marshal(rules)
+	if err != nil {
+		return ZTAPIModelPriceSource{}, err
+	}
+	source.Version = 6
+	source.BillingDimensions = `["cache_read","cache_write_1h","cache_write_5m","input_tokens","output_tokens"]`
+	source.TokenPriceRulesJSON = string(raw)
+	source.CacheWrite5mPerMillion = "14.6000000000"
+	source.CacheWrite1hPerMillion = "29.2000000000"
+	return source, nil
 }
 
 func ValidateZTAPIYunxinBTierRoute20261210(source string, channelID int, baseURL, physical string) error {
@@ -1117,9 +1145,21 @@ func ApplyZTAPIYunxinBTierSync20261210(ctx context.Context, operatorID int, chec
 // BuildZTAPIYunxinBTierPriceGateItems20261210 derives exact referral price-gate
 // items from all live transactional ZTAPIPricePolicyYunxinBTier20261210 publications.
 func BuildZTAPIYunxinBTierPriceGateItems20261210(tx *gorm.DB) (map[string]ZTAPIReferralPriceGateItem, error) {
+	return buildZTAPIYunxinBTierPriceGateItems(tx, 0)
+}
+
+func BuildZTAPIRC70KimiPriceGateItems(tx *gorm.DB) (map[string]ZTAPIReferralPriceGateItem, error) {
+	return buildZTAPIYunxinBTierPriceGateItems(tx, 32)
+}
+
+func buildZTAPIYunxinBTierPriceGateItems(tx *gorm.DB, onlyConfig int) (map[string]ZTAPIReferralPriceGateItem, error) {
 	items := map[string]ZTAPIReferralPriceGateItem{}
 	var configs []ZTAPIModelConfig
-	if err := tx.Where("published = ?", true).Order("id ASC").Find(&configs).Error; err != nil {
+	query := tx.Where("published = ?", true).Order("id ASC")
+	if onlyConfig > 0 {
+		query = query.Where("id = ?", onlyConfig)
+	}
+	if err := query.Find(&configs).Error; err != nil {
 		return nil, err
 	}
 	for _, cfg := range configs {
@@ -1142,6 +1182,12 @@ func BuildZTAPIYunxinBTierPriceGateItems20261210(tx *gorm.DB) (map[string]ZTAPIR
 		if err := common.UnmarshalJsonStr(snap.TokenPriceRulesJSON, &rules); err != nil || len(rules) != len(spec.tiers) {
 			return nil, fmt.Errorf("token price rules mismatch on snapshot %d", snap.ID)
 		}
+		kimiCacheV6 := src.SourceModel == "kimi-k3" && src.Version == 6
+		if kimiCacheV6 {
+			if err := ztapiValidateYunxinBTierSnapshot20261210(&src, &snap); err != nil {
+				return nil, err
+			}
+		}
 		platformRate := decimal.RequireFromString(src.PlatformCNYPerUnit)
 		var verifications []int64
 		_ = common.UnmarshalJsonStr(snap.VerificationIDs, &verifications)
@@ -1153,12 +1199,24 @@ func BuildZTAPIYunxinBTierPriceGateItems20261210(tx *gorm.DB) (map[string]ZTAPIR
 			tierCosts := spec.tiers[tierIdx].costCNY
 			for dim, saleRaw := range rule.Sale {
 				rawCostCNY, hasCost := tierCosts[dim]
+				if kimiCacheV6 && tierIdx == 0 {
+					switch dim {
+					case ZTAPIBillingDimensionCacheWrite5m:
+						rawCostCNY, hasCost = src.CacheWrite5mPerMillion, true
+					case ZTAPIBillingDimensionCacheWrite1h:
+						rawCostCNY, hasCost = src.CacheWrite1hPerMillion, true
+					}
+				}
 				if !hasCost {
 					return nil, fmt.Errorf("missing tier %d cost for %s %s", tierIdx, cfg.SourceModel, dim)
 				}
 				costUSD := decimal.RequireFromString(rawCostCNY).Div(platformRate).Round(10)
 				for _, ch := range snap.ChannelIDs() {
 					key := cfg.SourceModel + "/" + snap.Protocol + "/channel:" + strconv.Itoa(ch) + "/tier:" + strconv.Itoa(tierIdx+1) + "/" + dim
+					evidence := fmt.Sprintf("Yunxin B-tier 2026-12-10 cell %s probe %s source %d; verifier %d passed; 6.63 CNY/U & 6.72 CNY/USD ceiling", src.QuotationCell, spec.probeRequestID, src.ID, verID)
+					if kimiCacheV6 && (dim == ZTAPIBillingDimensionCacheWrite5m || dim == ZTAPIBillingDimensionCacheWrite1h) {
+						evidence = fmt.Sprintf("S-70.4 owner-approved Kimi K3 v6 D4 cache tariff source %d; preserved #25094 usage evidence; no new paid probe", src.ID)
+					}
 					items[key] = ZTAPIReferralPriceGateItem{
 						Key:                    key,
 						CustomerRevenue:        decimal.RequireFromString(saleRaw).StringFixed(10),
@@ -1168,7 +1226,7 @@ func BuildZTAPIYunxinBTierPriceGateItems20261210(tx *gorm.DB) (map[string]ZTAPIR
 						GroupMultiplier:        "1",
 						CashMultiplier:         "1",
 						PlatformFee:            "0",
-						Evidence:               fmt.Sprintf("Yunxin B-tier 2026-12-10 cell %s probe %s source %d; verifier %d passed; 6.63 CNY/U & 6.72 CNY/USD ceiling", src.QuotationCell, spec.probeRequestID, src.ID, verID),
+						Evidence:               evidence,
 						ModelMappingKnown:      true,
 						CostKnown:              true,
 						UsageKnown:             true,

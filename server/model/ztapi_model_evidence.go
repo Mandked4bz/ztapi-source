@@ -354,6 +354,9 @@ func ValidateZTAPIModelPriceSource(source *ZTAPIModelPriceSource) error {
 			return err
 		}
 	}
+	if source.PricePolicy == string(ZTAPIPricePolicyYunxinImage20261211) {
+		return validateZTAPIYunxinImagePrice20261211(source)
+	}
 	return nil
 }
 
@@ -434,6 +437,12 @@ func BuildZTAPIModelPricePreview(source *ZTAPIModelPriceSource) (*ZTAPIModelPric
 			ZTAPIPricePolicy(source.PricePolicy) == ZTAPIPricePolicySupplierAdmission20261019 || ZTAPIPricePolicy(source.PricePolicy) == ZTAPIPricePolicyYunxinFullCostGuard20261210 ||
 			ZTAPIPricePolicy(source.PricePolicy) == ZTAPIPricePolicyYunxinBTier20261210 {
 			sale = frozenRetail[dimension]
+		} else if ZTAPIPricePolicy(source.PricePolicy) == ZTAPIPricePolicyYunxinImage20261211 {
+			bucket := "text_input"
+			if dimension == ZTAPIBillingDimensionOutputTokens {
+				bucket = "image_output"
+			}
+			sale = decimal.RequireFromString(types.ZTAPIYunxinImageOfficialTokenPrices20261211()[bucket]).Mul(decimal.RequireFromString("0.78"))
 		} else if ZTAPIPricePolicy(source.PricePolicy) == ZTAPIPricePolicyPoolOfficial78Sep2026 {
 			var ok bool
 			sale, ok = firstParty78[dimension]
@@ -1193,6 +1202,12 @@ func (snapshot *ZTAPIModelPublicationSnapshot) BeforeCreate(tx *gorm.DB) error {
 	snapshot.PricePolicy = source.PricePolicy
 	snapshot.TokenPriceRulesJSON = source.TokenPriceRulesJSON
 	snapshot.MediaPriceContractJSON = source.MediaPriceContractJSON
+	if source.PricePolicy == string(ZTAPIPricePolicyYunxinImage20261211) {
+		if err := tx.First(&source, snapshot.PriceSourceID).Error; err != nil {
+			return err
+		}
+		return validateZTAPIYunxinImageSnapshot20261211(&source, snapshot)
+	}
 	return nil
 }
 

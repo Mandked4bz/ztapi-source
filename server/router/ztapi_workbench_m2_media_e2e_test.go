@@ -278,8 +278,8 @@ func newM2MediaFixtureWithMarket(t *testing.T, target m2MediaRoute, setup func(*
 	if len(pairedCatalog) == 1 {
 		t.Setenv("ZTAPI_UPSTREAM_MASTER_KEY", "synthetic-cross-workspace-catalog-key")
 	}
-	if target.origin == "https://fast.qianxing.pro" {
-		if len(pairedCatalog) == 0 {
+	if target.origin == "https://fast.qianxing.pro" || os.Getenv("ZTAPI_WORKBENCH_SINGLE_UPLOAD") == "true" {
+		if target.origin == "https://fast.qianxing.pro" && len(pairedCatalog) == 0 {
 			t.Setenv("ZTAPI_UPSTREAM_MASTER_KEY", strings.Repeat("fixture-only-", 3))
 		}
 		t.Setenv("ZTAPI_WORKBENCH_DISABLE_STREAM_RESUME", "false")
@@ -497,7 +497,15 @@ func publishM2MediaTariff(t *testing.T, db *gorm.DB, v m2MediaRoute, configID in
 		case model.ZTAPIProviderGoogle:
 			cfg.Family = model.ZTAPIModelFamilyGemini
 		}
-		if cfg.ID == 0 {
+		if configID == 0 {
+			// RC70 uses the genuine B-tier config identities when exercising
+			// either newly text-only GPT route with the local supplier fixture.
+			switch v.source {
+			case "gpt-6-luna":
+				cfg.ID = 135
+			case "gpt-6.2-astra":
+				cfg.ID = 159
+			}
 			if err := tx.Create(&cfg).Error; err != nil {
 				return err
 			}
@@ -575,6 +583,8 @@ func publishM2MediaTariff(t *testing.T, db *gorm.DB, v m2MediaRoute, configID in
 
 func m2PriceSource(v m2MediaRoute, configID int, now int64, priceVersion uint64) (model.ZTAPIModelPriceSource, error) {
 	switch v.source {
+	case "gpt-6-luna", "gpt-6.2-astra":
+		return model.BuildZTAPIYunxinBTierPriceSource20261210(v.source, configID, 1)
 	case "kimi-k2.5":
 		input, output := "6", "12"
 		if priceVersion > 1 {

@@ -86,7 +86,7 @@ func reserveZTAPIWorkbench(limit int64, messages bool) gin.HandlerFunc {
 		var req workbenchReserveRequest
 		execution, pinned := model.ZTAPIWorkbenchExecutionFromContext(c.Request.Context())
 		bodyLimit := int64(workbenchTextReserveLimit)
-		if pinned && execution.UsesInlineImages() {
+		if pinned && (execution.UsesInlineImages() || common.ZTAPIRC70TextOnlyPublic(key.ModelLimits)) {
 			bodyLimit = service.ZTAPIWorkbenchMaxImageReserveBody
 		}
 		if wireLimit := execution.RC39VisionWireLimit(); wireLimit > 0 {
@@ -188,6 +188,11 @@ func admitWorkbenchReserve(c *gin.Context, key *model.Token, limit int64, messag
 	}
 	imageLeg := false
 	for i, leg := range req.Legs {
+		if common.ZTAPIRC70TextOnlyPublic(req.Model) && leg.Wire != "" && common.ZTAPIRC70WireHasImage([]byte(leg.Wire)) {
+			c.Header("X-ZTAPI-Workbench-Dispatched", "false")
+			rejectWorkbenchReserve(c, messages, "wire", "image_input_unsupported")
+			return nil
+		}
 		bytes, output, hash := leg.Bytes, leg.Output, ""
 		var native model.ZTAPIWorkbenchNativeBounds
 		var quota int64

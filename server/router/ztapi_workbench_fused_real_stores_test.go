@@ -94,6 +94,7 @@ func TestWorkbenchFusedRealStores(t *testing.T) {
 	}
 	t.Run("sample-market-sync", func(t *testing.T) { testWorkbenchSampleMarketSync(t, setup) })
 	t.Run("failed-subscribe", func(t *testing.T) { testWorkbenchFailedSubscribe(t, fixture) })
+	t.Run("rc70-reject-image", func(t *testing.T) { testWorkbenchRC70RejectImage(t, fixture) })
 	testWorkbenchFusedLoopback(t, fixture)
 	for _, mode := range []string{"same", "distinct"} {
 		t.Run("mixed-collation-parent-"+mode, func(t *testing.T) {
