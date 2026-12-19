@@ -58,7 +58,9 @@ func MountZTAPIWorkbenchRoutes(r gin.IRouter, taskLimitQuota int64) {
 			manifest["stream_resume"] = service.ZTAPIWorkbenchStreamResumeCapability
 		}
 		if workbenchRC41CBudgetAffinityEnabled() {
-			manifest["parent_budget"] = service.ZTAPIWorkbenchParentBudgetCapability
+			if model.ZTAPIWorkbenchParentBudgetReady() {
+				manifest["parent_budget"] = service.ZTAPIWorkbenchParentBudgetCapability
+			}
 			manifest["channel_affinity"] = service.ZTAPIWorkbenchChannelAffinityCapability
 		}
 		if workbenchRC45ZkSyncEnabled() {

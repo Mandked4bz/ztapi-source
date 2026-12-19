@@ -997,7 +997,9 @@ func testZTAPIWorkbenchRelayLoopback(t *testing.T, source, upstreamPath, mode st
 		wantCapabilities["stream_resume"] = "readonly-v1"
 	}
 	if mode != "acceptance" && workbenchRC41CBudgetAffinityEnabled() {
-		wantCapabilities["parent_budget"] = "wire-bound-v1"
+		if model.ZTAPIWorkbenchParentBudgetReady() {
+			wantCapabilities["parent_budget"] = "wire-bound-v1"
+		}
 		wantCapabilities["channel_affinity"] = "within-pin-v1"
 	}
 	if mode != "acceptance" && workbenchRC45ZkSyncEnabled() {

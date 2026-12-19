@@ -4,10 +4,12 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"sync"
 	"time"
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/gin-gonic/gin"
+	"github.com/go-redis/redis/v8"
 )
 
 var timeFormat = "2006-01-02T15:04:05.000Z"
@@ -106,6 +108,58 @@ func CriticalRateLimit() func(c *gin.Context) {
 		return rateLimitFactory(common.CriticalRateLimitNum, common.CriticalRateLimitDuration, "CT")
 	}
 	return defNext
+}
+
+// The task-key endpoint is authenticated before entering this limiter. Use a
+// separate rolling user bucket; Redis serializes admissions across sidecars.
+var workbenchTaskKeyAdmission = redis.NewScript(`
+local clock = redis.call('TIME')
+local now = clock[1] * 1000 + math.floor(clock[2] / 1000)
+local cutoff = now - 600000
+while true do
+  local oldest = redis.call('LINDEX', KEYS[1], 0)
+  if not oldest or tonumber(oldest) > cutoff then break end
+  redis.call('LPOP', KEYS[1])
+end
+if redis.call('LLEN', KEYS[1]) >= 120 then return 0 end
+redis.call('RPUSH', KEYS[1], now)
+redis.call('PEXPIRE', KEYS[1], 600000)
+return 1
+`)
+
+func WorkbenchTaskKeyRateLimit() func(c *gin.Context) {
+	var memory common.InMemoryRateLimiter
+	var initMemory sync.Once
+	return func(c *gin.Context) {
+		uid := c.GetInt("id")
+		if uid <= 0 {
+			c.AbortWithStatus(http.StatusUnauthorized)
+			return
+		}
+		key := fmt.Sprintf("rateLimit:WB_TASK_KEY:user:%d", uid)
+		allowed := false
+		if common.RedisEnabled {
+			if common.RDB == nil {
+				c.AbortWithStatus(http.StatusInternalServerError)
+				return
+			}
+			result, err := workbenchTaskKeyAdmission.Run(c.Request.Context(), common.RDB, []string{key}).Int()
+			if err != nil {
+				c.AbortWithStatus(http.StatusInternalServerError)
+				return
+			}
+			allowed = result == 1
+		} else {
+			initMemory.Do(func() { memory.Init(10 * time.Minute) })
+			allowed = memory.Request(key, 120, 600)
+		}
+		if !allowed {
+			c.Header("Retry-After", "600")
+			c.AbortWithStatus(http.StatusTooManyRequests)
+			return
+		}
+		c.Next()
+	}
 }
 
 func ZTAPIRefreshRateLimit() func(c *gin.Context) {

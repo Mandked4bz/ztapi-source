@@ -492,7 +492,9 @@ func mountWorkbenchFirstPartyPilot(r gin.IRouter, config workbenchPilotConfig, p
 				manifest["recovery_cap_quota"] = model.ZTAPIWorkbenchMaxRetryCap
 			}
 			if workbenchRC41CBudgetAffinityEnabled() {
-				manifest["parent_budget"] = service.ZTAPIWorkbenchParentBudgetCapability
+				if model.ZTAPIWorkbenchParentBudgetReady() {
+					manifest["parent_budget"] = service.ZTAPIWorkbenchParentBudgetCapability
+				}
 				manifest["channel_affinity"] = service.ZTAPIWorkbenchChannelAffinityCapability
 			}
 			if workbenchRC45ZkSyncEnabled() {
@@ -558,7 +560,7 @@ func mountWorkbenchFirstPartyPilot(r gin.IRouter, config workbenchPilotConfig, p
 		}
 		return
 	}
-	account.POST("/keys", middleware.CriticalRateLimit(), func(c *gin.Context) {
+	account.POST("/keys", middleware.WorkbenchTaskKeyRateLimit(), func(c *gin.Context) {
 		if config.DrainOnly || !walletReady() {
 			workbenchPilotUnavailable(c)
 			return

@@ -3,13 +3,22 @@ package router
 import (
 	"context"
 	"database/sql"
+	"fmt"
 	"net"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/QuantumNous/new-api/common"
+	"github.com/QuantumNous/new-api/middleware"
+	"github.com/QuantumNous/new-api/model"
 	"github.com/QuantumNous/new-api/service"
+	"github.com/gin-gonic/gin"
 	"github.com/go-redis/redis/v8"
 	mysqlcfg "github.com/go-sql-driver/mysql"
 	"github.com/google/uuid"
@@ -84,6 +93,72 @@ func TestWorkbenchFusedRealStores(t *testing.T) {
 		return f
 	}
 	testWorkbenchFusedLoopback(t, fixture)
+	for _, mode := range []string{"same", "distinct"} {
+		t.Run("mixed-collation-parent-"+mode, func(t *testing.T) {
+			testWorkbenchFusedLoopback(t, func(t *testing.T, route m2MediaRoute) m2MediaFixture {
+				f := fixture(t, route)
+				require.NotContains(t, f.accountRequest(http.MethodGet, "/.well-known/ztapi-workbench", "").Body.String(), `"parent_budget"`)
+				require.NoError(t, f.db.AutoMigrate(&model.ZTAPIWorkbenchParentBudget{}, &model.ZTAPIWorkbenchParentTaskLink{}))
+				require.NoError(t, f.db.Exec("ALTER TABLE ztapi_workbench_parent_task_links MODIFY task_id VARCHAR(36) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL").Error)
+				require.NoError(t, f.db.Exec("ALTER TABLE ztapi_request_settlements MODIFY workbench_task_id VARCHAR(36) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci").Error)
+				var count int64
+				err := f.db.Raw("SELECT count(*) FROM ztapi_request_settlements s JOIN ztapi_workbench_parent_task_links l ON s.workbench_task_id = l.task_id").Scan(&count).Error
+				require.ErrorContains(t, err, "1267")
+				// A negative readiness result is retried after its bounded cooldown.
+				time.Sleep(5100 * time.Millisecond)
+				require.True(t, model.ZTAPIWorkbenchParentBudgetReady())
+				require.NoError(t, f.db.Model(&model.ZTAPIWorkbenchParentBudget{}).Count(&count).Error)
+				require.Zero(t, count, "readiness probe must roll back")
+				return f
+			}, mode)
+		})
+	}
+	t.Run("authenticated-key-rate-limit", func(t *testing.T) {
+		oldCache, oldEnabled := common.RDB, common.RedisEnabled
+		common.RDB, common.RedisEnabled = cache, true
+		defer func() { common.RDB, common.RedisEnabled = oldCache, oldEnabled }()
+		ids := []int{int(time.Now().UnixNano() % 1000000000), int(time.Now().UnixNano()%1000000000) + 1000000000}
+		defer func() {
+			for _, id := range ids {
+				require.NoError(t, cache.Del(context.Background(), fmt.Sprintf("rateLimit:WB_TASK_KEY:user:%d", id)).Err())
+			}
+		}()
+		limiter := middleware.WorkbenchTaskKeyRateLimit()
+		engine := gin.New()
+		engine.POST("/keys/:user", func(c *gin.Context) {
+			for _, id := range ids {
+				if c.Param("user") == fmt.Sprint(id) {
+					c.Set("id", id)
+				}
+			}
+		}, limiter, func(c *gin.Context) { c.Status(200) })
+		request := func(id int) int {
+			req := httptest.NewRequest(http.MethodPost, fmt.Sprintf("/keys/%d", id), nil)
+			req.RemoteAddr = "192.0.2.1:12345"
+			out := httptest.NewRecorder()
+			engine.ServeHTTP(out, req)
+			return out.Code
+		}
+		var admitted, rejected atomic.Int32
+		var wg sync.WaitGroup
+		for range 130 {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				switch request(ids[0]) {
+				case 200:
+					admitted.Add(1)
+				case 429:
+					rejected.Add(1)
+				}
+			}()
+		}
+		wg.Wait()
+		require.EqualValues(t, 120, admitted.Load())
+		require.EqualValues(t, 10, rejected.Load())
+		require.Equal(t, 200, request(ids[1]))
+		require.Equal(t, 401, request(0))
+	})
 	t.Run("undispatched-fencing", func(t *testing.T) { testWorkbenchFusedUndispatchedFence(t, fixture) })
 	t.Run("redis-wire-limit", func(t *testing.T) { assertFusedReplayWireLimit(t, store) })
 }

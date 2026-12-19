@@ -22,7 +22,7 @@ func TestWorkbenchFusedLoopback(t *testing.T) {
 	testWorkbenchFusedLoopback(t, func(t *testing.T, route m2MediaRoute) m2MediaFixture { return newM2MediaFixture(t, route) })
 }
 
-func testWorkbenchFusedLoopback(t *testing.T, fixture func(*testing.T, m2MediaRoute) m2MediaFixture) {
+func testWorkbenchFusedLoopback(t *testing.T, fixture func(*testing.T, m2MediaRoute) m2MediaFixture, parentMode ...string) {
 	t.Helper()
 	for _, route := range []m2MediaRoute{
 		{"zt-gpt-6-sol", "gpt-6-sol", "gpt-6-sol", model.ZTAPIProviderOpenAI,
@@ -35,6 +35,9 @@ func testWorkbenchFusedLoopback(t *testing.T, fixture func(*testing.T, m2MediaRo
 			f := fixture(t, route)
 			require.Contains(t, f.accountRequest(http.MethodGet, "/.well-known/ztapi-workbench", "").Body.String(),
 				`"single_upload":"single-v1"`)
+			if len(parentMode) != 0 {
+				require.Contains(t, f.accountRequest(http.MethodGet, "/.well-known/ztapi-workbench", "").Body.String(), `"parent_budget":"wire-bound-v1"`)
+			}
 			key := f.accountRequest(http.MethodPost, "/api/workbench/keys",
 				fmt.Sprintf(`{"name":%q,"status":1,"expired_time":%d,"remain_quota":%d,"model_limits_enabled":true,"model_limits":%q}`,
 					"workbench-r37-"+uuid.NewString(), time.Now().Add(10*time.Minute).Unix(), f.limit, route.public))
@@ -88,6 +91,10 @@ func testWorkbenchFusedLoopback(t *testing.T, fixture func(*testing.T, m2MediaRo
 			server := httptest.NewServer(f.engine)
 			defer server.Close()
 			task, step := uuid.NewString(), uuid.NewString()
+			parent := task
+			if len(parentMode) != 0 && parentMode[0] == "distinct" {
+				parent = uuid.NewString()
+			}
 			proof := strings.Repeat("a", 64)
 			holdID := func(attempt string) string {
 				return uuid.NewSHA1(uuid.NameSpaceOID, []byte(fmt.Sprintf("workbench-native-v1/%d/%s/%s/0", f.userID, task, attempt))).String()
@@ -106,6 +113,10 @@ func testWorkbenchFusedLoopback(t *testing.T, fixture func(*testing.T, m2MediaRo
 					req.Header.Set("X-ZTAPI-Workbench-Step", step)
 					req.Header.Set("X-ZTAPI-Workbench-Stage", "main")
 					req.Header.Set("X-ZTAPI-Workbench-Stream", "resumable-v1")
+					if len(parentMode) != 0 {
+						req.Header.Set("X-ZTAPI-Workbench-Parent", parent)
+						req.Header.Set("X-ZTAPI-Workbench-Parent-Limit", fmt.Sprint(f.limit))
+					}
 					if retry != "" {
 						req.Header.Set("X-ZTAPI-Workbench-Retry-Of", retry)
 						req.Header.Set("X-ZTAPI-Workbench-Retry-Cap", cap)
@@ -176,6 +187,14 @@ func testWorkbenchFusedLoopback(t *testing.T, fixture func(*testing.T, m2MediaRo
 			var all int64
 			require.NoError(t, f.db.Model(&model.ZTAPIRequestSettlement{}).Where("workbench_task_id = ?", task).Count(&all).Error)
 			require.EqualValues(t, 2, all)
+			if len(parentMode) != 0 {
+				var link model.ZTAPIWorkbenchParentTaskLink
+				require.NoError(t, f.db.Where("task_id = ?", task).Take(&link).Error)
+				require.Equal(t, parent, link.ParentID)
+				var budget model.ZTAPIWorkbenchParentBudget
+				require.NoError(t, f.db.Where("id = ?", parent).Take(&budget).Error)
+				require.Equal(t, f.limit, budget.LimitQuota)
+			}
 		})
 	}
 }

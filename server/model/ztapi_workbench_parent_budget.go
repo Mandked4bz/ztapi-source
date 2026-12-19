@@ -1,10 +1,13 @@
 package model
 
 import (
+	"context"
 	"errors"
 	"fmt"
+	"sync"
 	"time"
 
+	"github.com/google/uuid"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 )
@@ -33,6 +36,48 @@ type ZTAPIWorkbenchParentTaskLink struct {
 }
 
 func (ZTAPIWorkbenchParentTaskLink) TableName() string { return "ztapi_workbench_parent_task_links" }
+
+// The manifest must not advertise a parent budget against a stale schema or
+// read-only DB account. Cache a rolled-back metadata exercise, not a paid
+// reservation or a durable production row, and bind the cache to the DB.
+var workbenchParentReadiness struct {
+	sync.Mutex
+	db    *gorm.DB
+	until time.Time
+	ready bool
+}
+
+func ZTAPIWorkbenchParentBudgetReady() bool {
+	workbenchParentReadiness.Lock()
+	defer workbenchParentReadiness.Unlock()
+	db := DB
+	if db == nil {
+		return false
+	}
+	if workbenchParentReadiness.db == db && time.Now().Before(workbenchParentReadiness.until) {
+		return workbenchParentReadiness.ready
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	tx := db.WithContext(ctx).Begin()
+	ready := false
+	if tx.Error == nil {
+		p := ZTAPIWorkbenchParentScope{ID: uuid.NewString(), LimitQuota: 1}
+		task := uuid.NewString()
+		limit, err := lockZTAPIWorkbenchParentTx(tx, p, -1)
+		ready = err == nil && limit == 1 &&
+			bindZTAPIWorkbenchParentTaskTx(tx, p, task, -1, "readiness") == nil &&
+			checkZTAPIWorkbenchParentRoomTx(tx, p.ID, limit, nil) == nil
+		ready = tx.Rollback().Error == nil && ready
+	}
+	lifetime := 5 * time.Second
+	if ready {
+		lifetime = 30 * time.Second
+	}
+	workbenchParentReadiness.db, workbenchParentReadiness.ready = db, ready
+	workbenchParentReadiness.until = time.Now().Add(lifetime)
+	return ready
+}
 
 type ZTAPIWorkbenchParentScope struct {
 	ID         string
@@ -119,21 +164,45 @@ func checkZTAPIWorkbenchParentRoomTx(tx *gorm.DB, parentID string, activeParentL
 	if parentID == "" {
 		return nil
 	}
-	var parentUsage struct {
-		SpentQuota   int64
-		OverrunCount int64
-	}
-	if err := tx.Table("ztapi_request_settlements AS s").
-		Joins("INNER JOIN ztapi_workbench_parent_task_links AS l ON l.task_id = s.workbench_task_id").
-		Select(`COALESCE(SUM(CASE WHEN s.status = ? THEN s.charged_quota ELSE s.reserved_quota END), 0) AS spent_quota,
-			COUNT(CASE WHEN s.status = ? AND s.charged_quota > s.reserved_quota THEN 1 END) AS overrun_count`,
-			ZTAPISettlementSettled, ZTAPISettlementSettled).
-		Where("l.parent_id = ? AND s.status <> ?", parentID, ZTAPISettlementReleased).
-		Scan(&parentUsage).Error; err != nil {
-		return err
-	}
-	if parentUsage.OverrunCount != 0 {
-		return ErrZTAPIWorkbenchParentBudget
+	// Resolve the UUIDs under the existing parent row lock, then bind them as
+	// parameters against the settlement index. Comparing two text columns
+	// directly fails on MySQL when old and new tables have different collations.
+	// Bounded pages avoid a full scan, an unbounded IN list, or a live DDL change.
+	const pageSize = 256
+	var spent int64
+	var cursor string
+	for {
+		var tasks []string
+		query := tx.Model(&ZTAPIWorkbenchParentTaskLink{}).Where("parent_id = ?", parentID)
+		if cursor != "" {
+			query = query.Where("task_id > ?", cursor)
+		}
+		if err := query.Order("task_id").Limit(pageSize).Pluck("task_id", &tasks).Error; err != nil {
+			return err
+		}
+		if len(tasks) == 0 {
+			break
+		}
+		var usage struct {
+			SpentQuota   int64
+			OverrunCount int64
+		}
+		if err := tx.Model(&ZTAPIRequestSettlement{}).
+			Select(`COALESCE(SUM(CASE WHEN status = ? THEN charged_quota ELSE reserved_quota END), 0) AS spent_quota,
+				COUNT(CASE WHEN status = ? AND charged_quota > reserved_quota THEN 1 END) AS overrun_count`,
+				ZTAPISettlementSettled, ZTAPISettlementSettled).
+			Where("workbench_task_id IN ? AND status <> ?", tasks, ZTAPISettlementReleased).
+			Scan(&usage).Error; err != nil {
+			return err
+		}
+		if usage.OverrunCount != 0 || usage.SpentQuota < 0 || usage.SpentQuota > activeParentLimit-spent {
+			return ErrZTAPIWorkbenchParentBudget
+		}
+		spent += usage.SpentQuota
+		if len(tasks) < pageSize {
+			break
+		}
+		cursor = tasks[len(tasks)-1]
 	}
 	maxBatch := activeParentLimit
 	for _, input := range inputs {
@@ -142,7 +211,7 @@ func checkZTAPIWorkbenchParentRoomTx(tx *gorm.DB, parentID string, activeParentL
 		}
 		maxBatch -= input.ReservedQuota
 	}
-	remaining := activeParentLimit - parentUsage.SpentQuota
+	remaining := activeParentLimit - spent
 	for _, input := range inputs {
 		if input.ReservedQuota > remaining {
 			return ErrZTAPIWorkbenchParentBudget
