@@ -241,6 +241,13 @@ func testRC47MessagesResume(t *testing.T, api *httptest.Server, drainEngine *gin
 	}
 
 	status, hdr, raw = read(post(ctx, drain, path+"/subscribe", secret, sub(0, token), nil))
+	if mode == "cancel" {
+		// Cancellation closes the stream before the detached relay necessarily
+		// finishes billing. Wait for that independent transition, not just EOF.
+		require.Eventually(t, func() bool {
+			return db.Where("operation_id = ?", hold).Take(&row).Error == nil && row.Status == model.ZTAPISettlementPending
+		}, 2*time.Second, 10*time.Millisecond)
+	}
 	require.NoError(t, db.Where("operation_id = ?", hold).Take(&row).Error)
 	var ledger []model.BalanceLedger
 	require.NoError(t, db.Where("request_id = ?", hold).Find(&ledger).Error)
