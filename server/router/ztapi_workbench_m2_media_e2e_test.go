@@ -264,9 +264,16 @@ func newM2MediaFixture(t *testing.T, target m2MediaRoute, pairedCatalog ...strin
 }
 
 func newM2MediaFixtureWithDB(t *testing.T, target m2MediaRoute, setup func(*testing.T) *gorm.DB, pairedCatalog ...string) m2MediaFixture {
+	return newM2MediaFixtureWithMarket(t, target, setup, false, pairedCatalog...)
+}
+
+func newM2MediaFixtureWithMarket(t *testing.T, target m2MediaRoute, setup func(*testing.T) *gorm.DB, market bool, pairedCatalog ...string) m2MediaFixture {
 	t.Helper()
 	t.Setenv("ZTAPI_HEALTH_ENABLED", "false")
-	t.Setenv("ZTAPI_WORKBENCH_MARKET_HEALTH", "false")
+	t.Setenv("ZTAPI_WORKBENCH_MARKET_HEALTH", fmt.Sprint(market))
+	if market {
+		t.Setenv("ZTAPI_UPSTREAM_MASTER_KEY", strings.Repeat("fixture-only-", 3))
+	}
 	t.Setenv("ZTAPI_WORKBENCH_DISABLE_STREAM_RESUME", "true")
 	if len(pairedCatalog) == 1 {
 		t.Setenv("ZTAPI_UPSTREAM_MASTER_KEY", "synthetic-cross-workspace-catalog-key")
@@ -315,10 +322,17 @@ func newM2MediaFixtureWithDB(t *testing.T, target m2MediaRoute, setup func(*test
 		require.NoError(t, err)
 		require.Len(t, pub.AllowedChannelIDs, 1)
 		target.channel = pub.AllowedChannelIDs[0]
-		if model.XcloudSampleRouteMatches(target.source, target.channel) {
-			require.NoError(t, model.MigrateZTAPIXcloudSampleMargin(db))
-			require.NoError(t, model.ObserveXcloudSamplePoll(db, target.source, target.channel,
-				common.HashZTAPIKey(m2MediaCredential(target.channel)), time.Now()))
+		require.NoError(t, model.MigrateZTAPIXcloudSampleMargin(db))
+		// Seed collector state for both catalog generations, including routes
+		// other than this test's dispatch target and the rollback generation.
+		for ch, sources := range map[int][]string{
+			4: {"claude-haiku-5-5", "claude-sonnet-5-5", "claude-fable-5-2"},
+			7: {"gpt-6.1-terra", "gpt-6.2-astra", "gpt-6.2-sol"},
+		} {
+			for _, source := range sources {
+				require.NoError(t, model.ObserveXcloudSamplePoll(db, source, ch,
+					common.HashZTAPIKey(m2MediaCredential(ch)), time.Now()))
+			}
 		}
 	}
 
@@ -377,9 +391,12 @@ func newM2MediaFixtureWithDB(t *testing.T, target m2MediaRoute, setup func(*test
 			if v.provider == model.ZTAPIProviderAnthropic {
 				family = model.ZTAPIModelFamilyClaude
 			}
+			if market {
+				family = model.ZTAPIModelFamilyOpenAI // The production pool is a managed OpenAI-compatible channel.
+			}
 			require.NoError(t, db.Create(&model.Channel{Id: v.channel, Name: m2MediaCredential(v.channel),
 				Type: constant.ChannelTypeOpenAI, Status: common.ChannelStatusEnabled, Key: m2MediaCredential(v.channel),
-				ZTAPIManaged: v.origin == "https://fast.qianxing.pro",
+				ZTAPIManaged: market || v.origin == "https://fast.qianxing.pro",
 				ZTAPIFamily:  family,
 				BaseURL:      &origin, Group: "default", Models: strings.Join(sources, ","), ModelMapping: &mapped}).Error)
 		}

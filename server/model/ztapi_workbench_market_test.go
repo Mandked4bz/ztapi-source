@@ -228,3 +228,53 @@ func TestZTAPIWorkbenchModelSignals(t *testing.T) {
 	_, err = workbenchModelSignals(db, pubs, now)
 	require.Error(t, err, "a channel lookup failure must propagate")
 }
+
+func TestZTAPIWorkbenchSampleSignalBoundaries(t *testing.T) {
+	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
+	require.NoError(t, err)
+	conn, err := db.DB()
+	require.NoError(t, err)
+	conn.SetMaxOpenConns(1)
+	t.Cleanup(func() { _ = conn.Close() })
+	require.NoError(t, db.AutoMigrate(&Channel{}, &Ability{}, &ZTAPIHealthState{}, &ZTAPIHealthEvent{}, &xcloudSampleRoute{}, &xcloudSampleRequest{}))
+	now := time.Unix(1796039000, 0).UTC()
+	pub := ZTAPIRuntimePublication{ModelConfigID: 1, Version: 1, PublicName: "zt-claude-sonnet-5.5", SourceModel: "claude-sonnet-5-5", Modality: "text", Protocol: ZTAPIProtocolOpenAICompatible, ProviderFamily: ZTAPIProviderAnthropic, Groups: []string{"default"}, AllowedChannelIDs: []int{4}}
+	for _, id := range []int{2, 4} {
+		require.NoError(t, db.Create(&Channel{Id: id, Status: common.ChannelStatusEnabled, Type: constant.ChannelTypeOpenAI, ZTAPIManaged: true, ZTAPIKeyCiphertext: "fixture-ciphertext"}).Error)
+		require.NoError(t, db.Create(&Ability{ChannelId: id, Group: "default", Model: pub.SourceModel, Enabled: true}).Error)
+	}
+	check := func(want string) {
+		t.Helper()
+		require.NoError(t, db.Exec("PRAGMA query_only = ON").Error)
+		defer func() { require.NoError(t, db.Exec("PRAGMA query_only = OFF").Error) }()
+		got, err := workbenchModelSignals(db, []ZTAPIRuntimePublication{pub}, now)
+		require.NoError(t, err)
+		require.Equal(t, want, got[pub.PublicName])
+	}
+	check("unavailable") // Missing collector row is not an available route.
+	route := xcloudSampleRoute{SourceModel: pub.SourceModel, ChannelID: 4, CredentialSHA256: common.HashZTAPIKey("fixture"), ObservedAt: now.Unix()}
+	require.NoError(t, db.Create(&route).Error)
+	check("available")
+	for _, observed := range []int64{now.Add(-sampleWatchFreshness - time.Second).Unix(), now.Add(time.Second).Unix()} {
+		require.NoError(t, db.Model(&route).Update("observed_at", observed).Error)
+		check("unavailable")
+	}
+	require.NoError(t, db.Model(&route).Update("observed_at", now.Add(-sampleWatchFreshness).Unix()).Error)
+	check("available")
+	require.NoError(t, db.Model(&route).Update("credential_sha256", "invalid").Error)
+	check("unavailable")
+	require.NoError(t, db.Model(&route).Update("credential_sha256", common.HashZTAPIKey("fixture")).Error)
+	for i := 1; i <= sampleWatchPendingLimit; i++ {
+		require.NoError(t, db.Create(&xcloudSampleRequest{SettlementID: uint(i), SourceModel: pub.SourceModel, ChannelID: 4, Status: "pending", CreatedAt: now.Add(-sampleWatchFreshness), CredentialSHA256: route.CredentialSHA256}).Error)
+		if i == sampleWatchPendingLimit-1 {
+			check("available")
+		}
+	}
+	check("unavailable")
+	require.NoError(t, db.Model(&xcloudSampleRequest{}).Where("settlement_id = ?", sampleWatchPendingLimit).Update("status", "pass").Error)
+	check("available")
+	require.NoError(t, db.Model(&xcloudSampleRequest{}).Where("settlement_id = ?", 1).Update("created_at", now.Add(-sampleWatchFreshness-time.Second)).Error)
+	check("unavailable")
+	pub.AllowedChannelIDs = []int{2, 4}
+	check("available") // A separately frozen eligible non-sample route remains available.
+}

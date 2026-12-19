@@ -472,11 +472,14 @@ func subscribeZTAPIWorkbenchStream(c *gin.Context, messages bool) {
 		writeWorkbenchFramesExpired(c, row)
 		return
 	}
-	if c.GetHeader(WorkbenchFusedHeader) == WorkbenchFusedCapability && snap.State == service.WorkbenchStreamStateFailed {
-		if latest, latestErr := loadOwnedWorkbenchSettlement(c.Request.Context(), key.UserId, key.Id, req.Task, req.Hold, messages); latestErr == nil {
-			row = latest
+	if snap.State == service.WorkbenchStreamStateFailed {
+		latest, latestErr := loadOwnedWorkbenchSettlement(c.Request.Context(), key.UserId, key.Id, req.Task, req.Hold, messages)
+		if latestErr != nil || !latest.Dispatched {
+			// Do not publish an unverified disposition or replay failed frames.
+			c.Status(http.StatusServiceUnavailable)
+			return
 		}
-		writeWorkbenchFramesExpired(c, row)
+		writeWorkbenchFramesExpired(c, latest)
 		return
 	}
 
@@ -532,7 +535,9 @@ func subscribeZTAPIWorkbenchStream(c *gin.Context, messages bool) {
 		}
 
 		next, readErr := store.ReadAfter(ctx, req.Hold, cursor)
-		if readErr != nil || !next.Exists || next.Evicted {
+		if readErr != nil || !next.Exists || next.Evicted || next.State == service.WorkbenchStreamStateFailed {
+			// An already committed SSE response cannot change to HTTP 410.
+			// End it without a success terminal; the next subscribe returns 410.
 			return
 		}
 		if terminal, ok := writeFrames(next.Frames); !ok || terminal || next.State != service.WorkbenchStreamStateRunning {

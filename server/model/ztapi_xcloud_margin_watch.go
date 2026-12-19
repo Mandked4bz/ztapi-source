@@ -96,22 +96,48 @@ func lockSampleRoute(tx *gorm.DB, src string, ch int) (xcloudSampleRoute, error)
 	return r, err
 }
 
+func sampleRouteHeartbeatReady(r xcloudSampleRoute, now time.Time) bool {
+	return r.PausedSettlementID == 0 && ztapiSupplierSHA256Pattern.MatchString(r.CredentialSHA256) &&
+		r.ObservedAt >= now.Add(-sampleWatchFreshness).Unix() && r.ObservedAt <= now.Unix()
+}
+
+func sampleRoutePendingReady(oldest []time.Time, now time.Time) bool {
+	return len(oldest) < sampleWatchPendingLimit && (len(oldest) == 0 || !oldest[0].Before(now.Add(-sampleWatchFreshness)))
+}
+
 func XcloudSampleRouteReady(db *gorm.DB, sourceModel string, channelID int) error {
 	if db == nil || channelID == 0 || sampleRouteChannel(sourceModel) != channelID {
 		return ErrXcloudSampleRouteUnavailable
 	}
 	r, err := lockSampleRoute(db, sourceModel, channelID)
 	now := time.Now().UTC()
-	if err != nil || r.PausedSettlementID != 0 || !ztapiSupplierSHA256Pattern.MatchString(r.CredentialSHA256) || r.ObservedAt < now.Add(-sampleWatchFreshness).Unix() || r.ObservedAt > now.Unix() {
+	if err != nil || !sampleRouteHeartbeatReady(r, now) {
 		return ErrXcloudSampleRouteUnavailable
 	}
 	var oldest []time.Time
 	// Use a current read after the route lock, not an older InnoDB snapshot.
 	err = db.Model(&xcloudSampleRequest{}).Clauses(clause.Locking{Strength: "UPDATE"}).Where("source_model = ? AND channel_id = ? AND status = ?", sourceModel, channelID, "pending").Order("created_at").Limit(sampleWatchPendingLimit).Pluck("created_at", &oldest).Error
-	if err != nil || len(oldest) >= sampleWatchPendingLimit || len(oldest) > 0 && oldest[0].Before(now.Add(-sampleWatchFreshness)) {
+	if err != nil || !sampleRoutePendingReady(oldest, now) {
 		return ErrXcloudSampleRouteUnavailable
 	}
 	return nil
+}
+
+// The market uses a consistent, read-only view. Dispatch must still acquire
+// the route and pending-row locks and verify the actual credential binding.
+func xcloudSampleRouteReadyReadOnly(db *gorm.DB, sourceModel string, channelID int, now time.Time) (bool, error) {
+	var route xcloudSampleRoute
+	err := db.Where("source_model = ? AND channel_id = ?", sourceModel, channelID).Take(&route).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return false, nil
+	}
+	if err != nil || !sampleRouteHeartbeatReady(route, now) {
+		return false, err
+	}
+	var oldest []time.Time
+	err = db.Model(&xcloudSampleRequest{}).Where("source_model = ? AND channel_id = ? AND status = ?", sourceModel, channelID, "pending").
+		Order("created_at").Limit(sampleWatchPendingLimit).Pluck("created_at", &oldest).Error
+	return err == nil && sampleRoutePendingReady(oldest, now), err
 }
 
 func sampleSourceForPublicModel(public string) string {

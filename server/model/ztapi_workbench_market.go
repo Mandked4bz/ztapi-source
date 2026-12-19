@@ -164,6 +164,26 @@ func workbenchModelSignals(db *gorm.DB, pubs []ZTAPIRuntimePublication, now time
 	if err != nil {
 		return nil, err
 	}
+	for _, pub := range pubs {
+		source := sampleSourceForPublicModel(pub.PublicName)
+		channel := sampleRouteChannel(source)
+		if channel == 0 || !eligible[pub.ModelConfigID][channel] {
+			continue
+		}
+		// Sample-priced dispatch requires the exact singleton frozen route.
+		// Remove only the blocked channel, never an unrelated eligible route.
+		if pub.SourceModel != source || len(pub.AllowedChannelIDs) != 1 {
+			delete(eligible[pub.ModelConfigID], channel)
+			continue
+		}
+		ready, err := xcloudSampleRouteReadyReadOnly(db, source, channel, now)
+		if err != nil {
+			return nil, err
+		}
+		if !ready {
+			delete(eligible[pub.ModelConfigID], channel)
+		}
+	}
 	ids := make([]int, 0, len(pubs))
 	byID := make(map[int]*ZTAPIRuntimePublication, len(pubs))
 	for i := range pubs {
