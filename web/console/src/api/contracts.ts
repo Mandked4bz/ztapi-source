@@ -98,6 +98,7 @@ export interface PricingEnvelope {
 export interface RuntimeStatus {
   quota_per_unit: number;
   usd_exchange_rate?: number;
+  alipay_topup_cny_per_u?: number;
   display_fx?: DisplayFXReference;
 }
 
@@ -1145,6 +1146,8 @@ export function parseRuntimeStatus(value: unknown): RuntimeStatus {
     ...(displayFXReference(value.display_fx) ? { display_fx: displayFXReference(value.display_fx) } : {}),
     ...(finiteNumber(value.usd_exchange_rate) && value.usd_exchange_rate > 0
       ? { usd_exchange_rate: value.usd_exchange_rate } : {}),
+    ...(finiteNumber(value.alipay_topup_cny_per_u) && value.alipay_topup_cny_per_u >= 0.01 && value.alipay_topup_cny_per_u <= 100
+      ? { alipay_topup_cny_per_u: value.alipay_topup_cny_per_u } : {}),
   };
 }
 

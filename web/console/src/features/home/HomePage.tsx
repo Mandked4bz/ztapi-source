@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import { Link, useLocation } from 'react-router-dom';
 import { PublicHeader } from '../../components/layout/PublicHeader';
+import type { RuntimeStatus } from '../../api/contracts';
 import { ResourceDisclosureNotice } from '../../components/ResourceDisclosureNotice';
 import { copyTextToClipboard } from '../../utils/clipboard';
 import { usePublicPageMeta } from '../../utils/pageMeta';
@@ -42,6 +43,7 @@ export function HomePage() {
   const { hash } = useLocation();
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [copyError, setCopyError] = useState(false);
+  const [runtimeStatus, setRuntimeStatus] = useState<RuntimeStatus>();
   const resetTimerRef = useRef<number | null>(null);
 
   usePublicPageMeta({
@@ -150,8 +152,9 @@ export function HomePage() {
             <Gift aria-hidden="true" size={28} />
             <div>
               <p className="section-kicker">{t('充值与售后保障')}</p>
-              <h2>{t('充值即赠 5% 使用额度')}</h2>
+              <h2>{t('USDT 充值即赠 5% 使用额度')}</h2>
               <p>{t('USDT 自动充值即赠 5% 可用额度（如充 10 U 到账 10.5 U），链上确认自动入账')}</p>
+              {runtimeStatus?.alipay_topup_cny_per_u !== undefined && <p>{t('支持支付宝扫码直充（1 U = ¥{{rate}}），支付确认后即时到账。', { rate: runtimeStatus.alipay_topup_cny_per_u })}</p>}
             </div>
             <div className="topup-promotion__actions">
               <Link className="button-link button-link--primary" to="/register">
@@ -177,7 +180,7 @@ export function HomePage() {
         <div className="home-disclosure-wrap">
           <ResourceDisclosureNotice />
         </div>
-        <PublicModelProof />
+        <PublicModelProof onRuntimeStatus={setRuntimeStatus} />
         <GettingStartedPaths />
         <section className="principles-band" aria-labelledby="principles-title">
           <div className="public-shell">

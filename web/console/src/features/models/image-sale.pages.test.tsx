@@ -23,9 +23,9 @@ function showPage(account: boolean, rateAvailable = true, english = false, parti
     if (init?.method && init.method !== 'GET') throw new Error(`Unexpected mutation: ${pathname}`);
     const body = pathname === '/api/pricing' ? { ...publicImagePricing, data: [publicItem] }
       : pathname === '/api/user/models' ? { success: true, data: [item.model_name], catalog: [item],
-        ...(rateAvailable ? { display_cny_per_unit: 7.3, display_fx: imageDisplayFX } : {}) }
+        ...(rateAvailable ? { display_cny_per_unit: 7, display_fx: imageDisplayFX } : {}) }
         : pathname === '/api/status' ? { success: true, data: { quota_per_unit: 500_000,
-          ...(rateAvailable ? { usd_exchange_rate: 7.3, display_fx: imageDisplayFX } : {}) } }
+          ...(rateAvailable ? { usd_exchange_rate: 7, display_fx: imageDisplayFX } : {}) } }
           : null;
     if (!body) throw new Error(`Unexpected offline request: ${pathname}`);
     return new Response(JSON.stringify(body), { headers: { 'Content-Type': 'application/json' } });
@@ -61,11 +61,11 @@ it.each([false, true])('shows all image tiers and surcharges, switches reference
   const region = await imageRegion();
   const list = within(region).getByRole('list', { name: 'zt-image-per-picture 按张售价' });
   expect(within(list).getAllByRole('listitem').map((item) => item.textContent)).toEqual([
-    '1K1.95 元 / 张', '2K1.95 元 / 张', '4K3.90 元 / 张',
+    '1K2.10 元 / 张', '2K2.10 元 / 张', '4K4.20 元 / 张',
   ]);
   expect(region).toHaveTextContent('基础包含 2000 个本地估算 Token 和 1 份标准参考图档');
-  expect(region).toHaveTextContent('额外参考图档 +0.325 元 / 每张输出图');
-  expect(region).toHaveTextContent('提示词每多不足或满 2000 Token，+0.13 元 / 每张输出图');
+  expect(region).toHaveTextContent('额外参考图档 +0.35 元 / 每张输出图');
+  expect(region).toHaveTextContent('提示词每多不足或满 2000 Token，+0.14 元 / 每张输出图');
   expect(region).toHaveTextContent('2048x2048');
   expect(region).toHaveTextContent('4194304');
   expect(region).toHaveTextContent('向上取整');
@@ -79,7 +79,7 @@ it.each([false, true])('shows all image tiers and surcharges, switches reference
   expect(region).toHaveTextContent('额外参考图档 +0.05 U / 每张输出图');
   expect(region).toHaveTextContent('提示词每多不足或满 2000 Token，+0.02 U / 每张输出图');
   fireEvent.click(screen.getByRole('button', { name: '人民币' }));
-  expect(within(list).getByText('3.90 元 / 张')).toBeVisible();
+  expect(within(list).getByText('4.20 元 / 张')).toBeVisible();
 });
 
 it.each([false, true])('falls back to U when no reference FX is available (account=%s)', async (account) => {
@@ -92,7 +92,7 @@ it.each([false, true])('falls back to U when no reference FX is available (accou
 it.each([false, true])('localizes per-image units and terms in English (account=%s)', async (account) => {
   showPage(account, true, true);
   const region = await imageRegion(true);
-  expect(region).toHaveTextContent('3.90 CNY / image');
+  expect(region).toHaveTextContent('4.20 CNY / image');
   expect(region).toHaveTextContent('2000 locally estimated tokens');
   expect(region).toHaveTextContent('Each additional reference unit');
   expect(region).toHaveTextContent('rounded up');

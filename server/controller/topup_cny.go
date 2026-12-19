@@ -32,6 +32,15 @@ type cnyTopUpConfig struct {
 	maxFen  int64
 }
 
+func configuredCNYTopUpRate() (decimal.Decimal, bool) {
+	raw := os.Getenv("ZTAPI_CNY_TOPUP_CNY_PER_U")
+	if len(raw) == 0 || len(raw) > 20 {
+		return decimal.Zero, false
+	}
+	rate, err := decimal.NewFromString(raw)
+	return rate, err == nil && rate.Exponent() >= -8 && rate.Exponent() <= 2 && !rate.LessThan(decimal.New(1, -2)) && !rate.GreaterThan(decimal.NewFromInt(100))
+}
+
 func cnyTopUpForUser(user int) (cnyTopUpConfig, bool) {
 	if user <= 0 || !operation_setting.IsPaymentComplianceConfirmed() || os.Getenv("ZTAPI_CNY_TOPUP_ENABLED") != "true" {
 		return cnyTopUpConfig{}, false
@@ -59,11 +68,7 @@ func cnyTopUpForUser(user int) (cnyTopUpConfig, bool) {
 			return cnyTopUpConfig{}, false
 		}
 	}
-	rateRaw := os.Getenv("ZTAPI_CNY_TOPUP_CNY_PER_U")
-	if len(rateRaw) == 0 || len(rateRaw) > 20 {
-		return cnyTopUpConfig{}, false
-	}
-	rate, err := decimal.NewFromString(rateRaw)
+	rate, rateOK := configuredCNYTopUpRate()
 	min, errMin := model.ParseCNYAmountFen(os.Getenv("ZTAPI_CNY_TOPUP_MIN_CNY"))
 	var max int64
 	if raw := os.Getenv("ZTAPI_CNY_TOPUP_MAX_CNY"); raw != "" {
@@ -73,8 +78,7 @@ func cnyTopUpForUser(user int) (cnyTopUpConfig, bool) {
 			return cnyTopUpConfig{}, false
 		}
 	}
-	if !ok || err != nil || rate.Exponent() < -8 || rate.LessThan(decimal.New(1, -2)) || rate.GreaterThan(decimal.NewFromInt(100)) ||
-		errMin != nil {
+	if !ok || !rateOK || errMin != nil {
 		return cnyTopUpConfig{}, false
 	}
 	return cnyTopUpConfig{gateway: g, methods: methods, rate: rate, minFen: min, maxFen: max}, true

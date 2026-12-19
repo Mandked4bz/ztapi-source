@@ -6,7 +6,7 @@ import { managedPublicPricing } from '../home/public-pricing.fixture';
 
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 
-function showCatalog(rate: unknown = 7.3) {
+function showCatalog(rate: unknown = 7) {
   const fixture = { ...managedPublicPricing, data: [managedPublicPricing.data[0]] };
   vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
     const url = String(input);
@@ -20,8 +20,8 @@ function showCatalog(rate: unknown = 7.3) {
 it('defaults to CNY with the public rate and lets the user retain original U prices', async () => {
   showCatalog();
   const article = await screen.findByRole('article', { name: managedPublicPricing.data[0].model_name });
-  expect(within(article).getAllByText('9.49 元 / 1M tokens')[0]).toBeVisible();
-  expect(screen.getByText(/1U = 7.3 元/)).toBeVisible();
+  expect(within(article).getAllByText('9.1 元 / 1M tokens')[0]).toBeVisible();
+  expect(screen.getByText(/1U = 7 元/)).toBeVisible();
   expect(screen.getByRole('button', { name: '人民币' })).toHaveAttribute('aria-pressed', 'true');
   fireEvent.click(screen.getByRole('button', { name: 'U' }));
   expect(within(article).getAllByText('1.3 U / 1M tokens')[0]).toBeVisible();

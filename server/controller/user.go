@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"math"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -585,7 +584,10 @@ func GetUserModels(c *gin.Context) {
 		"catalog":    model.ProjectZTAPIConnectivityCatalog(c.Request.Context(), catalog),
 		"display_fx": service.CurrentZTAPIDisplayFX(),
 	}
-	if rate := operation_setting.USDExchangeRate; !math.IsNaN(rate) && !math.IsInf(rate, 0) && rate >= 0.000001 && rate <= 1000000 {
+	common.OptionMapRWMutex.RLock()
+	rate, valid := effectiveDisplayCNYRate(operation_setting.USDExchangeRate)
+	common.OptionMapRWMutex.RUnlock()
+	if valid {
 		response["display_cny_per_unit"] = rate
 	}
 	c.JSON(http.StatusOK, response)

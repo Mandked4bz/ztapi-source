@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
-  "release_commit": "2ee0ae5a1caeba08a8ed6a6c2003081b332638f2",
+  "release_commit": "fa2ac6941f4d444a72cb35a131045215ef478a9c",
   "source_repository": "https://github.com/ffff582/ztapi-source",
-  "source_tag": "production-2ee0ae5a1caeba08a8ed6a6c2003081b332638f2",
+  "source_tag": "production-fa2ac6941f4d444a72cb35a131045215ef478a9c",
   "files": [
     {
       "path": ".dockerignore",
@@ -51,7 +51,7 @@
     },
     {
       "path": "MODIFICATIONS.md",
-      "sha256": "06a19d133af9e8f23cbc02a4eeb834bf6b8a1a62682168cca8d6fdd8f179f713",
+      "sha256": "7779cafd01b7053a994f9c7eb976efff14809bf5ee3dd3d6293e3e78115a51a4",
       "size": 695
     },
     {
@@ -66,7 +66,7 @@
     },
     {
       "path": "SOURCE-OFFER.md",
-      "sha256": "b9996c011168cf62ba000d0df188fd06f439bdce6a5ea360926e450c7179c984",
+      "sha256": "9eea86bb5bc2454efaad3972dcd1057d21915826859a3ea57a2358045d4c5531",
       "size": 942
     },
     {
@@ -1711,8 +1711,8 @@
     },
     {
       "path": "server/controller/misc.go",
-      "sha256": "586e8eaac291503a8aa606720347ad22725bb2373c6c2d7109b61efaf7dff3b8",
-      "size": 10914
+      "sha256": "cc90b90846af6ef03906e35d8028b92fd6407ee9afd31136a6cd7cef648e60b7",
+      "size": 11066
     },
     {
       "path": "server/controller/missing_models.go",
@@ -1981,8 +1981,8 @@
     },
     {
       "path": "server/controller/topup_cny.go",
-      "sha256": "a7810c89df31b4fbdaac47b3b85c03cb4949d8e05c28c9f825d33c9b3e613bfb",
-      "size": 11047
+      "sha256": "cfecff6be5b18ae8afa2b6ab8a73e50d7320904b1f54ff98dc149be52fcc1371",
+      "size": 11175
     },
     {
       "path": "server/controller/topup_cny_test.go",
@@ -2046,8 +2046,8 @@
     },
     {
       "path": "server/controller/user.go",
-      "sha256": "05ab42bfdd1001353e9d364b0e993bd40465854f9be5c4ab51db6cea5b1c59fa",
-      "size": 36379
+      "sha256": "a5e2fefbb8ee65dbfd290900f38eb529701b9bb628db61108edee5d6d3c41df4",
+      "size": 36396
     },
     {
       "path": "server/controller/user_log.go",
@@ -2160,14 +2160,19 @@
       "size": 6114
     },
     {
+      "path": "server/controller/ztapi_display_cny.go",
+      "sha256": "7a88ed1bba1e2bfb67a3e0b1bbd307443628df54a7e31b67b6a39cbdd76ee581",
+      "size": 1149
+    },
+    {
       "path": "server/controller/ztapi_display_fx.go",
       "sha256": "0c59af0c133991b9502a4dd0cf5815fcd627598b5e8647750b5444652789ca46",
       "size": 290
     },
     {
       "path": "server/controller/ztapi_display_price_currency_test.go",
-      "sha256": "68601959bfed494dd63af1721b96ee6b8f3dba27ffccd089d826611f89312d5a",
-      "size": 1722
+      "sha256": "7c757792b9cc0dcbda6c0beec79c5ba6f46f34a9ce243c6ef8df18e22781c842",
+      "size": 3168
     },
     {
       "path": "server/controller/ztapi_downstream_disconnect_e2e_test.go",
@@ -8286,7 +8291,7 @@
     },
     {
       "path": "server/setting/operation_setting/payment_setting_old.go",
-      "sha256": "49130367e8f80d0a1fe18a4780ee7cd8e04133d4357f912248d575267206e235",
+      "sha256": "19f2306c672dd23d60215dc8b91a47fbab2e3e571a85d89d9c3b723d383b9780",
       "size": 1298
     },
     {
@@ -14461,8 +14466,8 @@
     },
     {
       "path": "web/console/src/api/contracts.ts",
-      "sha256": "d4926b2ecf826a635229c29b615791c2621ebba3edde69e89194a551a1e38643",
-      "size": 52839
+      "sha256": "6607c6575769a34411b5473303e0a47e71c62a64cc8192f03efcfb4afefcc86c",
+      "size": 53076
     },
     {
       "path": "web/console/src/api/playground.test.ts",
@@ -14826,13 +14831,13 @@
     },
     {
       "path": "web/console/src/features/home/HomePage.test.tsx",
-      "sha256": "abb65b19847808616bc0a728f3d5dcd50bff30ae1681d6663e8a787e3bb175df",
-      "size": 11209
+      "sha256": "bbe6f896bd1cd8c5d6ddc4064c737e2bafac9f2060c3fce5fbe224ec79d8f802",
+      "size": 11400
     },
     {
       "path": "web/console/src/features/home/HomePage.tsx",
-      "sha256": "90cd4355a8b675ebc64a4d3a0a73ee40967e4761ac95710e6ab013c270c6a22f",
-      "size": 10531
+      "sha256": "251cd3a2ab01595b73aae7bb298d726e0ea0eca1f7043a43b802cac85c5abf89",
+      "size": 10916
     },
     {
       "path": "web/console/src/features/home/IntegrationWorkbench.tsx",
@@ -14851,8 +14856,8 @@
     },
     {
       "path": "web/console/src/features/home/PublicModelProof.tsx",
-      "sha256": "7e3eb24e8b9ec8b624f19e7014ad3cf671a4f48838f099c8e34a7742ec278b17",
-      "size": 8778
+      "sha256": "1bfaed6081efc3584acea2ff9bc36d9ce2d0b5d96375b6f49493123f74bf419b",
+      "size": 9036
     },
     {
       "path": "web/console/src/features/home/home.css",
@@ -14941,13 +14946,13 @@
     },
     {
       "path": "web/console/src/features/models/ModelsPage.currency.test.tsx",
-      "sha256": "af16065a0cbb63948b6098047360f15c1451666ee6775626b85d20bf4db438a3",
-      "size": 2075
+      "sha256": "2fe1bde80ce16603e257d6423d0c9ddba2997b720280da8026bddd463c1ddfe3",
+      "size": 2070
     },
     {
       "path": "web/console/src/features/models/ModelsPage.display-fx.test.tsx",
-      "sha256": "33b745f3f4a81e5def8f8a8f962fd9bc40dc31a54adff6f280e0762b53b04651",
-      "size": 2476
+      "sha256": "2b866eaa0725038d00d3b533aa0eb454ac35d59a385f216716827ac5519b3d97",
+      "size": 2506
     },
     {
       "path": "web/console/src/features/models/ModelsPage.tsx",
@@ -14966,13 +14971,13 @@
     },
     {
       "path": "web/console/src/features/models/PriceCurrency.browser.mjs",
-      "sha256": "5052262fbd80d69fcd4223b6636629f83f122cf40e7c2d125c1136426dca1008",
-      "size": 9680
+      "sha256": "84d3bccf938496908f2fc296f9ec788e9486431e1b29ecf98db7114697a3f19a",
+      "size": 10053
     },
     {
       "path": "web/console/src/features/models/PriceCurrencyControl.tsx",
-      "sha256": "9ca4d300cd070ab5ccff4ceac8a2dbf40ac0d055aac5bf4656290c5c55991004",
-      "size": 2421
+      "sha256": "bc4f63f72521adce29358bc93ed25864df178310ea9feaef805beaf6f246ddc9",
+      "size": 2543
     },
     {
       "path": "web/console/src/features/models/ResourceDisclosure.browser.mjs",
@@ -14981,8 +14986,8 @@
     },
     {
       "path": "web/console/src/features/models/SupportedModelsPage.currency.test.tsx",
-      "sha256": "96ac8d9d3f616cbdb6855bfca579965012f98edbc487725f4cc720f588d1ed33",
-      "size": 1652
+      "sha256": "b2b5cce2f1bdc968af0ed47c2ad7ad8adeb9f2cdb387b56dcddbf8ffb2d142f2",
+      "size": 1761
     },
     {
       "path": "web/console/src/features/models/SupportedModelsPage.test.tsx",
@@ -15041,8 +15046,8 @@
     },
     {
       "path": "web/console/src/features/models/image-sale.pages.test.tsx",
-      "sha256": "fe717871872b37d7309d8fe68772cfc04c7e1fbbab4c370b7ae98dc132d0908a",
-      "size": 5903
+      "sha256": "e904283e63ad5b072e868b01dc610eaefd051d1860dce91a1346854151590c12",
+      "size": 5898
     },
     {
       "path": "web/console/src/features/models/image-sale.partial.test.tsx",
@@ -15436,8 +15441,8 @@
     },
     {
       "path": "web/console/src/i18n/locale.tsx",
-      "sha256": "5e218adf4f8ad9b4b88eccd705cef3f74e8a5dc8bbb2037be8fe11c449f3be8d",
-      "size": 115596
+      "sha256": "f7b49218db3c13a875d435d28680ddfb199a99fc6096cdd6334f7cd3b9a349a3",
+      "size": 116068
     },
     {
       "path": "web/console/src/main.tsx",

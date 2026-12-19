@@ -23,14 +23,14 @@ try {
   const origin = `http://127.0.0.1:${server.httpServer.address().port}`;
   browser = await chromium.launch({ channel: 'chrome', headless: true });
   for (const width of [1440, 390, 320]) {
-    let rate = 7.3, sourceAvailable = true;
+    let rate = 7, sourceAvailable = true;
     const context = await browser.newContext({ locale: 'zh-CN', viewport: { width, height: width === 1440 ? 1000 : 844 }, serviceWorkers: 'block' });
     await context.route('**/*', (route) => {
       const request = route.request(), url = new URL(request.url());
       if (url.origin !== origin) { report.externalRequests.push(url.href); return route.abort(); }
       if (url.pathname === '/api/auth/refresh') return route.fulfill({ status: 401, json: { success: false } });
       if (url.pathname === '/api/pricing') return route.fulfill({ json: fixture });
-      if (url.pathname === '/api/status') return route.fulfill({ json: { success: true, data: { quota_per_unit: 500000, usd_exchange_rate: rate } } });
+      if (url.pathname === '/api/status') return route.fulfill({ json: { success: true, data: { quota_per_unit: 500000, usd_exchange_rate: rate, alipay_topup_cny_per_u: 7, ...(rate > 0 ? { display_fx: { available: true, cny_per_unit: '6.70375561', source: 'ecb_usd_cny_reference', rate_date: '2026-12-18' } } : {}) } } });
       if (url.pathname === '/.well-known/source') {
         assert.equal(request.method(), 'GET');
         assert.equal(request.headers().authorization, undefined);
@@ -72,16 +72,16 @@ try {
     await expect(page.getByRole('button', { name: '人民币', exact: true })).toHaveAttribute('aria-pressed', 'true');
     await expect(page.getByRole('article')).toHaveCount(16);
     const opus = page.getByRole('article', { name: 'zt-claude-opus-5', exact: true });
-    await expect(opus.getByText('18.2829 元 / 1M tokens', { exact: true }).first()).toBeVisible();
+    await expect(opus.getByText('17.5315 元 / 1M tokens', { exact: true }).first()).toBeVisible();
     await expect(opus.getByText('约省 50%', { exact: true })).toBeVisible();
-    await expect(page.getByText(/1U = 7.3 元/)).toBeVisible();
+    await expect(page.getByText(/1U = 7 元/)).toBeVisible();
     await capture('catalog-cny');
 
     const pro = page.getByRole('article', { name: 'zt-deepseek-v4-pro', exact: true });
     await pro.getByRole('button', { name: '查看 zt-deepseek-v4-pro 完整价格' }).click();
     const proModal = page.getByRole('dialog', { name: 'zt-deepseek-v4-pro 价格明细' });
     await expect(proModal.locator('.catalog-model__official').filter({ hasText: '9 元 / 1M tokens' })).toBeVisible();
-    await expect(proModal.getByText('高于官网 31.38%', { exact: true }).first()).toBeVisible();
+    await expect(proModal.getByText('高于官网 25.98%', { exact: true }).first()).toBeVisible();
     await capture('native-cny-reference');
     await proModal.getByRole('button', { name: '关闭价格明细' }).click();
 
@@ -96,7 +96,7 @@ try {
     await page.getByRole('button', { name: '人民币', exact: true }).click();
     await switchLanguage('zh-CN');
     await expect(page.getByRole('button', { name: 'CNY', exact: true })).toHaveAttribute('aria-pressed', 'true');
-    await expect(opus.getByText('18.2829 CNY / 1M tokens', { exact: true }).first()).toBeVisible();
+    await expect(opus.getByText('17.5315 CNY / 1M tokens', { exact: true }).first()).toBeVisible();
     await capture('catalog-cny-english');
     await switchLanguage('en');
     rate = 0;
@@ -105,10 +105,12 @@ try {
     await expect(page.getByRole('button', { name: '人民币', exact: true })).toBeDisabled();
     await expect(page.getByText('人民币参考汇率暂不可用，显示 U 原价。')).toBeVisible();
     await capture('catalog-unavailable-fx');
-    rate = 7.3;
+    rate = 7;
 
     await page.goto(`${origin}/`);
     await expect(page.getByText('16 个实时公开模型', { exact: true })).toBeVisible();
+    await expect(page.getByText(/站内参考汇率 1U = 7 元/)).toBeVisible();
+    await expect(page.getByText('支持支付宝扫码直充（1 U = ¥7），支付确认后即时到账。')).toBeVisible();
     await page.locator('.model-proof').scrollIntoViewIfNeeded();
     await expect(page.locator('.model-proof__grid')).toContainText('元 / 1M tokens');
     await capture('homepage-cny');

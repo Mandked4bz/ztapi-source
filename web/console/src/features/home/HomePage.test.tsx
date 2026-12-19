@@ -21,7 +21,7 @@ function jsonResponse(body: unknown, status = 200) {
 function defaultFetch(input: RequestInfo | URL) {
   const url = input.toString();
   if (url.endsWith('/api/status')) {
-    return Promise.resolve(jsonResponse({ success: true, data: { quota_per_unit: 250_000 } }));
+    return Promise.resolve(jsonResponse({ success: true, data: { quota_per_unit: 250_000, usd_exchange_rate: 7, alipay_topup_cny_per_u: 7 } }));
   }
   if (url.endsWith('/api/pricing')) {
     return Promise.resolve(jsonResponse({
@@ -126,11 +126,12 @@ describe('ZTAPI public homepage', () => {
     expect(screen.queryByRole('link', { name: 'ZTAPI 对应源码' })).toBeNull();
   });
 
-  it('makes the top-up promotion, domestic ticket support, and Telegram support visible before the model catalog', () => {
+  it('makes the top-up promotion, domestic ticket support, and Telegram support visible before the model catalog', async () => {
     renderHomePage();
 
     const promotion = screen.getByRole('region', { name: '充值福利' });
-    expect(within(promotion).getByText('充值即赠 5% 使用额度')).toBeVisible();
+    expect(within(promotion).getByText('USDT 充值即赠 5% 使用额度')).toBeVisible();
+    expect(await within(promotion).findByText('支持支付宝扫码直充（1 U = ¥7），支付确认后即时到账。')).toBeVisible();
     expect(within(promotion).getByText('USDT 自动充值即赠 5% 可用额度（如充 10 U 到账 10.5 U），链上确认自动入账')).toBeVisible();
     expect(within(promotion).getByRole('link', { name: '在线工单客服（免翻墙）' })).toHaveAttribute(
       'href',
@@ -140,7 +141,7 @@ describe('ZTAPI public homepage', () => {
       'href',
       'https://t.me/gan66',
     );
-    expect(document.body.textContent ?? '').not.toMatch(/微信|支付宝/);
+    expect(document.body.textContent ?? '').not.toMatch(/微信/);
   });
 
   it('links every public navigation item to a usable destination', async () => {

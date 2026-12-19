@@ -92,7 +92,6 @@ func GetStatus(c *gin.Context) {
 		"password_register_enabled":     common.PasswordRegisterEnabled,
 		"default_use_auto_group":        setting.DefaultUseAutoGroup,
 
-		"usd_exchange_rate": operation_setting.USDExchangeRate,
 		"display_fx":        service.CurrentZTAPIDisplayFX(),
 		"price":             operation_setting.Price,
 		"stripe_unit_price": setting.StripeUnitPrice,
@@ -123,6 +122,12 @@ func GetStatus(c *gin.Context) {
 		"checkin_enabled":             operation_setting.GetCheckinSetting().Enabled,
 	}
 
+	if rate, ok := effectiveDisplayCNYRate(operation_setting.USDExchangeRate); ok {
+		data["usd_exchange_rate"] = rate
+	}
+	if rate, ok := publicAlipayDisplayRate(); ok {
+		data["alipay_topup_cny_per_u"] = rate
+	}
 	// 根据启用状态注入可选内容
 	if cs.ApiInfoEnabled {
 		data["api_info"] = console_setting.GetApiInfo()

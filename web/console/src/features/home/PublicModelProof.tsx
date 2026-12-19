@@ -9,6 +9,7 @@ import {
   type PricingEnvelope,
   type PricingModel,
   type PublicModelFamily,
+  type RuntimeStatus,
 } from '../../api/contracts';
 import { useLocale } from '../../i18n/locale';
 import { formatUnitPrice, modelPrices, type PriceDisplay } from '../models/pricing';
@@ -38,25 +39,30 @@ function managedPrice(value: string | undefined, display?: PriceDisplay) {
   return formatUnitPrice(value, '1M tokens', display);
 }
 
-export function PublicModelProof() {
+export function PublicModelProof({ onRuntimeStatus }: { onRuntimeStatus?: (status: RuntimeStatus) => void } = {}) {
   const { t } = useLocale();
   const [pricing, setPricing] = useState<PricingEnvelope | null>(null);
   const [quotaPerUnit, setQuotaPerUnit] = useState<number | null>(null);
-  const [displayRate, setDisplayRate] = useState<number | undefined>();
-  const { display, setCurrency } = usePriceDisplay(displayRate);
+  const [runtimeStatus, setRuntimeStatus] = useState<RuntimeStatus>();
+  const { display, setCurrency } = usePriceDisplay(runtimeStatus?.usd_exchange_rate, runtimeStatus?.display_fx);
   const [status, setStatus] = useState<'loading' | 'ready' | 'error'>('loading');
 
   useEffect(() => {
     let active = true;
     void Promise.all([
       apiClient.getResponse<unknown>('/pricing').then(parsePricingEnvelope),
-      apiClient.get<unknown>('/status').then(parseRuntimeStatus),
+      apiClient.get<unknown>('/status').then(parseRuntimeStatus).then(value => {
+        if (active) {
+          setRuntimeStatus(value);
+          onRuntimeStatus?.(value);
+        }
+        return value;
+      }),
     ])
       .then(([pricingValue, statusValue]) => {
         if (!active) return;
         setPricing(pricingValue);
         setQuotaPerUnit(statusValue.quota_per_unit);
-        setDisplayRate(statusValue.usd_exchange_rate);
         setStatus('ready');
       })
       .catch(() => {
@@ -66,7 +72,7 @@ export function PublicModelProof() {
     return () => {
       active = false;
     };
-  }, []);
+  }, [onRuntimeStatus]);
 
   const publicModels = useMemo(
     () => pricing?.models ?? [],

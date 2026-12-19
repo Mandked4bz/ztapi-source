@@ -13,11 +13,11 @@ it('uses authenticated catalog FX without a second request or any financial muta
     input_price_per_million: '1', output_price_per_million: '2', billing_dimensions: ['input_tokens', 'output_tokens'],
     sale_usd: { input_tokens: '1', output_tokens: '2' }, billing_rule: 'token', pricing_version: 'v1',
   };
-  const fetchMock = vi.fn(async () => new Response(JSON.stringify({ success: true, data: [item.model_name], catalog: [item], display_cny_per_unit: 7.3 }), { headers: { 'Content-Type': 'application/json' } }));
+  const fetchMock = vi.fn(async () => new Response(JSON.stringify({ success: true, data: [item.model_name], catalog: [item], display_cny_per_unit: 7, display_fx: { available: true, source: 'ecb_usd_cny_reference', cny_per_unit: '6.67', rate_date: '2026-11-06' } }), { headers: { 'Content-Type': 'application/json' } }));
   vi.stubGlobal('fetch', fetchMock);
   render(<SupportedModelsPage />);
   const row = await screen.findByRole('article', { name: item.model_name });
-  expect(within(row).getByText('7.3 元 / 1M tokens')).toBeVisible();
+  expect(within(row).getByText('7 元 / 1M tokens')).toBeVisible();
   fireEvent.click(screen.getByRole('button', { name: 'U' }));
   expect(within(row).getByText('1 U / 1M tokens')).toBeVisible();
   expect(fetchMock).toHaveBeenCalledTimes(1);
