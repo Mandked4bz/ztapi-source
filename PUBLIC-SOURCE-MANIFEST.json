@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
-  "release_commit": "176ca87aaab91fb03495f679606d301e1844216a",
+  "release_commit": "69b8c8e366cd045ba4fd5764cdd4751a3ac853d5",
   "source_repository": "https://github.com/ffff582/ztapi-source",
-  "source_tag": "production-176ca87aaab91fb03495f679606d301e1844216a",
+  "source_tag": "production-69b8c8e366cd045ba4fd5764cdd4751a3ac853d5",
   "files": [
     {
       "path": ".dockerignore",
@@ -51,7 +51,7 @@
     },
     {
       "path": "MODIFICATIONS.md",
-      "sha256": "a54850ac8950167bc12271ec849ddd6e6b0eb229ce33afb1f46836a52df49b25",
+      "sha256": "5af3828ff44f47a5587a132ad14c3be8024b7cf5c9fbc383c4b1d78f7d64b4ec",
       "size": 695
     },
     {
@@ -66,7 +66,7 @@
     },
     {
       "path": "SOURCE-OFFER.md",
-      "sha256": "3d65b9e4c5302e361762f6b9055aa1fcedb8e7d2813151fda6698dac33b3da0a",
+      "sha256": "c632d11b4da1e7bb8c75f5232c43bff4c423718b7622b80c37199c02439742b9",
       "size": 942
     },
     {
