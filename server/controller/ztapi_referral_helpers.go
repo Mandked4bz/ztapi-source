@@ -88,5 +88,9 @@ func ztapiReferralPage(c *gin.Context) (int, int, bool) {
 }
 
 func ztapiReferralWithdrawalProjection(row model.ZTAPIReferralWithdrawal) gin.H {
-	return gin.H{"id": row.ID, "version": row.Version, "user_id": row.UserID, "amount": model.FormatZTAPIReferralMicros(row.AmountMicros), "fee": model.FormatZTAPIReferralMicros(row.FeeMicros), "net_amount": model.FormatZTAPIReferralMicros(row.NetAmountMicros), "address": row.Address, "status": row.Status, "created_at": row.CreatedAt, "updated_at": row.UpdatedAt, "fee_expires_at": row.FeeExpiresAt, "paid_at": row.PaidAt, "holder_id": row.HolderID, "tx_id": row.TxID, "note": row.Note}
+	method := row.PayoutMethod
+	if method == "" {
+		method = "usdt_trc20"
+	}
+	return gin.H{"id": row.ID, "version": row.Version, "user_id": row.UserID, "amount": model.FormatZTAPIReferralMicros(row.AmountMicros), "fee": model.FormatZTAPIReferralMicros(row.FeeMicros), "net_amount": model.FormatZTAPIReferralMicros(row.NetAmountMicros), "address": row.Address, "status": row.Status, "created_at": row.CreatedAt, "updated_at": row.UpdatedAt, "fee_expires_at": row.FeeExpiresAt, "paid_at": row.PaidAt, "holder_id": row.HolderID, "tx_id": row.TxID, "note": row.Note, "payout_method": method, "payout_account_note": row.PayoutAccountNote, "fx_okx_cny_per_u": row.FXOKXCNYPerU, "fx_applied_cny_per_u": row.FXAppliedCNYPerU, "payable_cny_fen": row.PayableCNYFen, "manual_payout_voucher": row.ManualPayoutVoucher, "cache_sync_pending": row.CacheSyncPending}
 }

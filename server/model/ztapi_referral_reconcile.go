@@ -76,6 +76,9 @@ func ReconcileZTAPIReferralSettlements(ctx context.Context, limit int) (ZTAPIRef
 	if err != nil {
 		return ZTAPIReferralReconcileResult{}, err
 	}
+	if err := RetryZTAPIReferralCreditCache(ctx, limit); err != nil {
+		return r, err
+	}
 	return r, nil
 }
 
@@ -202,6 +205,7 @@ type ZTAPIReferralSummary struct {
 	AvailableCommissionMicros int64 `json:"available_commission_micros"`
 	WithdrawalReservedMicros  int64 `json:"withdrawal_reserved_micros"`
 	PaidCommissionMicros      int64 `json:"paid_commission_micros"`
+	ConvertedCommissionMicros int64 `json:"converted_commission_micros"`
 	ManualLossMicros          int64 `json:"manual_loss_micros"`
 }
 
@@ -212,7 +216,7 @@ func referralCommissionFree(tx *gorm.DB, c ZTAPIReferralCommission) (int64, erro
 		return 0, ErrZTAPIReferralConflict
 	}
 	var allocations []ZTAPIReferralAllocation
-	if err := tx.Where("commission_id = ? AND state IN ?", c.ID, []string{"reserved", "paid"}).Find(&allocations).Error; err != nil {
+	if err := tx.Where("commission_id = ? AND state IN ?", c.ID, []string{"reserved", "paid", "converted"}).Find(&allocations).Error; err != nil {
 		return 0, err
 	}
 	remaining := c.CommissionMicros - c.ReversedMicros
@@ -274,7 +278,7 @@ func GetZTAPIReferralSummary(ctx context.Context, userID int, at time.Time) (ZTA
 			if err != nil {
 				return err
 			}
-			if payable && c.AvailableAt <= at.Unix() {
+			if payable && ZTAPIReferralEffectiveAvailableAt(c.AvailableAt, at.Unix()) <= at.Unix() {
 				s.AvailableCommissionMicros, err = referralAdd(s.AvailableCommissionMicros, free)
 			} else {
 				s.FrozenCommissionMicros, err = referralAdd(s.FrozenCommissionMicros, free)
@@ -292,6 +296,8 @@ func GetZTAPIReferralSummary(ctx context.Context, userID int, at time.Time) (ZTA
 			switch w.Status {
 			case "paid":
 				s.PaidCommissionMicros, err = referralAdd(s.PaidCommissionMicros, w.AmountMicros)
+			case "converted":
+				s.ConvertedCommissionMicros, err = referralAdd(s.ConvertedCommissionMicros, w.AmountMicros)
 			case "requested", "fee_quoted", "confirmed", "paying", "submitted_unknown", "manual_review":
 				s.WithdrawalReservedMicros, err = referralAdd(s.WithdrawalReservedMicros, w.AmountMicros)
 			}

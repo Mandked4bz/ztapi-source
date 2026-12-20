@@ -3,6 +3,7 @@ package controller
 import (
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/model"
@@ -18,7 +19,51 @@ type ztapiAdminModelListItem struct {
 }
 
 type ztapiAdminFrozenPricingField struct {
-	FrozenPricing *ztapiAdminFrozenPricing `json:"frozen_pricing"`
+	FrozenPricing  *ztapiAdminFrozenPricing  `json:"frozen_pricing"`
+	ProfitBuckets  []model.ZTAPIProfitBucket `json:"profit_buckets,omitempty"`
+	Health24h      *float64                  `json:"profit_health_24h,omitempty"`
+	Consumption24h *string                   `json:"profit_consumption_24h_u,omitempty"`
+}
+
+type ztapiProfitUsage struct {
+	PublicModel string
+	Charged     int64
+}
+
+type ztapiProfitHealth struct {
+	PublicModel string
+	Total       int64
+	Success     int64
+}
+
+func adminProfitMetrics(db *gorm.DB, names []string, now int64) (map[string]string, map[string]float64) {
+	usage, health := map[string]string{}, map[string]float64{}
+	if len(names) == 0 {
+		return usage, health
+	}
+	var observed []ztapiProfitUsage
+	// RefundedQuota includes the unused reservation, not only a post-settlement refund.
+	if db.Model(&model.ZTAPIRequestSettlement{}).Select("public_model, SUM(charged_quota) AS charged").Where("public_model IN ? AND status = ? AND created_at >= ? AND created_at < ?", names, model.ZTAPISettlementSettled, time.Unix(now-86400, 0).UTC(), time.Unix(now, 0).UTC()).Group("public_model").Scan(&observed).Error == nil {
+		if common.QuotaPerUnit > 0 {
+			for _, name := range names {
+				usage[name] = "0"
+			}
+			for _, r := range observed {
+				if r.Charged >= 0 {
+					usage[r.PublicModel] = decimal.NewFromInt(r.Charged).DivRound(decimal.NewFromFloat(common.QuotaPerUnit), 6).String()
+				}
+			}
+		}
+	}
+	var samples []ztapiProfitHealth
+	if db.Model(&model.ZTAPIHealthEvent{}).Select("public_model, COUNT(*) AS total, SUM(CASE WHEN result = 'success' THEN 1 ELSE 0 END) AS success").Where("public_model IN ? AND source = ? AND result IN ? AND completed_at >= ? AND completed_at < ?", names, "real", []string{"success", "failure"}, now-86400, now).Group("public_model").Scan(&samples).Error == nil {
+		for _, r := range samples {
+			if r.Total > 0 {
+				health[r.PublicModel] = float64(r.Success) / float64(r.Total)
+			}
+		}
+	}
+	return usage, health
 }
 
 type ztapiAdminFrozenPricing struct {

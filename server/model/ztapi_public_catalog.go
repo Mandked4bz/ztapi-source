@@ -660,7 +660,19 @@ func loadZTAPIActivePublications(db *gorm.DB) ([]ZTAPIRuntimePublication, error)
 			}
 			return nil, err
 		}
-		if snapshot.ModelConfigID != configs[i].ID || snapshot.ModelVersion != configs[i].Version || !validZTAPISnapshotPricing(&snapshot) {
+		if snapshot.ModelConfigID != configs[i].ID || snapshot.ModelVersion != configs[i].Version {
+			continue
+		}
+		var profit *ZTAPIModelPublicationSnapshot
+		if snapshot.PricePolicy == ztapiProfitSnapshotPolicy || snapshot.ProfitEvidenceJSON != "" || snapshot.ProfitEvidenceMAC != "" {
+			base, _, err := verifiedZTAPIProfitSnapshot(db, &snapshot)
+			if err != nil {
+				continue
+			}
+			copy := snapshot
+			profit, snapshot = &copy, *base
+		}
+		if !validZTAPISnapshotPricing(&snapshot) {
 			continue
 		}
 		groups := snapshot.Groups()
@@ -799,6 +811,25 @@ func loadZTAPIActivePublications(db *gorm.DB) ([]ZTAPIRuntimePublication, error)
 		}
 		if err := applyZTAPICacheWritePricingMode(&publication, snapshot.CacheWritePricingMode); err != nil {
 			continue
+		}
+		if profit != nil {
+			publication.SnapshotID, publication.Version = profit.ID, profit.ModelVersion
+			publication.InputPricePerMillion, publication.OutputPricePerMillion = profit.InputPricePerMillion, profit.OutputPricePerMillion
+			publication.CacheReadRatio, publication.CacheCreationRatio = profit.CacheReadRatio, profit.CacheCreationRatio
+			publication.CacheCreation5mRatio, publication.CacheCreation1hRatio = profit.CacheCreation5mRatio, profit.CacheCreation1hRatio
+			if profit.TokenPriceRulesJSON != "" {
+				publication.TokenPriceRulesJSON = profit.TokenPriceRulesJSON
+				freeGLMCache := publication.PricePolicy == string(ZTAPIPricePolicyXcloud20261128) && snapshot.SourceModel == "glm-5.2" && snapshot.Protocol == ZTAPIProtocolOpenAICompatible && len(publication.AllowedChannelIDs) == 1 && publication.AllowedChannelIDs[0] == 8
+				rules, err := ztapiPublicTokenPriceRulesWithFreeGLMCache(profit.TokenPriceRulesJSON, publication.BillingDimensions, freeGLMCache)
+				if err != nil {
+					continue
+				}
+				publication.SaleUSD = copyZTAPIStringMap(rules[0].SaleUSD)
+				publication.InputPriceDisplay = publication.SaleUSD[ZTAPIBillingDimensionInputTokens]
+				publication.OutputPriceDisplay = publication.SaleUSD[ZTAPIBillingDimensionOutputTokens]
+			} else {
+				publication.MediaPriceContractJSON = profit.MediaPriceContractJSON
+			}
 		}
 		result = append(result, publication)
 	}

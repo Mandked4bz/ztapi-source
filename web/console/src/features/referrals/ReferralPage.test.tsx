@@ -82,7 +82,8 @@ describe('user referral page', () => {
   it('announces the additional eligible payment methods only when the CNY gate is enabled', async () => {
     Object.assign(overview.campaign, { cny_accepting_orders: true });
     mount();
-    expect(await screen.findByText(/计佣方式：USDT、支付宝、微信支付/)).toBeVisible();
+    expect(await screen.findByText(/计佣方式：USDT、支付宝。/)).toBeVisible();
+    expect(screen.queryByText(/微信支付/)).not.toBeInTheDocument();
     expect(screen.queryByText('计佣方式：USDT。')).not.toBeInTheDocument();
   });
 

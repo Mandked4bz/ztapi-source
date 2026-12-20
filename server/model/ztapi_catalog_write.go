@@ -46,10 +46,14 @@ func ensureZTAPICatalogLockRow() error {
 // and locks the persisted catalog rows so cooperating application instances
 // cannot pass alias/source validation against stale catalog state.
 func withZTAPICatalogWrite(fn func(tx *gorm.DB) error) error {
+	return withZTAPICatalogWriteDB(DB, fn)
+}
+
+func withZTAPICatalogWriteDB(db *gorm.DB, fn func(tx *gorm.DB) error) error {
 	ztapiCatalogWriteMu.Lock()
 	defer ztapiCatalogWriteMu.Unlock()
 
-	return DB.Transaction(func(tx *gorm.DB) error {
+	return db.Transaction(func(tx *gorm.DB) error {
 		if tx.Migrator().HasTable(&ZTAPICatalogLock{}) {
 			if err := tx.FirstOrCreate(&ZTAPICatalogLock{ID: 1}).Error; err != nil {
 				return err

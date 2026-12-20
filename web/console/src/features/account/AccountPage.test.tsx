@@ -26,6 +26,29 @@ function urlOf(input: RequestInfo | URL) {
   return typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
 }
 
+it('requires confirmation and sends the dedicated one-time trial username claim', async () => {
+  const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = urlOf(input);
+    if (url.endsWith('/auth/refresh')) return response({ success:true, data:{ access_token:'access-token', expires_in:900, user:{id:7, username:'zt_trial_023_test', role:1, group:'default'} } });
+    if (url.endsWith('/user/self') && (!init?.method || init.method === 'GET')) return response({success:true,data:{ username:'zt_trial_023_test', username_changes_remaining:1, username_changed_at:0, has_password:true, trial_identity:{slot:23,state:'waiting'} }});
+    return response({success:true,data:null});
+  });
+  vi.stubGlobal('fetch', fetchMock);
+  render(<AppProviders><RouterProvider router={createZTAPIRouter(['/console/account'])} /></AppProviders>);
+  expect(await screen.findByText(/当前为体验账号/)).toBeInTheDocument();
+  const button = screen.getByRole('button',{name:'确认修改用户名（仅限 1 次）'});
+  expect(button).toBeDisabled();
+  fireEvent.change(screen.getByLabelText('新用户名'),{target:{value:'my-name'}});
+  fireEvent.change(screen.getByLabelText('当前登录密码'),{target:{value:'current-password'}});
+  fireEvent.click(screen.getByLabelText('我确认用户名仅可修改一次'));
+  fireEvent.click(button);
+  await waitFor(() => {
+    const call = fetchMock.mock.calls.find(([input]) => urlOf(input).endsWith('/user/self/username'));
+    expect(call).toBeDefined();
+    expect(JSON.parse(String(call?.[1]?.body))).toEqual({username:'my-name',original_password:'current-password'});
+  });
+});
+
 afterEach(async () => {
   cleanup();
   vi.unstubAllGlobals();

@@ -4,6 +4,7 @@ package finance
 import (
 	"context"
 	"database/sql"
+	"os"
 	"time"
 
 	"gorm.io/gorm"
@@ -11,6 +12,13 @@ import (
 
 const referralLedgerColumns = "id,user_id,kind,amount_micros,available_at,created_at"
 const referralWithdrawalColumns = "id,amount_micros,fee_micros,net_amount_micros,status,created_at,paid_at"
+
+func activeReferralWithdrawalColumns() string {
+	if os.Getenv("ZTAPI_REFERRAL_INSTANT_AT") != "" {
+		return referralWithdrawalColumns + ",user_id,balance_ledger_id,payout_method,payable_cny_fen,fx_applied_cny_per_u"
+	}
+	return referralWithdrawalColumns
+}
 
 // ReferralCapabilitySource is optional. Implementations must honor cancellation;
 // legacy sources without this interface cannot advertise referral readiness.
@@ -32,7 +40,7 @@ func (r *Reader) SupportsReferralV1(ctx context.Context) bool {
 			return err
 		}
 		var withdrawals []ReferralWithdrawal
-		return tx.Table("ztapi_referral_withdrawals").Select(referralWithdrawalColumns).Limit(1).Find(&withdrawals).Error
+		return tx.Table("ztapi_referral_withdrawals").Select(activeReferralWithdrawalColumns()).Limit(1).Find(&withdrawals).Error
 	}, &sql.TxOptions{ReadOnly: true, Isolation: sql.LevelRepeatableRead})
 	return err == nil && ctx.Err() == nil
 }

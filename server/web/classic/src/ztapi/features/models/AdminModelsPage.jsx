@@ -20,6 +20,7 @@ import { formatMetric, metricTitle } from '../../format-metric.js';
 import ModelWorkflowDialog from './ModelWorkflowDialog.jsx';
 import ModelHealthDialog from './ModelHealthDialog.jsx';
 import MediaContractDialog from './MediaContractDialog.jsx';
+import ProfitPricingPanel from './ProfitPricingPanel.jsx';
 import {
   modelProtocolOptions,
   modelProviderOptions,
@@ -166,8 +167,12 @@ function formatAuditTime(timestamp) {
   }).format(new Date(Number(timestamp) * 1000));
 }
 
-export default function AdminModelsPage({ canWrite = false, canViewProcurement = false }) {
+export default function AdminModelsPage({
+  canWrite = false,
+  canViewProcurement = false,
+}) {
   const [models, setModels] = useState([]);
+  const [profitBasis, setProfitBasis] = useState(null);
   const [auditEvents, setAuditEvents] = useState([]);
   const [query, setQuery] = useState('');
   const [provider, setProvider] = useState('all');
@@ -192,10 +197,12 @@ export default function AdminModelsPage({ canWrite = false, canViewProcurement =
       });
       if (generation !== listGeneration.current) return;
       setModels(Array.isArray(response?.items) ? response.items : []);
+      setProfitBasis(response?.profit_basis || null);
       setStatus('ready');
     } catch {
       if (generation !== listGeneration.current) return;
       setModels([]);
+      setProfitBasis(null);
       setStatus('error');
     }
   }, []);
@@ -310,7 +317,9 @@ export default function AdminModelsPage({ canWrite = false, canViewProcurement =
     <section className='ztapi-admin-page' aria-labelledby='ztapi-model-title'>
       <header className='ztapi-model-heading'>
         <div>
-          <h1 id='ztapi-model-title'>模型上线管理</h1>
+          <h1 id='ztapi-model-title'>
+            {profitBasis ? '模型与定价' : '模型上线管理'}
+          </h1>
         </div>
         {canWrite ? null : (
           <span className='ztapi-model-readonly'>只读权限</span>
@@ -407,40 +416,59 @@ export default function AdminModelsPage({ canWrite = false, canViewProcurement =
       {status === 'ready' && visibleModels.length === 0 ? (
         <p className='ztapi-model-empty'>没有匹配当前筛选条件的模型。</p>
       ) : null}
+      {status === 'ready' &&
+        canViewProcurement &&
+        profitBasis &&
+        workflow === 'published' && (
+          <ProfitPricingPanel
+            models={visibleModels}
+            allModels={models}
+            basis={profitBasis}
+            onDetail={openWorkflow}
+            canWrite={canWrite}
+            onSaved={load}
+          />
+        )}
       {status === 'ready' && visibleModels.length > 0 ? (
-        <div
-          className={`ztapi-model-table ztapi-model-evidence-table${canWrite ? '' : ' is-readonly'}`}
-          role='table'
-          aria-label='模型上线证据列表'
+        <details
+          open={!profitBasis || workflow !== 'published'}
+          className='ztapi-model-workflow-details'
         >
+          <summary>高级上架与合规证据工作流</summary>
           <div
-            className='ztapi-model-row ztapi-model-evidence-row ztapi-model-table-head'
-            role='row'
+            className={`ztapi-model-table ztapi-model-evidence-table${canWrite ? '' : ' is-readonly'}`}
+            role='table'
+            aria-label='模型上线证据列表'
           >
-            <span role='columnheader'>公开名称 / 上游模型</span>
-            <span role='columnheader'>供应商 / 协议</span>
-            <span role='columnheader'>流程</span>
-            <span role='columnheader'>可信线路</span>
-            <span role='columnheader'>售价</span>
-            <span role='columnheader'>首要阻断项</span>
-            {canWrite ? <span role='columnheader'>操作</span> : null}
+            <div
+              className='ztapi-model-row ztapi-model-evidence-row ztapi-model-table-head'
+              role='row'
+            >
+              <span role='columnheader'>公开名称 / 上游模型</span>
+              <span role='columnheader'>供应商 / 协议</span>
+              <span role='columnheader'>流程</span>
+              <span role='columnheader'>可信线路</span>
+              <span role='columnheader'>售价</span>
+              <span role='columnheader'>首要阻断项</span>
+              {canWrite ? <span role='columnheader'>操作</span> : null}
+            </div>
+            {visibleModels.map((model) => (
+              <ModelRow
+                key={model.id}
+                model={model}
+                canWrite={canWrite}
+                canViewProcurement={canViewProcurement}
+                onEdit={openWorkflow}
+                onHealth={(value, returnFocusTo) =>
+                  setHealthDialog({ value, returnFocusTo })
+                }
+                onMedia={(value, returnFocusTo) =>
+                  setMediaDialog({ value, returnFocusTo })
+                }
+              />
+            ))}
           </div>
-          {visibleModels.map((model) => (
-            <ModelRow
-              key={model.id}
-              model={model}
-              canWrite={canWrite}
-              canViewProcurement={canViewProcurement}
-              onEdit={openWorkflow}
-              onHealth={(value, returnFocusTo) =>
-                setHealthDialog({ value, returnFocusTo })
-              }
-              onMedia={(value, returnFocusTo) =>
-                setMediaDialog({ value, returnFocusTo })
-              }
-            />
-          ))}
-        </div>
+        </details>
       ) : null}
 
       <section

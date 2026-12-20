@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
-  "release_commit": "409344083b7966af9f8ce37cc9165052f37866c8",
+  "release_commit": "61abb0ad87915442b475fc78e9d2f8c451c2c906",
   "source_repository": "https://github.com/ffff582/ztapi-source",
-  "source_tag": "production-409344083b7966af9f8ce37cc9165052f37866c8",
+  "source_tag": "production-61abb0ad87915442b475fc78e9d2f8c451c2c906",
   "files": [
     {
       "path": ".dockerignore",
@@ -51,7 +51,7 @@
     },
     {
       "path": "MODIFICATIONS.md",
-      "sha256": "9e0f8070cde3b93290b06b915b3ecde8d9184b6118c09245be902c3723cf28da",
+      "sha256": "e4d4b9ccaf2b8c664b7cdc0c84a0a66c5f5ce6531f9badf51f0f4085f35a540c",
       "size": 695
     },
     {
@@ -66,7 +66,7 @@
     },
     {
       "path": "SOURCE-OFFER.md",
-      "sha256": "849acad3ec517a3065e2cae6bd30c2893ca6dccf4f279429e070a3694e8f98ea",
+      "sha256": "a9a81679aa123c9faeca3f52e27cb380462e3d17c12a479a00651d5267b14d9f",
       "size": 942
     },
     {
@@ -1551,8 +1551,8 @@
     },
     {
       "path": "server/controller/admin_user.go",
-      "sha256": "e8355edda4f3a98007de7da63989a09e8edad07c9eb6b1a4123749774860bf3f",
-      "size": 12798
+      "sha256": "d37eb4b0a29b931439120c5712cfe1a61f7cecc2ebef9a7ad2651362c898f790",
+      "size": 14034
     },
     {
       "path": "server/controller/audit.go",
@@ -1906,8 +1906,8 @@
     },
     {
       "path": "server/controller/staff_role_test.go",
-      "sha256": "821c31a24fab042af0ac9b63b5d1041815928fd4f2de3c12c149fd6e4aae0af0",
-      "size": 20030
+      "sha256": "ea8d6dd197dcaf7b0decaeaddcf2746081e34bcdfff15d8beab06bde5d20ae2f",
+      "size": 21193
     },
     {
       "path": "server/controller/subscription.go",
@@ -2046,8 +2046,8 @@
     },
     {
       "path": "server/controller/user.go",
-      "sha256": "a5e2fefbb8ee65dbfd290900f38eb529701b9bb628db61108edee5d6d3c41df4",
-      "size": 36396
+      "sha256": "4ee44cf5ba2953bce273dfad484d720d2343cbbc15c46ef8e8197756a2f0b6ef",
+      "size": 38140
     },
     {
       "path": "server/controller/user_log.go",
@@ -2101,8 +2101,8 @@
     },
     {
       "path": "server/controller/ztapi_admin_views.go",
-      "sha256": "eef9bfd0c5dbe700f5f45812cf8d9c43578d2c504cca6398fe29a96dfb35ac55",
-      "size": 8998
+      "sha256": "e845048ecd428ab1418c1ca7bf049ad8d6e913452d47ecb645c180768771ea5b",
+      "size": 10909
     },
     {
       "path": "server/controller/ztapi_admin_views_test.go",
@@ -2291,8 +2291,8 @@
     },
     {
       "path": "server/controller/ztapi_model.go",
-      "sha256": "4153a392c89ce9e8f3a0e08dbb563a497011bfc4f21b0c6e398e1687cb31af23",
-      "size": 19599
+      "sha256": "36e33d780ad5c64717e23d28e6d8d858a4d5f024061cd849e98c679ac8c0facd",
+      "size": 20631
     },
     {
       "path": "server/controller/ztapi_model_evidence.go",
@@ -2338,6 +2338,11 @@
       "path": "server/controller/ztapi_pricing_admin_test.go",
       "sha256": "3786925d14bf3cfc62e43dc732db57537b36af776ac7feed2cb9499caba82de1",
       "size": 32152
+    },
+    {
+      "path": "server/controller/ztapi_profit_pricing.go",
+      "sha256": "b81055a1171aedae3a242b870c1299174f15b7781beaee3b777c8b37ef43afcd",
+      "size": 3056
     },
     {
       "path": "server/controller/ztapi_quote_ab.go",
@@ -2386,8 +2391,8 @@
     },
     {
       "path": "server/controller/ztapi_referral.go",
-      "sha256": "446f16749f8ca34778cfccb662e6288a51f78e21d31e2f34bfac027b486c964a",
-      "size": 17833
+      "sha256": "8bb4091cf4080b70671c0abada88dd730460f45c43c5883192bfd53de516937a",
+      "size": 20087
     },
     {
       "path": "server/controller/ztapi_referral_floor_20261107.go",
@@ -2401,8 +2406,8 @@
     },
     {
       "path": "server/controller/ztapi_referral_helpers.go",
-      "sha256": "0f65fa596cf0c55f637b2bcebd7f0125071c32d32e72cbef8c6a8a431b556f97",
-      "size": 3906
+      "sha256": "880cb1f503b27c34b26df875ed7bdd6df979fc35d00f23c126362f713158a340",
+      "size": 4267
     },
     {
       "path": "server/controller/ztapi_referral_test.go",
@@ -2498,6 +2503,11 @@
       "path": "server/controller/ztapi_upstream_auth_response_test.go",
       "sha256": "a2427a7f1bac78a0237895884ac6a73f5f06a57187d99bcd5c167f1780bb238d",
       "size": 8082
+    },
+    {
+      "path": "server/controller/ztapi_username_claim_test.go",
+      "sha256": "95421d5c42da3097976b51a3bc48c952d4298cd0939dd8f9be8c5ce4d6809f31",
+      "size": 2587
     },
     {
       "path": "server/controller/ztapi_workbench_image.go",
@@ -2841,8 +2851,8 @@
     },
     {
       "path": "server/finance/accounting.go",
-      "sha256": "793145cb185611b4abb69856f6159d073eb0d5aebd8c4829cdecf4bc8fbde31b",
-      "size": 42245
+      "sha256": "787763399cee3f0b593d619a5dbe26018d396dc7098170527fce3e01efbe9d35",
+      "size": 43107
     },
     {
       "path": "server/finance/accounting_test.go",
@@ -2961,8 +2971,8 @@
     },
     {
       "path": "server/finance/referral_capability.go",
-      "sha256": "3c8c0eb8d11867de25cf95c200c1a6220320f8b129f235c8f2b97e5688d0062d",
-      "size": 1453
+      "sha256": "9651f991a88290c31341f90cd0ed0e9bf7b691f3ceabcf480493e91c50b0d3ef",
+      "size": 1723
     },
     {
       "path": "server/finance/referral_capability_test.go",
@@ -2971,13 +2981,13 @@
     },
     {
       "path": "server/finance/referral_cost.go",
-      "sha256": "5b700e694c4d95d0e7aa4550a7000c7d99d2366e46dc97b70383db04d9df73b4",
-      "size": 6941
+      "sha256": "82878f2c0ba6724f37d5ee5afd6947a72b97bf510daa27b48ac839e970a8d1c2",
+      "size": 8478
     },
     {
       "path": "server/finance/referral_cost_test.go",
-      "sha256": "33b6ee62b7ba2799cd0179f5d2cf1afb7c88b04aa7535fd9fe56dfd5b78da211",
-      "size": 5993
+      "sha256": "c332528c8eef14cb9445f9be0101a7db53deda4ad0df307329869d6ca02b73a2",
+      "size": 7107
     },
     {
       "path": "server/finance/referral_generic_migrator_test.go",
@@ -3541,8 +3551,8 @@
     },
     {
       "path": "server/model/admin_funding.go",
-      "sha256": "17cf2d6f4871aff5687469eaca178c1ae9b2ae20b29c558847aae24026f9f0f7",
-      "size": 14798
+      "sha256": "2ea708b9841cfa3cb74a0fda4acfeecee664fa7171aa2c087308ea54f3ca9fd5",
+      "size": 14943
     },
     {
       "path": "server/model/admin_funding_corpus.go",
@@ -3571,8 +3581,8 @@
     },
     {
       "path": "server/model/balance_ledger.go",
-      "sha256": "65ad9bfe625b1397349f3f4340e635a7cce22f077d1a37a18255d931e1d59a8c",
-      "size": 20019
+      "sha256": "ae453ba25e0679581ca62c41b212d993e45ddf73b8fed2106af7643fcdbb88ce",
+      "size": 20098
     },
     {
       "path": "server/model/balance_ledger_mysql_test.go",
@@ -3916,8 +3926,8 @@
     },
     {
       "path": "server/model/user.go",
-      "sha256": "f35ff8f7ada906f2071e708557b0ae41d396d7955d48f3a34978368cc7b1a6e5",
-      "size": 41715
+      "sha256": "530ec426281078a51bc27f8dfa6cfaf92d66bfbff9ef530dba3943d2e4d3f8fd",
+      "size": 41993
     },
     {
       "path": "server/model/user_cache.go",
@@ -3971,8 +3981,8 @@
     },
     {
       "path": "server/model/ztapi_campaign_readiness.go",
-      "sha256": "ef019d24aa1269424609afdf7586eb8e93ab39777e3b893034f4180b87b037ec",
-      "size": 19279
+      "sha256": "4eeca1e9f469385347314a0f5376532092d53f0de8a960a664da2b72aa9d8a80",
+      "size": 20390
     },
     {
       "path": "server/model/ztapi_campaign_readiness_test.go",
@@ -4056,8 +4066,8 @@
     },
     {
       "path": "server/model/ztapi_catalog_write.go",
-      "sha256": "331e1befa83564ac94f024133da7a73109eeda35a423580f30c337b70ecad828",
-      "size": 8409
+      "sha256": "3bb857951cc95e8a9e890aae16b38170dccd8da89aeac31191987049b8cd31fe",
+      "size": 8530
     },
     {
       "path": "server/model/ztapi_channel_invariant_test.go",
@@ -4091,8 +4101,8 @@
     },
     {
       "path": "server/model/ztapi_client_trial_test.go",
-      "sha256": "ed6a0a2cbdbb1f8d788f51ed585f7a7c6a632b7576d0b015ea16a56d810a8284",
-      "size": 5744
+      "sha256": "51987cb1c3bd3a0fdecb4a4c94999c73ac7b1bbd7b30370e3fe3499583aab154",
+      "size": 6137
     },
     {
       "path": "server/model/ztapi_cny_referral.go",
@@ -4101,8 +4111,8 @@
     },
     {
       "path": "server/model/ztapi_cny_referral_policy.go",
-      "sha256": "e83844403ef1d5a331b53fdf01368246000f220b0a51ed4106fdd41f490cbad4",
-      "size": 9135
+      "sha256": "bedd4fcc97ccc39b2c5735c5f05579e6ae17be62904f1088019f89a82678db7f",
+      "size": 10666
     },
     {
       "path": "server/model/ztapi_cny_referral_test.go",
@@ -4406,8 +4416,8 @@
     },
     {
       "path": "server/model/ztapi_model_evidence.go",
-      "sha256": "94cd28a787dcd529225488d078a8787778e72d5e0394e901e3a000c62cc009c9",
-      "size": 55452
+      "sha256": "88bef280f150f5954c10b945013c861843b7b3520d9b406393e58d5f0d3e8273",
+      "size": 55784
     },
     {
       "path": "server/model/ztapi_model_evidence_test.go",
@@ -4525,9 +4535,29 @@
       "size": 11265
     },
     {
+      "path": "server/model/ztapi_profit_pricing.go",
+      "sha256": "6b5d099da0e71274995b9b63a16d56997ba7a139f2d44153eee0ce680b778a1f",
+      "size": 10699
+    },
+    {
+      "path": "server/model/ztapi_profit_pricing_test.go",
+      "sha256": "64c2f4d34341445c76211d3d28f465817fdd132b888e092b7c737e9a44f2e383",
+      "size": 2392
+    },
+    {
+      "path": "server/model/ztapi_profit_publication.go",
+      "sha256": "9f97e487ffe8a2d9a72228a94b6e648582fe2a9ff4e6a99d783ebf35885cd481",
+      "size": 14585
+    },
+    {
+      "path": "server/model/ztapi_profit_publication_test.go",
+      "sha256": "69418c6e59001b82a957b55a1822327f2b72095dcb6b19ff5232078e3da46ac0",
+      "size": 11679
+    },
+    {
       "path": "server/model/ztapi_public_catalog.go",
-      "sha256": "41e7779a532d5ee2c4c3f50f014f000846b0a7e80c9a706f69cfa21888d00920",
-      "size": 41575
+      "sha256": "fde391095b385a60dd25d7de4f6ca7ef2b631fd9713562cf36ad0e0cfd8e0d5c",
+      "size": 43279
     },
     {
       "path": "server/model/ztapi_public_catalog_test.go",
@@ -4576,8 +4606,8 @@
     },
     {
       "path": "server/model/ztapi_qianxing_publication.go",
-      "sha256": "61f4026290d22c4bd18c71a8b183dd22e38398a96096dce5292e6d326e12e138",
-      "size": 5248
+      "sha256": "6fcfff5e19c5412d8908e1c6d5f5e75f6dd3163959c88c8e10a32fed878356aa",
+      "size": 5508
     },
     {
       "path": "server/model/ztapi_qianxing_publication_test.go",
@@ -4596,8 +4626,8 @@
     },
     {
       "path": "server/model/ztapi_quotation.go",
-      "sha256": "444db5d5db6573a0597cce5f54f44412de98e0f89300c240cb4de42ff0cbd3d1",
-      "size": 32638
+      "sha256": "1358474a2a56c223a6b6c565b6a789eed886ff38c3cfec5f2fcfe0abb23fb4b3",
+      "size": 33219
     },
     {
       "path": "server/model/ztapi_quotation_929.go",
@@ -4725,9 +4755,19 @@
       "size": 2430
     },
     {
+      "path": "server/model/ztapi_referral_conversion.go",
+      "sha256": "71cf018982ba88fa847acd2033fc7aaee0e4d3c1d36b29338274d37f4b008c08",
+      "size": 1613
+    },
+    {
+      "path": "server/model/ztapi_referral_conversion_test.go",
+      "sha256": "621ae7645893b7c109724c9cd71bf53744f397e49a9c06b6d7052aa76f969303",
+      "size": 3518
+    },
+    {
       "path": "server/model/ztapi_referral_core_test.go",
-      "sha256": "aee3b4d6c8f5f2cb003d0e237e7b2ff5581747584fc33b7eb968bfb7390b878b",
-      "size": 24365
+      "sha256": "3978526e0a36519cad5368d252f1d6751b8f42545b9185cb294142a6621d014f",
+      "size": 24334
     },
     {
       "path": "server/model/ztapi_referral_deletion_safety_test.go",
@@ -4756,18 +4796,23 @@
     },
     {
       "path": "server/model/ztapi_referral_policy.go",
-      "sha256": "218a4f4589f81954855af77ad6fa4ad734286d71b85d405a737cd74024dee141",
-      "size": 11802
+      "sha256": "52d4af75856a5a4beb08c5b6f444a61a438066fc19434f6e436cbc6a53b4ed33",
+      "size": 14532
     },
     {
       "path": "server/model/ztapi_referral_reconcile.go",
-      "sha256": "133ea4633fa2726be45a0ac3d82adb66078defdc7df4ec9c119d3b6aaf5a0131",
-      "size": 13132
+      "sha256": "d2760de14614e35ccdbf72ee6a5c7c0b109e447c34e93eb0351c537e83c2cffe",
+      "size": 13464
     },
     {
       "path": "server/model/ztapi_referral_refund.go",
-      "sha256": "8c9c30911f9a36cdfc7eeaecfb6bf4838da64d11ec7a99878cbcc2f93466672f",
-      "size": 6808
+      "sha256": "002ef85bb28212a5d53e8f7976382a345b107599ffda35b64f0d6373d57e6513",
+      "size": 6874
+    },
+    {
+      "path": "server/model/ztapi_referral_risk.go",
+      "sha256": "6f0d5b9ea785f56861ec90635ca09bd3e533f3c0dc82c6855900367c0cbfd2e7",
+      "size": 3007
     },
     {
       "path": "server/model/ztapi_referral_safety_test.go",
@@ -4786,8 +4831,8 @@
     },
     {
       "path": "server/model/ztapi_referral_schema.go",
-      "sha256": "88cd63ed234741403247304a28dbb228e23e6e2c482d8abc25eadfe3f483c82a",
-      "size": 17381
+      "sha256": "4b0f249743b7bb6d492e0b5b339b31d20945fd7729ac7456a31a8616eb923c1e",
+      "size": 18198
     },
     {
       "path": "server/model/ztapi_referral_schema_test.go",
@@ -4796,8 +4841,8 @@
     },
     {
       "path": "server/model/ztapi_referral_withdrawal.go",
-      "sha256": "78fbcd61dac8d25f6ae1c887f2b4e3e9fe59a4001f4f4276e5d8321288b8799a",
-      "size": 16379
+      "sha256": "f2d2d024433fb1906ece8de96aad1f7e72e3cd861d2ace294b62595b2c24e9c7",
+      "size": 22486
     },
     {
       "path": "server/model/ztapi_repricing.go",
@@ -5018,6 +5063,16 @@
       "path": "server/model/ztapi_user_referral_test.go",
       "sha256": "d8a663b39bbc7dffbe22588e53bf87515d63b68fe894a5cc06441c2bc48aa134",
       "size": 5095
+    },
+    {
+      "path": "server/model/ztapi_username_claim.go",
+      "sha256": "7e4fd544e0e57289e3fff820b42e700baf222732e7aac4461df62770b6a63b55",
+      "size": 3361
+    },
+    {
+      "path": "server/model/ztapi_username_claim_test.go",
+      "sha256": "78269db9c1f8e8bbbea4446697bc2dadafeb0b376a5ac82617b5f171f96455f2",
+      "size": 1679
     },
     {
       "path": "server/model/ztapi_video_publication_test.go",
@@ -5291,8 +5346,8 @@
     },
     {
       "path": "server/operating/cost.go",
-      "sha256": "18d624caf8b3453a4ad09b00f5ca4497853c1a4c4531d3caeb2009835cc84679",
-      "size": 7818
+      "sha256": "f43a22549070bd748ac50218fccbadf30dc88b802228877d6ade2ccacb78e899",
+      "size": 8021
     },
     {
       "path": "server/operating/cost_qianxing.go",
@@ -5326,8 +5381,8 @@
     },
     {
       "path": "server/operating/read.go",
-      "sha256": "b98a6deb3e2b8b5b698a8902f4300d90387fc76295e769929ffef6c877ef4571",
-      "size": 17992
+      "sha256": "4bdc4959b2e8f6d8d776bf93ea99d7754e34886a3773b82b7f27d0cb49b5885d",
+      "size": 18220
     },
     {
       "path": "server/operating/read_test.go",
@@ -6001,13 +6056,18 @@
     },
     {
       "path": "server/relay/channel/openai/responses_via_chat.go",
-      "sha256": "27e2fbf7ae823868b40e9f4544b4d123f6848575d3bddaa80df84584bc2e41ae",
-      "size": 25955
+      "sha256": "efa3676ca66cb4d7d52517855d2124d2053cd9ac8fecc7807dd450f8566f3fe9",
+      "size": 26862
     },
     {
       "path": "server/relay/channel/openai/responses_via_chat_nonstream_keepalive_test.go",
-      "sha256": "0f90bdf4bbc8a586ce0a468cb36b1d4eccf7f1566e692a68c1a14b05c5d803dd",
-      "size": 7347
+      "sha256": "3c717600557b942e646874afa5582837343e67f1a0d47022d497a3268ceee385",
+      "size": 8207
+    },
+    {
+      "path": "server/relay/channel/openai/responses_via_chat_sonnet_settlement_test.go",
+      "sha256": "9a027fb9471d52369cdec04b276cff15c02407abf3ed4d44dabaa2fea929de7f",
+      "size": 5605
     },
     {
       "path": "server/relay/channel/openai/usage.go",
@@ -7151,8 +7211,8 @@
     },
     {
       "path": "server/router/api-router.go",
-      "sha256": "ab46ea9bf6175e9b3f50de5bc65b9c4fff929f03824e80160fa79788fb437074",
-      "size": 47518
+      "sha256": "0a1a80d787711a891c0e5d9e56209a0ad3be72cf0bfd16cfba17c84b397c989a",
+      "size": 48023
     },
     {
       "path": "server/router/auth_refresh_rate_limit_test.go",
@@ -7941,8 +8001,8 @@
     },
     {
       "path": "server/service/ztapi_health_worker.go",
-      "sha256": "e3627a3c4ea0de79bfcf4f415068ad6f09d74f34cfc961d2a8c3d567a589324e",
-      "size": 98844
+      "sha256": "163f4e98089c6567d55b648f90d249425f6c55fc82a3559e95840e0bf5282c43",
+      "size": 99190
     },
     {
       "path": "server/service/ztapi_health_worker_test.go",
@@ -9341,8 +9401,8 @@
     },
     {
       "path": "server/types/ztapi_media_pricing.go",
-      "sha256": "210eff0feec6df818338b89eb563ba52465784bc166a56aac92ac63c37d2e2ab",
-      "size": 28185
+      "sha256": "b2d9daa4da1d5c66b1e392c69dc7d6fcf501b939d36fa4c4e6fc48c948ed68cb",
+      "size": 30416
     },
     {
       "path": "server/types/ztapi_media_pricing_shared_test.go",
@@ -11886,8 +11946,8 @@
     },
     {
       "path": "server/web/classic/src/ztapi/features/finance/ReferralWithdrawalsPage.jsx",
-      "sha256": "2335d09e4425bbef7f940015c88b6a7a30f97a2717a70defe3482fc005ff6e6f",
-      "size": 17076
+      "sha256": "a5a4535bdcebc7be465293654ae0d050647a56a611fa075072f9af157c510497",
+      "size": 18735
     },
     {
       "path": "server/web/classic/src/ztapi/features/finance/ReferralWithdrawalsPage.test.jsx",
@@ -11966,8 +12026,8 @@
     },
     {
       "path": "server/web/classic/src/ztapi/features/models/AdminModelsPage.jsx",
-      "sha256": "f1c85bd16251e701eb4e379bd5f644193aebe601f5032ef02f42a24af2905cbe",
-      "size": 17850
+      "sha256": "c1b0b1258c6617d379f702b2184a83afd603927d5a94d39c7f1e664d499815fc",
+      "size": 18768
     },
     {
       "path": "server/web/classic/src/ztapi/features/models/AdminModelsPage.test.jsx",
@@ -12005,6 +12065,16 @@
       "size": 26140
     },
     {
+      "path": "server/web/classic/src/ztapi/features/models/ProfitPricingPanel.jsx",
+      "sha256": "6a951d229ce77c7fbb109ecd6df34b6f05935f98bc50867fd0308f83a460cd43",
+      "size": 11652
+    },
+    {
+      "path": "server/web/classic/src/ztapi/features/models/ProfitPricingPanel.test.jsx",
+      "sha256": "d7cc9d01476178479c4e3aa9e1d67c0403a07cfed6c13570bf763fa85bd4361d",
+      "size": 2443
+    },
+    {
       "path": "server/web/classic/src/ztapi/features/models/model-family.js",
       "sha256": "6ef69fc9285be99f9ff802769dcef8ca680e00bb85fb8165a1a4131627a1e629",
       "size": 5647
@@ -12023,6 +12093,16 @@
       "path": "server/web/classic/src/ztapi/features/models/model-health.test.js",
       "sha256": "b59f648a753b4a53432ef6d12ce24687f99efd9c379df0df1aee3f760972ddf2",
       "size": 8590
+    },
+    {
+      "path": "server/web/classic/src/ztapi/features/models/profit-pricing.js",
+      "sha256": "6a923937d3120c1479075aa320adf93db94a27e941e92cf6483169e0ae8b086e",
+      "size": 1883
+    },
+    {
+      "path": "server/web/classic/src/ztapi/features/models/profit-pricing.test.js",
+      "sha256": "6d91e87ed04addf01d72f55e7674f67f0e63bf0079d0c6fbbf8fb71bb46094e3",
+      "size": 631
     },
     {
       "path": "server/web/classic/src/ztapi/features/overview/AdminOverviewPage.jsx",
@@ -12091,8 +12171,8 @@
     },
     {
       "path": "server/web/classic/src/ztapi/features/users/AdminUsersPage.jsx",
-      "sha256": "1f5cb2e47dbef0b83980e5d17a8d0d4c2e8edd7e01af3062d714763f59ce7564",
-      "size": 7539
+      "sha256": "d34aeecd478f460cc6a61ef7546764a4d4c021b6df8f3c21164f836761b8a1a7",
+      "size": 7760
     },
     {
       "path": "server/web/classic/src/ztapi/features/users/AdminUsersPage.test.jsx",
@@ -12116,8 +12196,8 @@
     },
     {
       "path": "server/web/classic/src/ztapi/features/users/UserDetailDrawer.jsx",
-      "sha256": "f298daa19bb2e74cec6719bb63ea5902c99789477ba25a1e9ec622a6a3f31983",
-      "size": 14018
+      "sha256": "26a412e9ebb14877aa5b59781465d4a00f4878f1fb0325dd2b0720db556a2269",
+      "size": 14237
     },
     {
       "path": "server/web/classic/src/ztapi/features/users/funding-kind.jsx",
@@ -12171,8 +12251,8 @@
     },
     {
       "path": "server/web/classic/src/ztapi/styles/admin.css",
-      "sha256": "ac1b8c9eb38c69b59feed739990fa9b94eb2ef3dbdcb7dbcabb4f16f0f6fe2e2",
-      "size": 55922
+      "sha256": "cd28486113d51494b0f3e370105ace30fa5adc49a58b7ec6c438d1a7fa95bbed",
+      "size": 57599
     },
     {
       "path": "server/web/classic/src/ztapi/styles/tokens.css",
@@ -14501,8 +14581,8 @@
     },
     {
       "path": "web/console/src/api/referral-contracts.ts",
-      "sha256": "c7263cb0acb3ff2af36402ad846b95d03891ea91348291efc7658cfe44aaf5e8",
-      "size": 9323
+      "sha256": "a3a9214d1e4504f1dc675adcd2d09e5f30300b907d97af0e9f13e6cab6b255b4",
+      "size": 10936
     },
     {
       "path": "web/console/src/api/referrals.test.ts",
@@ -14511,8 +14591,8 @@
     },
     {
       "path": "web/console/src/api/referrals.ts",
-      "sha256": "c98f5752658eac31d35b4f2db13738ddb4a4a82bdd82bc057e1b5237bbbbcac4",
-      "size": 5804
+      "sha256": "9d8b39e7118cdc5f31ac193b8a200a6f85065379b7ef187a52002be35fe47d0d",
+      "size": 6255
     },
     {
       "path": "web/console/src/api/spending.test.ts",
@@ -14671,13 +14751,13 @@
     },
     {
       "path": "web/console/src/features/account/AccountPage.test.tsx",
-      "sha256": "32b91f0bc75a12c50e3042a4ba8ea505f3756a9fa9afb835e2465dd0e7f40cd5",
-      "size": 5183
+      "sha256": "e917df1d099269c75c096c56f05260bdf799e20dcf9876c2126747672c8ca3ef",
+      "size": 6841
     },
     {
       "path": "web/console/src/features/account/AccountPage.tsx",
-      "sha256": "d813d43568ed537ff58be2ead1d02906775abe7736e6fb8fd12ce810a22970a4",
-      "size": 10502
+      "sha256": "f0ec0f0ea6d43ff162922bf68325d615c4e61d35dc08354ededb3a92168ec35e",
+      "size": 14552
     },
     {
       "path": "web/console/src/features/auth/AuthShell.tsx",
@@ -15231,13 +15311,13 @@
     },
     {
       "path": "web/console/src/features/referrals/ReferralPage.test.tsx",
-      "sha256": "5d27d3f18f376a1b68ec6e8cb62dc9acf4093140e7fcd3815b09b92dafab5462",
-      "size": 17349
+      "sha256": "dc3d6318d39cf33506143d9d040167fb1ee5d75eba5e55dc78209b0476ff2614",
+      "size": 17409
     },
     {
       "path": "web/console/src/features/referrals/ReferralPage.tsx",
-      "sha256": "598b2d1a59e75cf179dcbea26750635de4c30835d129651f711640b9ea27ceeb",
-      "size": 15224
+      "sha256": "b76a08083eb2f8b36cf97238437a5bdf1c9695d987baca7f963c97670bc6aebf",
+      "size": 15458
     },
     {
       "path": "web/console/src/features/referrals/ReferralRouting.test.tsx",
@@ -15246,13 +15326,13 @@
     },
     {
       "path": "web/console/src/features/referrals/WithdrawalForm.tsx",
-      "sha256": "23be9f1dd87e856ac829702f7954ddb2946fcb41a1bd8501964a0ba79083e7c0",
-      "size": 5167
+      "sha256": "d010452dd7ac9f04cde41e687e2f3eec4418e9aea9348055b0dcc8ec9b1b5cf3",
+      "size": 7620
     },
     {
       "path": "web/console/src/features/referrals/WithdrawalRecords.tsx",
-      "sha256": "de5c1b088e03006b11d0b9082f468b26c5d74da6e30db37ad01e90c82f69494e",
-      "size": 5029
+      "sha256": "d300b9a275e9a08d31fef1bde6a9a3449005e0adcfad4c2ea09ac5a9013c4d70",
+      "size": 5676
     },
     {
       "path": "web/console/src/features/referrals/invitation.test.ts",
@@ -15466,8 +15546,8 @@
     },
     {
       "path": "web/console/src/i18n/locale.tsx",
-      "sha256": "d34d2c6d6e43031bbea63cdf79d9228b256bf2e79163e1b4821a7866dcddd879",
-      "size": 117338
+      "sha256": "6a8c18ea05e2c2bfe656b2d15c6d426d37fc4a6e67b8e3df4c4a19382b47fb7f",
+      "size": 121068
     },
     {
       "path": "web/console/src/main.tsx",

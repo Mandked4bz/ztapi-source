@@ -4,6 +4,9 @@ package finance
 import (
 	"context"
 	"database/sql"
+	"os"
+	"strconv"
+	"strings"
 	"time"
 
 	"github.com/shopspring/decimal"
@@ -24,6 +27,11 @@ type ReferralWithdrawal struct {
 	ID, AmountMicros, FeeMicros, NetAmountMicros int64
 	Status                                       string
 	CreatedAt, PaidAt                            int64
+	UserID                                       int
+	BalanceLedgerID                              int64
+	PayoutMethod                                 string
+	PayableCNYFen                                int64
+	FXAppliedCNYPerU                             string
 }
 
 func (ReferralWithdrawal) TableName() string { return "ztapi_referral_withdrawals" }
@@ -49,6 +57,9 @@ type ReferralReport struct {
 	FrozenPayable        *string   `json:"frozen_payable"`
 	WithdrawalReserved   *string   `json:"withdrawal_reserved"`
 	Paid                 *string   `json:"paid"`
+	Converted            *string   `json:"converted,omitempty"`
+	PaidCNY              *string   `json:"paid_cny,omitempty"`
+	PaidUSDT             *string   `json:"paid_usdt,omitempty"`
 	PlatformNetFee       *string   `json:"platform_net_fee"`
 	NetworkFeeStatus     string    `json:"network_fee_status"`
 }
@@ -64,7 +75,7 @@ func (r *Reader) loadReferrals(ctx context.Context, before time.Time) *ReferralS
 			columns    []string
 		}{
 			{&ReferralLedgerEntry{}, []string{"id", "user_id", "kind", "amount_micros", "available_at", "created_at"}},
-			{&ReferralWithdrawal{}, []string{"id", "amount_micros", "fee_micros", "net_amount_micros", "status", "created_at", "paid_at"}},
+			{&ReferralWithdrawal{}, strings.Split(activeReferralWithdrawalColumns(), ",")},
 		} {
 			if !tx.Migrator().HasTable(table.projection) {
 				return nil
@@ -80,7 +91,7 @@ func (r *Reader) loadReferrals(ctx context.Context, before time.Time) *ReferralS
 		if err := boundedSlice(tx, "ztapi_referral_ledger_entries", referralLedgerColumns, "id ASC", &s.Entries, "created_at < ?", before.Unix()); err != nil {
 			return err
 		}
-		if err := boundedSlice(tx, "ztapi_referral_withdrawals", referralWithdrawalColumns, "id ASC", &s.Withdrawals, "created_at < ?", before.Unix()); err != nil {
+		if err := boundedSlice(tx, "ztapi_referral_withdrawals", activeReferralWithdrawalColumns(), "id ASC", &s.Withdrawals, "created_at < ?", before.Unix()); err != nil {
 			return err
 		}
 		s.Status, s.Reason = "available", ""
@@ -114,7 +125,9 @@ func (r *replay) buildReferral(s *ReferralSnapshot) (decimal.Decimal, bool) {
 	if s.AsOf.IsZero() || s.AsOf.After(r.report.AsOf) {
 		return invalid("referral_snapshot_invalid")
 	}
-	accrued, reversal, loss, frozen, reserved, paid := zero, zero, zero, zero, zero, zero
+	accrued, reversal, loss, frozen, reserved, paid, converted := zero, zero, zero, zero, zero, zero, zero
+	paidCNY, paidUSDT := zero, zero
+	instantAt, _ := strconv.ParseInt(os.Getenv("ZTAPI_REFERRAL_INSTANT_AT"), 10, 64)
 	seen := map[int64]bool{}
 	for _, e := range s.Entries {
 		if e.ID <= 0 || seen[e.ID] || e.CreatedAt <= 0 || e.CreatedAt >= s.AsOf.Unix() || e.UserID <= 0 {
@@ -130,7 +143,7 @@ func (r *replay) buildReferral(s *ReferralSnapshot) (decimal.Decimal, bool) {
 			if e.AvailableAt <= 0 {
 				return invalid("referral_availability_unknown")
 			}
-			if e.AvailableAt > s.AsOf.Unix() {
+			if e.AvailableAt > s.AsOf.Unix() && !(instantAt > 0 && instantAt <= s.AsOf.Unix()) {
 				frozen = frozen.Add(value)
 			}
 			if r.inMonth(time.Unix(e.CreatedAt, 0)) {
@@ -168,7 +181,23 @@ func (r *replay) buildReferral(s *ReferralSnapshot) (decimal.Decimal, bool) {
 				reserved = reserved.Add(value)
 			} else {
 				paid = paid.Add(value)
+				if w.PayoutMethod == "cny_manual" {
+					rate, err := decimal.NewFromString(w.FXAppliedCNYPerU)
+					if err != nil || !rate.IsPositive() || w.PayableCNYFen <= 0 || !value.Mul(rate).Shift(2).Floor().Equal(decimal.NewFromInt(w.PayableCNYFen)) {
+						return invalid("referral_cny_payment_invalid")
+					}
+					paidCNY = paidCNY.Add(decimal.New(w.PayableCNYFen, -2))
+				} else if w.PayoutMethod == "" || w.PayoutMethod == "usdt_trc20" {
+					paidUSDT = paidUSDT.Add(decimal.New(w.NetAmountMicros, -6))
+				} else {
+					return invalid("referral_payment_method_invalid")
+				}
 			}
+		case "converted":
+			if w.PaidAt != w.CreatedAt || w.PaidAt <= 0 || w.FeeMicros != 0 || w.NetAmountMicros != w.AmountMicros {
+				return invalid("referral_conversion_invalid")
+			}
+			converted = converted.Add(value)
 		case "rejected", "cancelled":
 		default:
 			return invalid("referral_withdrawal_status_unknown")
@@ -183,5 +212,7 @@ func (r *replay) buildReferral(s *ReferralSnapshot) (decimal.Decimal, bool) {
 	out.Accrued, out.RefundReversal, out.ManualLoss = stringPtr(fixed(accrued)), stringPtr(fixed(reversal)), stringPtr(fixed(loss))
 	out.NetCommissionExpense = stringPtr(fixed(expense))
 	out.FrozenPayable, out.WithdrawalReserved, out.Paid = stringPtr(fixed(frozen)), stringPtr(fixed(reserved)), stringPtr(fixed(paid))
+	out.Converted = stringPtr(fixed(converted))
+	out.PaidCNY, out.PaidUSDT = stringPtr(fixed(paidCNY)), stringPtr(fixed(paidUSDT))
 	return expense, true
 }

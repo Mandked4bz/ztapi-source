@@ -192,8 +192,8 @@ func (b *book) read(tx *gorm.DB) error {
 	}
 	for _, u := range users {
 		owner[u.Id] = u
-		funding[u.Id] = model.ResolveAdminFundingTag(u.Id, u.Username, acceptance[u.Id], u.Role, explicit[u.Id])
-		ids, err := model.VerifiedLegacyAdminOfflineLedgerIDs(u.Id, u.Username, byOperator[u.Id])
+		funding[u.Id] = model.ResolveAdminFundingTag(u.Id, u.FundingIdentityUsername(), acceptance[u.Id], u.Role, explicit[u.Id])
+		ids, err := model.VerifiedLegacyAdminOfflineLedgerIDs(u.Id, u.FundingIdentityUsername(), byOperator[u.Id])
 		if err != nil {
 			return err
 		}
@@ -399,6 +399,9 @@ func (b *book) read(tx *gorm.DB) error {
 			// charge link it cannot be assigned the main attempt's cash fraction.
 			w.restore(allocated{quota: l.Delta})
 			b.report.Coverage.LedgerDiscontinuities++
+		case l.SourceType == model.BalanceLedgerSourceReferralCommission && l.Delta > 0:
+			// Previously accrued commission becomes noncash spending credit.
+			w.credit(l.Delta, decimal.Zero, false)
 		case l.Delta > 0:
 			w.credit(l.Delta, decimal.Zero, l.SourceType == model.BalanceLedgerSourceUSDTTopUpBonus || class[l.ID] == model.FundingFreeGrant)
 		case l.Delta < 0:

@@ -650,6 +650,14 @@ func Calculate(s Snapshot, facts []Fact, month string, now time.Time) (Report, e
 	rows := append([]Ledger(nil), s.Ledgers...)
 	sort.Slice(rows, func(i, j int) bool { return rows[i].ID < rows[j].ID })
 	cnyEntries := cnyLedgerEntries(s.CNYOrders, rows, r.funding, sourceCutoff, s.QuotaPerUnit)
+	referralCredits := map[int64]ReferralWithdrawal{}
+	if s.Referral != nil && s.Referral.Supported && s.Referral.Status == "available" {
+		for _, withdrawal := range s.Referral.Withdrawals {
+			if withdrawal.Status == "converted" && withdrawal.BalanceLedgerID > 0 {
+				referralCredits[withdrawal.BalanceLedgerID] = withdrawal
+			}
+		}
+	}
 	openingSeen := map[int]bool{}
 	for _, l := range rows {
 		refs := []struct {
@@ -728,6 +736,16 @@ func Calculate(s Snapshot, facts []Fact, month string, now time.Time) (Report, e
 			if !ok || p.UserID != l.UserID || l.Delta <= 0 {
 				pool.add(basis{quota: q, unverified: true})
 				r.issue("bonus_lineage_missing", fmt.Sprintf("ledger:%d", l.ID), l.UserID)
+			} else {
+				pool.add(basis{quota: q})
+			}
+		case "referral_commission_credit":
+			conversion, ok := referralCredits[int64(l.ID)]
+			expected := decimal.New(conversion.AmountMicros, -6).Mul(decimal.NewFromInt(s.QuotaPerUnit))
+			if !ok || conversion.UserID != l.UserID || conversion.PayoutMethod != "balance_credit" || l.Delta <= 0 || !expected.Equal(q) {
+				pool.add(basis{quota: q, unverified: true})
+				r.issue("referral_credit_lineage_missing", fmt.Sprintf("ledger:%d", l.ID), l.UserID)
+				r.unknownRevenue = true
 			} else {
 				pool.add(basis{quota: q})
 			}

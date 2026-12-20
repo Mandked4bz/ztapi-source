@@ -111,7 +111,7 @@ func reverseZTAPIReferralRechargePrincipal(ctx context.Context, in ZTAPIReferral
 			invalidate = 0
 		}
 		var allocations []ZTAPIReferralAllocation
-		if err = tx.Where("commission_id = ? AND state IN ?", c.ID, []string{"reserved", "paid"}).Order("id ASC").Find(&allocations).Error; err != nil {
+		if err = tx.Where("commission_id = ? AND state IN ?", c.ID, []string{"reserved", "paid", "converted"}).Order("id ASC").Find(&allocations).Error; err != nil {
 			return err
 		}
 		withdrawals := make(map[int64]*ZTAPIReferralWithdrawal)
@@ -123,7 +123,7 @@ func reverseZTAPIReferralRechargePrincipal(ctx context.Context, in ZTAPIReferral
 			withdrawals[w.ID] = w
 		}
 		priority := func(a ZTAPIReferralAllocation) int {
-			if a.State == "paid" {
+			if a.State == "paid" || a.State == "converted" {
 				return 2
 			}
 			if referralPrepayment(withdrawals[a.WithdrawalID]) {
@@ -152,8 +152,8 @@ func reverseZTAPIReferralRechargePrincipal(ctx context.Context, in ZTAPIReferral
 			if err = tx.Model(&ZTAPIReferralAllocation{}).Where("id = ?", a.ID).Update("invalidated_micros", a.InvalidatedMicros).Error; err != nil {
 				return err
 			}
-			if a.State == "paid" {
-				if w.Status != "paid" {
+			if a.State == "paid" || a.State == "converted" {
+				if w.Status != a.State {
 					return ErrZTAPIReferralConflict
 				}
 				c.ManualLossMicros, err = referralAdd(c.ManualLossMicros, portion)

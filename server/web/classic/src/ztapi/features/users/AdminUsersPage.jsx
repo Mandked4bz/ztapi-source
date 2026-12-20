@@ -106,7 +106,7 @@ export default function AdminUsersPage({
             type='search'
             value={query}
             onChange={(event) => setQuery(event.target.value)}
-            placeholder='账号、邮箱、显示名称或用户 ID'
+            placeholder='账号、邮箱、UID 或体验号 #23'
           />
           <button type='submit'>搜索</button>
         </form>
@@ -145,6 +145,7 @@ export default function AdminUsersPage({
             <div className='ztapi-user-row' role='row' key={item.id}>
               <div className='ztapi-user-identity' role='cell'>
                 <strong>{item.username}</strong>
+                {item.trial_identity && <small>体验号 #{item.trial_identity.slot} · {({ waiting: '待激活', active: '体验中', promoted: '已充值转正', expired: '已到期' })[item.trial_identity.state]}</small>}
                 <small>{item.email || `用户 #${item.id}`}</small>
               </div>
               <span role='cell'>{roleLabels[item.role] || '未知'}</span>

@@ -67,9 +67,11 @@ export const referralsApi = {
   commissions: (page: number, signal?: AbortSignal) => validPage(page) ? request(`/commissions?page=${page}&page_size=20`, parseReferralCommissionPage, undefined, signal) : Promise.reject(new ReferralError(400)),
   withdrawals: (page: number, signal?: AbortSignal) => validPage(page) ? request(`/withdrawals?page=${page}&page_size=20`, parseReferralWithdrawalPage, undefined, signal) : Promise.reject(new ReferralError(400)),
   request: (input: ReferralWithdrawalInput) => {
-    if (!isReferralMoney(input.amount) || referralMoneyMicros(input.amount) < 20_000_000n || !isTronAddress(input.address) || !input.password || input.password.length > 1024 || !/^[A-Za-z0-9_-]{1,128}$/.test(input.idempotency_key) || (input.totp_code !== undefined && !/^\d{6}$/.test(input.totp_code))) return Promise.reject(new ReferralError(400));
+    const method = input.payout_method ?? 'usdt_trc20';
+    const convert = method === 'balance_credit';
+    if (!isReferralMoney(input.amount) || referralMoneyMicros(input.amount) < (convert ? 1_000_000n : 20_000_000n) || (convert && referralMoneyMicros(input.amount)%2n!==0n) || (method==='usdt_trc20' && !isTronAddress(input.address)) || (method==='cny_manual' && (!input.payout_account_note?.trim() || input.payout_account_note.length>240)) || !input.password || input.password.length > 1024 || !/^[A-Za-z0-9_-]{1,128}$/.test(input.idempotency_key) || (input.totp_code !== undefined && !/^\d{6}$/.test(input.totp_code))) return Promise.reject(new ReferralError(400));
     const { idempotency_key, amount, address, password, totp_code } = input;
-    return request('/withdrawals', parseReferralWithdrawal, { idempotency_key, amount, address, password, ...(totp_code === undefined ? {} : { totp_code }) });
+    return request(convert ? '/convert' : '/withdrawals', parseReferralWithdrawal, { idempotency_key, amount, address, password, ...(method === 'cny_manual' ? {payout_method:method,payout_account_note:input.payout_account_note} : {}), ...(totp_code === undefined ? {} : { totp_code }) });
   },
   confirm: (id: number, version: number) => validVersion(id, version) ? request(`/withdrawals/${id}/confirm`, parseReferralWithdrawal, { version }) : Promise.reject(new ReferralError(400)),
   cancel: (id: number, version: number) => validVersion(id, version) ? request(`/withdrawals/${id}/cancel`, parseReferralWithdrawal, { version }) : Promise.reject(new ReferralError(400)),

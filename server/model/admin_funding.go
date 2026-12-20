@@ -225,13 +225,13 @@ func AdminFundingTagProjection(query *gorm.DB) (*gorm.DB, string, []any) {
 	expr += ") THEN ?"
 	args = append(args, FundingInternalTest)
 	for _, seed := range internal {
-		expr += " WHEN users.id = ? AND " + exactAdminFundingText(query, "users.username") + " = ? THEN ?"
+		expr += " WHEN users.id = ? AND " + exactAdminFundingText(query, "COALESCE(NULLIF(users.previous_username, ''), users.username)") + " = ? THEN ?"
 		args = append(args, seed.UserID, seed.Username, FundingInternalTest)
 	}
 	expr += " WHEN " + validOverride + " THEN aft.funding_tag"
 	args = append(args, overrides...)
 	for _, seed := range seeds {
-		expr += " WHEN users.id = ? AND " + exactAdminFundingText(query, "users.username") + " = ? THEN ?"
+		expr += " WHEN users.id = ? AND " + exactAdminFundingText(query, "COALESCE(NULLIF(users.previous_username, ''), users.username)") + " = ? THEN ?"
 		args = append(args, seed.UserID, seed.Username, FundingOfflinePaid)
 	}
 	return query, expr + " ELSE ? END", append(args, FundingUnclassified)
@@ -302,14 +302,14 @@ func SetAdminUserFundingTag(userID, operatorID, operatorRole int, tag FundingCla
 		if err != nil {
 			return err
 		}
-		if ResolveAdminFundingTag(userID, user.Username, marker, user.Role, tag) != tag {
+		if ResolveAdminFundingTag(userID, user.FundingIdentityUsername(), marker, user.Role, tag) != tag {
 			return ErrAdminFundingInternalOnly
 		}
 		current, err := loadAdminFundingTag(tx, userID)
 		if err != nil || current == tag {
 			return err
 		}
-		previous := ResolveAdminFundingTag(userID, user.Username, marker, user.Role, current)
+		previous := ResolveAdminFundingTag(userID, user.FundingIdentityUsername(), marker, user.Role, current)
 		now := time.Now().UTC()
 		record := AdminFundingTag{UserID: userID, FundingTag: tag, UpdatedAt: now}
 		if err := tx.Clauses(clause.OnConflict{
@@ -369,7 +369,7 @@ func adjustmentFundingClass(tx *gorm.DB, user User, reason string, requested Fun
 			return "", err
 		}
 	}
-	if reason == adminFundingAcceptanceMarker || ResolveAdminFundingTag(user.Id, user.Username, marker, user.Role, identityOverride) == FundingInternalTest {
+	if reason == adminFundingAcceptanceMarker || ResolveAdminFundingTag(user.Id, user.FundingIdentityUsername(), marker, user.Role, identityOverride) == FundingInternalTest {
 		if requested != "" && requested != FundingInternalTest {
 			return "", ErrAdminFundingInternalOnly
 		}

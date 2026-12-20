@@ -9,6 +9,10 @@ type AccountProfile = {
   pendingEmail: string;
   emailVerified: boolean;
   hasPassword: boolean | null;
+  username?: string;
+  usernameChangesRemaining?: number;
+  usernameChanged?: boolean;
+  trialState?: string;
 };
 
 function parseAccountProfile(value: unknown): AccountProfile {
@@ -25,10 +29,50 @@ function parseAccountProfile(value: unknown): AccountProfile {
     pendingEmail,
     emailVerified: candidate.email_verified === true && email !== '',
     hasPassword: typeof candidate.has_password === 'boolean' ? candidate.has_password : null,
+    username: typeof candidate.username === 'string' ? candidate.username : undefined,
+    usernameChangesRemaining: typeof candidate.username_changes_remaining === 'number' ? candidate.username_changes_remaining : undefined,
+    usernameChanged: typeof candidate.username_changed_at === 'number' && candidate.username_changed_at > 0,
+    trialState: candidate.trial_identity && typeof candidate.trial_identity === 'object' && 'state' in candidate.trial_identity && typeof candidate.trial_identity.state === 'string' ? candidate.trial_identity.state : undefined,
   };
 }
 
 const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+function UsernamePanel({ profile }: { profile: AccountProfile }) {
+  const { t } = useLocale();
+  const { finishPasswordUpdate } = useAuth();
+  const [name, setName] = useState('');
+  const [password, setPassword] = useState('');
+  const [confirmed, setConfirmed] = useState(false);
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState('');
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!confirmed || pending || profile.usernameChangesRemaining !== 1) return;
+    if (!/^[a-zA-Z0-9][a-zA-Z0-9_-]{2,23}$/.test(name) || /^\d+$/.test(name) || (profile.hasPassword && !password)) {
+      setError(t('请输入有效用户名与当前密码。')); return;
+    }
+    setPending(true); setError('');
+    try {
+      await apiClient.put('/user/self/username', { username: name, original_password: password });
+      finishPasswordUpdate();
+    } catch {
+      setError(t('用户名修改失败：请检查用户名是否可用、密码是否正确。'));
+      setPending(false);
+    }
+  }
+  return <section className="console-panel" aria-labelledby="account-username-heading">
+    <div className="console-panel__heading"><KeyRound aria-hidden="true" /><h2 id="account-username-heading">{t('登录用户名')}</h2></div>
+    <p>{profile.username}</p>
+    {profile.usernameChangesRemaining === 1 ? <form className="key-form" onSubmit={submit}>
+      <div className="console-field"><label htmlFor="account-username-new">{t('新用户名')}</label><input id="account-username-new" autoComplete="off" maxLength={24} required value={name} onChange={e => setName(e.target.value)} disabled={pending} /></div>
+      {profile.hasPassword && <div className="console-field"><label htmlFor="account-username-password">{t('当前登录密码')}</label><input id="account-username-password" autoComplete="current-password" type="password" required value={password} onChange={e => setPassword(e.target.value)} disabled={pending} /></div>}
+      <label className="key-form__wide"><input type="checkbox" checked={confirmed} onChange={e => setConfirmed(e.target.checked)} disabled={pending} /> {t('我确认用户名仅可修改一次')}</label>
+      {error && <div className="console-alert key-form__wide" role="alert">{error}</div>}
+      <div className="console-actions key-form__wide"><button className="console-button console-button--primary" type="submit" disabled={!confirmed || pending}>{t('确认修改用户名（仅限 1 次）')}</button></div>
+    </form> : <p>{t(profile.usernameChanged ? '已自定义专属用户名（不可再次修改）' : '用户名不可再次修改')}</p>}
+  </section>;
+}
 
 function LoginPasswordPanel({ hasPassword }: { hasPassword: boolean }) {
   const { t } = useLocale();
@@ -171,6 +215,7 @@ export function AccountPage() {
         { email: normalized, verification_code: code },
       );
       setProfile((current) => ({
+        ...current,
         email: normalized, pendingEmail: '', emailVerified: true,
         hasPassword: current?.hasPassword ?? null,
       }));
@@ -192,6 +237,8 @@ export function AccountPage() {
         </div>
         <p>{t('补充并验证邮箱后，可通过邮件找回密码。未验证邮箱不能用于重置密码。')}</p>
       </header>
+
+      {profile?.trialState && (profile.trialState !== 'promoted' || profile.usernameChangesRemaining === 1) && <div className="console-alert">{t('当前为体验账号：您可自定义专属用户名（限改 1 次）、修改密码并绑定邮箱；完成任意支付宝或 USDT 充值后，剩余额度永久保留，并自动解锁全站 37 款模型与通用 API。')}</div>}
 
       <section className="console-panel" aria-labelledby="account-email-heading">
         <div className="console-panel__heading">
@@ -277,6 +324,10 @@ export function AccountPage() {
           </form>
         )}
       </section>
+      {profile?.username && profile.usernameChangesRemaining !== undefined && <>
+        <p>{t('建议先绑定并验证个人邮箱，以免遗忘新用户名或密码。修改成功后，请在桌面客户端使用新凭据重新登录。')}</p>
+        <UsernamePanel profile={profile} />
+      </>}
       {profile?.hasPassword != null && <LoginPasswordPanel hasPassword={profile.hasPassword} />}
     </div>
   );

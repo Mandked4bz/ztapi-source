@@ -8,14 +8,16 @@ import (
 	"time"
 
 	"github.com/QuantumNous/new-api/common"
+	"github.com/shopspring/decimal"
 	"gorm.io/gorm"
 )
 
 type ZTAPIReferralWithdrawalRequest struct {
-	UserID                  int
-	AmountMicros            int64
-	Address, IdempotencyKey string
-	Now                     time.Time
+	UserID                          int
+	AmountMicros                    int64
+	Address, IdempotencyKey         string
+	PayoutMethod, PayoutAccountNote string
+	Now                             time.Time
 }
 
 type ZTAPIReferralWithdrawalAction struct {
@@ -23,6 +25,8 @@ type ZTAPIReferralWithdrawalAction struct {
 	UserID, OperatorID            int
 	FeeMicros                     int64
 	IdempotencyKey, TxID, Note    string
+	FXOKXCNYPerU                  string
+	FXObservedAt                  int64
 	Now                           time.Time
 }
 
@@ -47,7 +51,38 @@ type ZTAPIReferralPaymentConfirmation struct {
 }
 
 func RequestZTAPIReferralWithdrawal(ctx context.Context, in ZTAPIReferralWithdrawalRequest) (*ZTAPIReferralWithdrawal, error) {
-	if in.UserID <= 0 || in.AmountMicros < ZTAPIReferralMinimumMicros || !referralValidKey(in.IdempotencyKey) || referralNow(in.Now) != nil || strings.TrimSpace(in.Address) != in.Address || ValidateTronBase58Address(in.Address) != nil {
+	return requestZTAPIReferralAllocation(ctx, in, false)
+}
+
+func ConvertZTAPIReferralToBalance(ctx context.Context, userID int, amountMicros int64, idempotencyKey string, now time.Time) (*ZTAPIReferralWithdrawal, error) {
+	return requestZTAPIReferralAllocation(ctx, ZTAPIReferralWithdrawalRequest{UserID: userID, AmountMicros: amountMicros, IdempotencyKey: idempotencyKey, Now: now, PayoutMethod: "balance_credit"}, true)
+}
+
+func requestZTAPIReferralAllocation(ctx context.Context, in ZTAPIReferralWithdrawalRequest, convert bool) (*ZTAPIReferralWithdrawal, error) {
+	if in.PayoutMethod == "" {
+		in.PayoutMethod = "usdt_trc20"
+	}
+	minimum := int64(ZTAPIReferralMinimumMicros)
+	var quota int64
+	if convert {
+		minimum = 1_000_000
+		exact := decimal.NewFromInt(in.AmountMicros).Shift(-6).Mul(decimal.NewFromFloat(common.QuotaPerUnit))
+		if in.PayoutMethod != "balance_credit" || !exact.Equal(exact.Truncate(0)) || !exact.BigInt().IsInt64() || !exact.IsPositive() {
+			return nil, ErrZTAPIReferralInvalid
+		}
+		quota = exact.IntPart()
+	} else if in.PayoutMethod == "usdt_trc20" {
+		if strings.TrimSpace(in.Address) != in.Address || ValidateTronBase58Address(in.Address) != nil || in.PayoutAccountNote != "" {
+			return nil, ErrZTAPIReferralInvalid
+		}
+	} else if in.PayoutMethod == "cny_manual" {
+		if in.Address != "" || strings.TrimSpace(in.PayoutAccountNote) == "" || len(in.PayoutAccountNote) > 240 {
+			return nil, ErrZTAPIReferralInvalid
+		}
+	} else {
+		return nil, ErrZTAPIReferralInvalid
+	}
+	if in.UserID <= 0 || in.AmountMicros < minimum || !referralValidKey(in.IdempotencyKey) || referralNow(in.Now) != nil {
 		return nil, ErrZTAPIReferralInvalid
 	}
 	identity, payload, err := referralIdentity(struct {
@@ -55,6 +90,13 @@ func RequestZTAPIReferralWithdrawal(ctx context.Context, in ZTAPIReferralWithdra
 		AmountMicros int64
 		Address      string
 	}{in.UserID, in.AmountMicros, in.Address})
+	if in.PayoutMethod != "usdt_trc20" {
+		identity, payload, err = referralIdentity(struct {
+			UserID              int
+			AmountMicros        int64
+			Method, AccountNote string
+		}{in.UserID, in.AmountMicros, in.PayoutMethod, in.PayoutAccountNote})
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -81,12 +123,15 @@ func RequestZTAPIReferralWithdrawal(ctx context.Context, in ZTAPIReferralWithdra
 			return ErrZTAPIReferralInvalid
 		}
 		var commissions []ZTAPIReferralCommission
-		if err = tx.Where("user_id = ? AND available_at <= ?", in.UserID, in.Now.Unix()).Order("available_at ASC, id ASC").Find(&commissions).Error; err != nil {
+		if err = tx.Where("user_id = ? AND earned_at <= ?", in.UserID, in.Now.Unix()).Order("earned_at ASC, id ASC").Find(&commissions).Error; err != nil {
 			return err
 		}
 		remaining := in.AmountMicros
 		allocations := []ZTAPIReferralAllocation{}
 		for _, c := range commissions {
+			if ZTAPIReferralEffectiveAvailableAt(c.AvailableAt, in.Now.Unix()) > in.Now.Unix() {
+				continue
+			}
 			payable, err := referralCNYCommissionPayable(tx, c, true)
 			if err != nil {
 				return err
@@ -112,17 +157,40 @@ func RequestZTAPIReferralWithdrawal(ctx context.Context, in ZTAPIReferralWithdra
 		if remaining != 0 {
 			return ErrZTAPIReferralInsufficient
 		}
-		w := ZTAPIReferralWithdrawal{Version: 1, UserID: in.UserID, AmountMicros: in.AmountMicros, Address: in.Address, Status: "requested", CreatedAt: in.Now.Unix(), UpdatedAt: in.Now.Unix(), IdempotencyKey: requestKey, RequestIdentity: identity}
+		w := ZTAPIReferralWithdrawal{Version: 1, UserID: in.UserID, AmountMicros: in.AmountMicros, Address: in.Address, PayoutMethod: in.PayoutMethod, PayoutAccountNote: in.PayoutAccountNote, Status: "requested", CreatedAt: in.Now.Unix(), UpdatedAt: in.Now.Unix(), IdempotencyKey: requestKey, RequestIdentity: identity}
+		if convert {
+			w.Status, w.NetAmountMicros, w.PaidAt, w.CacheSyncPending = "converted", in.AmountMicros, in.Now.Unix(), true
+		}
 		if err = tx.Create(&w).Error; err != nil {
 			return err
 		}
 		for i := range allocations {
 			allocations[i].WithdrawalID = w.ID
+			if convert {
+				allocations[i].State = "converted"
+			}
 		}
 		if err = tx.Create(&allocations).Error; err != nil {
 			return err
 		}
-		if err = referralAudit(tx, in.UserID, 0, w.ID, "request", key, identity, payload, in.Now.Unix()); err != nil {
+		action := "request"
+		if convert {
+			var wallet User
+			if err := referralForUpdate(tx).First(&wallet, in.UserID).Error; err != nil || wallet.Status != common.UserStatusEnabled {
+				return ErrZTAPIReferralInvalid
+			}
+			ledgerKey := fmt.Sprintf("referral_commission_credit:%d", w.ID)
+			ledger, err := ztapiSettlementWalletDeltaTx(tx, &wallet, quota, ledgerKey, ledgerKey, "referral commission converted to spending balance", BalanceLedgerSourceReferralCommission, true)
+			if err != nil {
+				return err
+			}
+			w.BalanceLedgerID = int64(ledger.ID)
+			if err = tx.Model(&w).Update("balance_ledger_id", w.BalanceLedgerID).Error; err != nil {
+				return err
+			}
+			action = "convert_balance"
+		}
+		if err = referralAudit(tx, in.UserID, 0, w.ID, action, key, identity, payload, in.Now.Unix()); err != nil {
 			return err
 		}
 		result = &w
@@ -130,6 +198,12 @@ func RequestZTAPIReferralWithdrawal(ctx context.Context, in ZTAPIReferralWithdra
 	})
 	if err != nil {
 		return nil, err
+	}
+	if convert && result.CacheSyncPending {
+		if err := syncZTAPIReferralCreditCache(ctx, *result); err != nil {
+			return result, err
+		}
+		result.CacheSyncPending = false
 	}
 	return result, nil
 }
@@ -152,7 +226,7 @@ func referralAllocationCheck(tx *gorm.DB, w *ZTAPIReferralWithdrawal, allowInval
 		if err := tx.First(&c, a.CommissionID).Error; err != nil {
 			return nil, err
 		}
-		if c.UserID != w.UserID || c.AvailableAt > w.CreatedAt {
+		if c.UserID != w.UserID || ZTAPIReferralEffectiveAvailableAt(c.AvailableAt, w.CreatedAt) > w.CreatedAt {
 			return nil, ErrZTAPIReferralConflict
 		}
 		if !allowInvalid {
@@ -248,6 +322,23 @@ func referralWithdrawalAction(ctx context.Context, action string, in ZTAPIReferr
 			}
 			w.FeeMicros = in.FeeMicros
 			w.NetAmountMicros = w.AmountMicros - in.FeeMicros
+			if w.PayoutMethod == "cny_manual" {
+				if in.FeeMicros != 0 || in.FXObservedAt <= 0 || in.FXObservedAt > in.Now.Unix() || in.Now.Unix()-in.FXObservedAt > 60 {
+					return ErrZTAPIReferralInvalid
+				}
+				rate, err := ztapiProfitDecimal(in.FXOKXCNYPerU)
+				if err != nil || !ztapiFXRateInRange(rate) || !rate.Equal(rate.Round(10)) {
+					return ErrZTAPIReferralInvalid
+				}
+				applied := rate.Sub(decimal.RequireFromString("0.15"))
+				fen := decimal.NewFromInt(w.AmountMicros).Shift(-4).Mul(applied).Floor()
+				if !fen.IsPositive() || !fen.BigInt().IsInt64() {
+					return ErrZTAPIReferralInvalid
+				}
+				w.FXOKXCNYPerU, w.FXAppliedCNYPerU, w.PayableCNYFen = rate.String(), applied.String(), fen.IntPart()
+			} else if in.FXOKXCNYPerU != "" || in.FXObservedAt != 0 {
+				return ErrZTAPIReferralInvalid
+			}
 			w.FeeExpiresAt = in.Now.Unix() + 1800
 			w.Status = "fee_quoted"
 			w.Note = in.Note
@@ -269,7 +360,7 @@ func referralWithdrawalAction(ctx context.Context, action string, in ZTAPIReferr
 			w.HolderID = in.OperatorID
 			w.Status = "paying"
 		case "submitted":
-			if (w.Status != "paying" && w.Status != "submitted_unknown") || w.HolderID != in.OperatorID || !referralHex64(in.TxID) {
+			if w.PayoutMethod == "cny_manual" || (w.Status != "paying" && w.Status != "submitted_unknown") || w.HolderID != in.OperatorID || !referralHex64(in.TxID) {
 				return ErrZTAPIReferralConflict
 			}
 			txID := strings.ToLower(in.TxID)
@@ -279,6 +370,45 @@ func referralWithdrawalAction(ctx context.Context, action string, in ZTAPIReferr
 			w.TxID = txID
 			w.Status = "submitted_unknown"
 			w.Note = in.Note
+		case "confirm-cny-paid":
+			if w.PayoutMethod != "cny_manual" || w.Status != "paying" || w.HolderID != in.OperatorID || w.PayableCNYFen <= 0 || w.FeeMicros != 0 || w.NetAmountMicros != w.AmountMicros || len(in.TxID) < 8 || len(in.TxID) > 64 || strings.Trim(in.TxID, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_.:") != "" || strings.TrimSpace(in.Note) == "" {
+				return ErrZTAPIReferralConflict
+			}
+			allocations, err := referralAllocationCheck(tx, w, true)
+			if err != nil {
+				return err
+			}
+			transferKey := "cny:" + referralHash(strings.ToLower(in.TxID))
+			var count int64
+			if err := tx.Model(&ZTAPIReferralWithdrawal{}).Where("transfer_key = ?", transferKey).Count(&count).Error; err != nil {
+				return err
+			}
+			if count != 0 {
+				return ErrZTAPIReferralConflict
+			}
+			for _, a := range allocations {
+				if a.InvalidatedMicros <= 0 {
+					continue
+				}
+				var commission ZTAPIReferralCommission
+				if err := tx.First(&commission, a.CommissionID).Error; err != nil {
+					return err
+				}
+				commission.ManualLossMicros, err = referralAdd(commission.ManualLossMicros, a.InvalidatedMicros)
+				if err != nil || commission.ManualLossMicros > commission.ReversedMicros {
+					return ErrZTAPIReferralConflict
+				}
+				if err := tx.Model(&commission).Update("manual_loss_micros", commission.ManualLossMicros).Error; err != nil {
+					return err
+				}
+				if err := referralAppend(tx, &commission, w.ID, "manual_loss", a.InvalidatedMicros, fmt.Sprintf("loss:paid:%d:%d", w.ID, commission.ID), identity, in.Now.Unix()); err != nil {
+					return err
+				}
+			}
+			if err := tx.Model(&ZTAPIReferralAllocation{}).Where("withdrawal_id = ? AND state = ?", w.ID, "reserved").Update("state", "paid").Error; err != nil {
+				return err
+			}
+			w.Status, w.PaidAt, w.TxID, w.TransferKey, w.ManualPayoutVoucher, w.PaymentEvidence = "paid", in.Now.Unix(), in.TxID, &transferKey, in.Note, payload
 		case "cancel", "reject":
 			if !referralPrepayment(w) {
 				return ErrZTAPIReferralConflict
@@ -318,6 +448,10 @@ func referralWithdrawalAction(ctx context.Context, action string, in ZTAPIReferr
 
 func QuoteZTAPIReferralWithdrawal(ctx context.Context, in ZTAPIReferralWithdrawalAction) (*ZTAPIReferralWithdrawal, error) {
 	return referralWithdrawalAction(ctx, "quote", in)
+}
+
+func ConfirmZTAPIReferralCNYManualPayment(ctx context.Context, in ZTAPIReferralWithdrawalAction) (*ZTAPIReferralWithdrawal, error) {
+	return referralWithdrawalAction(ctx, "confirm-cny-paid", in)
 }
 func ConfirmZTAPIReferralWithdrawal(ctx context.Context, in ZTAPIReferralWithdrawalAction) (*ZTAPIReferralWithdrawal, error) {
 	return referralWithdrawalAction(ctx, "confirm", in)
@@ -377,7 +511,7 @@ func referralHex64(value string) bool {
 
 func referralValidatePayment(w *ZTAPIReferralWithdrawal, in ZTAPIReferralPaymentConfirmation) error {
 	e := in.Evidence
-	if w.HolderID != in.OperatorID || (w.Status != "paying" && w.Status != "submitted_unknown") {
+	if w.PayoutMethod == "cny_manual" || w.HolderID != in.OperatorID || (w.Status != "paying" && w.Status != "submitted_unknown") {
 		return ErrZTAPIReferralConflict
 	}
 	if !referralHex64(e.TxID) || !referralHex64(e.ReceiptSHA256) || e.LogIndex < 0 || e.BlockNumber <= 0 || e.BlockTimestampMS <= 0 || e.BlockTimestampMS/1000 < w.CreatedAt || e.BlockTimestampMS/1000 > in.Now.Unix() {

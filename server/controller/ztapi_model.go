@@ -25,6 +25,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/model"
@@ -223,7 +224,17 @@ func GetZTAPIModels(c *gin.Context) {
 	snapshots := adminModelSnapshots(db, configs)
 	readCost := canReadAdminProcurement(c)
 	var sources map[int64]model.ZTAPIModelPriceSource
+	var profitCatalog model.ZTAPIProfitCatalog
+	var profitBasis *model.ZTAPIProfitBasis
+	var profitUsage map[string]string
+	var profitHealth map[string]float64
 	if readCost {
+		// Missing or stale protected cost evidence must leave profit pricing
+		// unavailable, never fall back to guessed purchase prices.
+		if catalog, err := model.ReadZTAPIProfitCatalog(c.Request.Context(), db, time.Now()); err == nil {
+			profitCatalog = catalog
+			profitBasis = &catalog.Basis
+		}
 		sourceIDs := make([]int64, 0, len(snapshots))
 		for _, snapshot := range snapshots {
 			if snapshot.PriceSourceID > 0 {
@@ -231,6 +242,11 @@ func GetZTAPIModels(c *gin.Context) {
 			}
 		}
 		sources = loadAdminFrozenSources(db, sourceIDs)
+		names := make([]string, 0, len(snapshots))
+		for _, snapshot := range snapshots {
+			names = append(names, snapshot.PublicName)
+		}
+		profitUsage, profitHealth = adminProfitMetrics(db, names, time.Now().Unix())
 	}
 	items := make([]ztapiAdminModelListItem, 0, len(configs))
 	for i := range configs {
@@ -248,11 +264,22 @@ func GetZTAPIModels(c *gin.Context) {
 			if readCost {
 				listItem.FrozenPricing = adminFrozenBasePricing(sources[snapshot.PriceSourceID], snapshot.ModelConfigID, snapshot.SourceModel,
 					snapshot.TokenPriceRulesJSON, snapshot.InputPricePerMillion, snapshot.OutputPricePerMillion)
+				listItem.ProfitBuckets = profitCatalog.Buckets[snapshot.SourceModel]
+				if value, ok := profitUsage[snapshot.PublicName]; ok {
+					listItem.Consumption24h = &value
+				}
+				if value, ok := profitHealth[snapshot.PublicName]; ok {
+					listItem.Health24h = &value
+				}
 			}
 		}
 		items = append(items, listItem)
 	}
-	common.ApiSuccess(c, gin.H{"items": items, "total": total, "page": page, "page_size": pageSize})
+	response := gin.H{"items": items, "total": total, "page": page, "page_size": pageSize}
+	if readCost {
+		response["profit_basis"] = profitBasis
+	}
+	common.ApiSuccess(c, response)
 }
 
 func GetZTAPIModel(c *gin.Context) {

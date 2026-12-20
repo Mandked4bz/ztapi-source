@@ -105,23 +105,37 @@ func TestXcloudResponsesEmptyOutputNeverSettlesAsCustomerSuccess(t *testing.T) {
 		require.Empty(t, rec.Body.String())
 	})
 
-	// 3. Streaming client receives response.failed (not response.completed/incomplete) and nil billable usage.
-	t.Run("stream_empty_output_emits_response_failed", func(t *testing.T) {
+	// 3. A verified length terminal may have exhausted its budget in hidden
+	// reasoning. The incomplete event preserves the receipt for settlement.
+	t.Run("stream_verified_length_emits_response_incomplete", func(t *testing.T) {
 		c, rec, info := usageRegressionContext(types.RelayFormatOpenAI, true)
 		info.IsStream = true
 		info.RequireDeliverableOutput = true
 		sse := strings.Join([]string{
-			`data: {"id":"chatcmpl-s","choices":[{"index":0,"delta":{"role":"assistant"},"finish_reason":"length"}],"usage":{"prompt_tokens":184,"completion_tokens":700,"total_tokens":884}}`,
+			`data: {"id":"chatcmpl-s","choices":[{"index":0,"delta":{"role":"assistant"},"finish_reason":"length"}],"usage":{"prompt_tokens":613,"completion_tokens":4096,"total_tokens":4709}}`,
 			"data: [DONE]",
 			"",
 		}, "\n")
 		resp := &http.Response{StatusCode: http.StatusOK, Header: http.Header{"Content-Type": []string{"text/event-stream"}}, Body: io.NopCloser(strings.NewReader(sse))}
 		usage, apiErr := OaiChatToResponsesStreamHandler(c, info, resp, nil)
+		require.Nil(t, apiErr)
+		require.NotNil(t, usage)
+		require.Equal(t, 613, usage.PromptTokens)
+		require.Equal(t, 4096, usage.CompletionTokens)
+		require.Equal(t, 4709, usage.TotalTokens)
+		require.True(t, info.ZTAPIMetering.UsageIntegrityComplete)
+		require.NotContains(t, rec.Body.String(), `"response.failed"`)
+		require.NotContains(t, rec.Body.String(), `"response.completed"`)
+		require.Contains(t, rec.Body.String(), `"response.incomplete"`)
+	})
+	t.Run("stream_length_without_verified_usage_stays_failed", func(t *testing.T) {
+		c, rec, info := usageRegressionContext(types.RelayFormatOpenAI, true)
+		info.RequireDeliverableOutput = true
+		sse := `data: {"id":"chatcmpl-missing","choices":[{"index":0,"delta":{},"finish_reason":"length"}]}` + "\n\ndata: [DONE]\n\n"
+		usage, apiErr := OaiChatToResponsesStreamHandler(c, info, &http.Response{StatusCode: http.StatusOK, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(sse))}, nil)
 		require.Nil(t, usage)
 		require.NotNil(t, apiErr)
-		require.Equal(t, types.ErrorCodeEmptyResponse, apiErr.GetErrorCode())
 		require.Contains(t, rec.Body.String(), `"response.failed"`)
-		require.NotContains(t, rec.Body.String(), `"response.completed"`)
 		require.NotContains(t, rec.Body.String(), `"response.incomplete"`)
 	})
 

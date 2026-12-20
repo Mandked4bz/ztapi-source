@@ -38,23 +38,25 @@ import (
 )
 
 type adminUserResponse struct {
-	ID           int                `json:"id"`
-	Username     string             `json:"username"`
-	DisplayName  string             `json:"display_name"`
-	Email        string             `json:"email"`
-	Role         int                `json:"role"`
-	Status       int                `json:"status"`
-	Group        string             `json:"group" gorm:"column:user_group"`
-	Quota        int                `json:"quota"`
-	BalanceU     string             `json:"balance_u"`
-	BalanceLabel string             `json:"balance_label"`
-	HasDebt      bool               `json:"has_debt"`
-	FundingKind  model.FundingClass `json:"funding_kind,omitempty"`
-	UsedQuota    int                `json:"used_quota"`
-	RequestCount int                `json:"request_count"`
-	Remark       string             `json:"remark"`
-	CreatedAt    int64              `json:"created_at"`
-	LastLoginAt  int64              `json:"last_login_at"`
+	ID               int                       `json:"id"`
+	Username         string                    `json:"username"`
+	DisplayName      string                    `json:"display_name"`
+	Email            string                    `json:"email"`
+	Role             int                       `json:"role"`
+	Status           int                       `json:"status"`
+	Group            string                    `json:"group" gorm:"column:user_group"`
+	Quota            int                       `json:"quota"`
+	BalanceU         string                    `json:"balance_u"`
+	BalanceLabel     string                    `json:"balance_label"`
+	HasDebt          bool                      `json:"has_debt"`
+	FundingKind      model.FundingClass        `json:"funding_kind,omitempty"`
+	UsedQuota        int                       `json:"used_quota"`
+	RequestCount     int                       `json:"request_count"`
+	Remark           string                    `json:"remark"`
+	CreatedAt        int64                     `json:"created_at"`
+	LastLoginAt      int64                     `json:"last_login_at"`
+	PreviousUsername string                    `json:"previous_username,omitempty"`
+	TrialIdentity    *model.ZTAPITrialIdentity `json:"trial_identity,omitempty" gorm:"-"`
 }
 
 type adminUserStatusRequest struct {
@@ -91,14 +93,22 @@ func writeZTAPIAdminUserPage(c *gin.Context, staffOnly bool) {
 	if keyword != "" {
 		like := "%" + keyword + "%"
 		includeEmail := adminViewerCanSearchEmail(c.GetInt("role"))
-		if id, err := strconv.Atoi(keyword); err == nil && includeEmail {
+		trialTable := !staffOnly && model.DB.Migrator().HasTable(&model.ZTAPIClientTrial{})
+		if trialTable && (strings.HasPrefix(keyword, "#") || strings.HasPrefix(keyword, "trial:")) {
+			slot, err := strconv.Atoi(strings.TrimPrefix(strings.TrimPrefix(keyword, "#"), "trial:"))
+			if err != nil || slot < 1 || slot > 100 {
+				common.ApiErrorMsg(c, "Invalid trial slot.")
+				return
+			}
+			query = query.Where("users.id IN (?)", model.DB.Model(&model.ZTAPIClientTrial{}).Select("user_id").Where("slot = ?", slot))
+		} else if id, err := strconv.Atoi(keyword); err == nil && includeEmail {
 			query = query.Where("id = ? OR username LIKE ? OR email LIKE ? OR display_name LIKE ?", id, like, like, like)
 		} else if err == nil {
 			query = query.Where("id = ? OR username LIKE ? OR display_name LIKE ?", id, like, like)
 		} else if includeEmail {
-			query = query.Where("username LIKE ? OR email LIKE ? OR display_name LIKE ?", like, like, like)
+			query = query.Where("username LIKE ? OR email LIKE ? OR display_name LIKE ? OR previous_username = ?", like, like, like, keyword)
 		} else {
-			query = query.Where("username LIKE ? OR display_name LIKE ?", like, like)
+			query = query.Where("username LIKE ? OR display_name LIKE ? OR previous_username = ?", like, like, keyword)
 		}
 	}
 	if value := c.Query("status"); value != "" {
@@ -149,6 +159,12 @@ func writeAdminUserPage(c *gin.Context, query *gorm.DB) {
 	}
 	for i := range items {
 		decorateAdminUserResponse(&items[i], c.GetInt("role"))
+		trial, err := model.ReadZTAPITrialIdentity(items[i].ID)
+		if err != nil {
+			common.ApiError(c, err)
+			return
+		}
+		items[i].TrialIdentity = trial
 	}
 	pageInfo.SetTotal(int(total))
 	pageInfo.SetItems(items)
@@ -180,6 +196,11 @@ func writeAdminUserDetail(c *gin.Context, userID int, enforceTargetRole bool) {
 		return
 	}
 	decorateAdminUserResponse(&user, c.GetInt("role"))
+	user.TrialIdentity, err = model.ReadZTAPITrialIdentity(user.ID)
+	if err != nil {
+		common.ApiError(c, err)
+		return
+	}
 	common.ApiSuccess(c, user)
 }
 
@@ -188,7 +209,7 @@ func adminUserProjectionColumns() string {
 	if model.DB.Dialector.Name() == "postgres" {
 		groupColumn = `"group"`
 	}
-	return "users.id, users.username, users.display_name, users.email, users.role, users.status, users." + groupColumn +
+	return "users.id, users.username, users.previous_username, users.display_name, users.email, users.role, users.status, users." + groupColumn +
 		" AS user_group, users.quota, users.used_quota, users.request_count, users.remark, users.created_at, users.last_login_at"
 }
 

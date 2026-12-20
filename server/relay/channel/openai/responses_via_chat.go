@@ -534,7 +534,16 @@ func OaiChatToResponsesStreamHandler(c *gin.Context, info *relaycommon.RelayInfo
 	stream.start()
 	stream.closeOpen()
 	stream.closeCalls()
-	if !hasDeliverableResponsesOutput(stream.output) && (finishReason == "length" || (info != nil && info.RequireDeliverableOutput)) {
+	// A clean length terminal may spend the output budget entirely on hidden
+	// reasoning. It is an incomplete response, not a missing billing receipt.
+	// Only a validated supplier observation can authorize this exception.
+	verifiedLength := finishReason == "length" && info != nil && info.ZTAPIPublicationSnapshot != nil && usage != nil &&
+		info.ZTAPIMetering != nil && info.ZTAPIMetering.UsageIntegrityComplete && info.ZTAPIMetering.UsageObservations > 0 &&
+		len(info.ZTAPIMetering.UsageIntegrityReasons) == 0 &&
+		(info.ZTAPIMetering.UnverifiedUsage == nil || len(types.SanitizeZTAPIUsageIntegrityReasons([]string{info.ZTAPIMetering.UnverifiedUsage.Reason})) == 0) &&
+		usage.UsageSource == "upstream_reported" && usage.PromptTokens >= 0 && usage.CompletionTokens > 0 &&
+		usage.TotalTokens >= usage.CompletionTokens && usage.TotalTokens-usage.CompletionTokens == usage.PromptTokens
+	if !verifiedLength && !hasDeliverableResponsesOutput(stream.output) && (finishReason == "length" || (info != nil && info.RequireDeliverableOutput)) {
 		emptyErr := newEmptyResponsesViaChatError()
 		failed := responsesViaChatEnvelope(info, stream.id, stream.createdAt, "failed", nil, stream.output, usage)
 		failed["error"] = map[string]any{"code": string(types.ErrorCodeEmptyResponse), "message": "The upstream model did not produce response text or tool calls."}

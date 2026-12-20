@@ -17,7 +17,7 @@ import (
 )
 
 const (
-	ZTAPIReferralFreezeSeconds = int64(604800)
+	ZTAPIReferralFreezeSeconds = int64(0)
 	ZTAPIReferralMinimumMicros = int64(20_000_000)
 	ZTAPIReferralRuleVersion   = "usdt-principal-5pct-v1"
 )
@@ -111,25 +111,33 @@ func (*ZTAPIReferralLedgerEntry) BeforeUpdate(*gorm.DB) error { return ErrZTAPIR
 func (*ZTAPIReferralLedgerEntry) BeforeDelete(*gorm.DB) error { return ErrZTAPIReferralImmutable }
 
 type ZTAPIReferralWithdrawal struct {
-	ID              int64   `gorm:"primaryKey" json:"id"`
-	Version         int64   `gorm:"not null" json:"version"`
-	UserID          int     `gorm:"not null;index" json:"user_id"`
-	AmountMicros    int64   `gorm:"type:bigint;not null" json:"amount_micros"`
-	FeeMicros       int64   `gorm:"type:bigint;not null" json:"fee_micros"`
-	NetAmountMicros int64   `gorm:"type:bigint;not null" json:"net_amount_micros"`
-	Address         string  `gorm:"size:64;not null" json:"address"`
-	Status          string  `gorm:"size:32;not null;index" json:"status"`
-	CreatedAt       int64   `gorm:"not null;index;autoCreateTime:false" json:"created_at"`
-	UpdatedAt       int64   `gorm:"not null;autoUpdateTime:false" json:"updated_at"`
-	FeeExpiresAt    int64   `gorm:"not null" json:"fee_expires_at"`
-	PaidAt          int64   `gorm:"not null" json:"paid_at"`
-	HolderID        int     `gorm:"not null" json:"holder_id"`
-	TxID            string  `gorm:"size:64;not null" json:"tx_id"`
-	TransferKey     *string `gorm:"size:96;uniqueIndex" json:"-"`
-	PaymentEvidence string  `gorm:"type:text;not null" json:"-"`
-	Note            string  `gorm:"size:500;not null" json:"note"`
-	IdempotencyKey  string  `gorm:"size:64;not null;uniqueIndex" json:"-"`
-	RequestIdentity string  `gorm:"size:64;not null" json:"-"`
+	ID                  int64   `gorm:"primaryKey" json:"id"`
+	Version             int64   `gorm:"not null" json:"version"`
+	UserID              int     `gorm:"not null;index" json:"user_id"`
+	AmountMicros        int64   `gorm:"type:bigint;not null" json:"amount_micros"`
+	FeeMicros           int64   `gorm:"type:bigint;not null" json:"fee_micros"`
+	NetAmountMicros     int64   `gorm:"type:bigint;not null" json:"net_amount_micros"`
+	Address             string  `gorm:"size:64;not null" json:"address"`
+	PayoutMethod        string  `gorm:"size:24;not null;default:usdt_trc20" json:"payout_method"`
+	PayoutAccountNote   string  `gorm:"size:240;not null;default:''" json:"payout_account_note"`
+	FXOKXCNYPerU        string  `gorm:"type:decimal(24,10);not null;default:0" json:"fx_okx_cny_per_u"`
+	FXAppliedCNYPerU    string  `gorm:"type:decimal(24,10);not null;default:0" json:"fx_applied_cny_per_u"`
+	PayableCNYFen       int64   `gorm:"not null;default:0" json:"payable_cny_fen"`
+	ManualPayoutVoucher string  `gorm:"size:500;not null;default:''" json:"manual_payout_voucher"`
+	BalanceLedgerID     int64   `gorm:"not null;default:0" json:"balance_ledger_id"`
+	CacheSyncPending    bool    `gorm:"not null;default:false;index" json:"cache_sync_pending"`
+	Status              string  `gorm:"size:32;not null;index" json:"status"`
+	CreatedAt           int64   `gorm:"not null;index;autoCreateTime:false" json:"created_at"`
+	UpdatedAt           int64   `gorm:"not null;autoUpdateTime:false" json:"updated_at"`
+	FeeExpiresAt        int64   `gorm:"not null" json:"fee_expires_at"`
+	PaidAt              int64   `gorm:"not null" json:"paid_at"`
+	HolderID            int     `gorm:"not null" json:"holder_id"`
+	TxID                string  `gorm:"size:64;not null" json:"tx_id"`
+	TransferKey         *string `gorm:"size:96;uniqueIndex" json:"-"`
+	PaymentEvidence     string  `gorm:"type:text;not null" json:"-"`
+	Note                string  `gorm:"size:500;not null" json:"note"`
+	IdempotencyKey      string  `gorm:"size:64;not null;uniqueIndex" json:"-"`
+	RequestIdentity     string  `gorm:"size:64;not null" json:"-"`
 }
 
 func (ZTAPIReferralWithdrawal) TableName() string { return "ztapi_referral_withdrawals" }

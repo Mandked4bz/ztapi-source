@@ -60,6 +60,27 @@ func TestZTAPIAdminUsersExposeFullEmailOnlyToPrivilegedOperators(t *testing.T) {
 	}
 }
 
+func TestZTAPIAdminTrialSlotAndOriginalNameLookup(t *testing.T) {
+	db, engine := setupBalanceLedgerControllerTest(t)
+	root, token := createBalanceLedgerOperator(t, db, "trial-lookup-root", common.RoleRootUser)
+	target := createSensitiveUser(t, db, "claimed-customer", common.RoleCommonUser)
+	if err := db.AutoMigrate(&model.ZTAPIClientTrial{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Model(&target).Updates(map[string]any{"previous_username": "zt_trial_023_fixture", "username_changed_at": time.Now().Unix()}).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Create(&model.ZTAPIClientTrial{UserID: target.Id, Batch: "fixture", Slot: 23}).Error; err != nil {
+		t.Fatal(err)
+	}
+	for _, key := range []string{"#23", "trial:23", "zt_trial_023_fixture"} {
+		response := performBalanceLedgerRequest(t, engine, http.MethodGet, "/api/admin/users?keyword="+url.QueryEscape(key), root, token, "")
+		if response.Code != 200 || !strings.Contains(response.Body.String(), `"username":"claimed-customer"`) || !strings.Contains(response.Body.String(), `"slot":23`) {
+			t.Fatalf("trial lookup failed for %s: %d %s", key, response.Code, response.Body.String())
+		}
+	}
+}
+
 func TestAdminUserSearchMatchesFullEmailOnlyForPrivilegedOperators(t *testing.T) {
 	db, engine := setupBalanceLedgerControllerTest(t)
 	support, supportToken := createBalanceLedgerOperator(t, db, "support-email-search", common.RoleSupportUser)

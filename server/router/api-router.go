@@ -106,6 +106,7 @@ func SetApiRouter(router *gin.Engine) {
 			referralRoute.GET("/commissions", controller.GetZTAPIReferralCommissions)
 			referralRoute.GET("/withdrawals", controller.GetZTAPIReferralWithdrawals)
 			referralRoute.POST("/withdrawals", middleware.CriticalRateLimit(), controller.RequestZTAPIReferralWithdrawal)
+			referralRoute.POST("/convert", middleware.CriticalRateLimit(), controller.ConvertZTAPIReferralToBalance)
 			referralRoute.POST("/withdrawals/:id/confirm", middleware.CriticalRateLimit(), controller.ConfirmZTAPIReferralWithdrawal)
 			referralRoute.POST("/withdrawals/:id/cancel", middleware.CriticalRateLimit(), controller.CancelZTAPIReferralWithdrawal)
 		}
@@ -150,6 +151,7 @@ func SetApiRouter(router *gin.Engine) {
 				selfRoute.GET("/pending-settlements", controller.GetSelfZTAPIRequestSettlements)
 				selfRoute.GET("/models", controller.GetUserModels)
 				selfRoute.PUT("/self", controller.UpdateSelf)
+				selfRoute.PUT("/self/username", middleware.CriticalRateLimit(), controller.ClaimSelfUsername)
 				selfRoute.DELETE("/self", controller.DeleteSelf)
 				selfRoute.GET("/token", controller.GenerateAccessToken)
 				selfRoute.GET("/passkey", controller.PasskeyStatus)
@@ -493,6 +495,8 @@ func SetApiRouter(router *gin.Engine) {
 		{
 			modelsRoute.GET("/ztapi/audit-events", middleware.AdminPermissionAuth(common.PermissionModelRead), controller.GetZTAPIAuditEvents)
 			modelsRoute.GET("/ztapi/pricing-preview", middleware.AdminPermissionAuth(common.PermissionModelRead), controller.GetZTAPIPricingPreview)
+			modelsRoute.POST("/ztapi/profit-pricing/preview", middleware.AdminPermissionAuth(common.PermissionModelRead), controller.PreviewZTAPIProfitPricing)
+			modelsRoute.POST("/ztapi/profit-pricing/apply", middleware.AdminPermissionAuth(common.PermissionModelWrite), controller.ApplyZTAPIProfitPricing)
 			modelsRoute.GET("/ztapi/health/status", middleware.AdminPermissionAuth(common.PermissionModelRead), controller.GetZTAPIHealthWorkerStatus)
 			modelsRoute.POST("/ztapi/health/test-alert", middleware.AdminPermissionAuth(common.PermissionModelWrite), controller.CreateZTAPIHealthTestAlert)
 			modelsRoute.GET("/ztapi/health/test-alert/:operation_id", middleware.AdminPermissionAuth(common.PermissionModelRead), controller.GetZTAPIHealthTestAlert)

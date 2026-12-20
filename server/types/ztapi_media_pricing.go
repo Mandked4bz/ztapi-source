@@ -40,6 +40,7 @@ type ZTAPIMediaPriceContract struct {
 	Version        uint64                `json:"version"`
 	Modality       string                `json:"modality"`
 	SaleMultiplier string                `json:"sale_multiplier,omitempty"`
+	ProfitFX       string                `json:"profit_fx,omitempty"`
 	Rules          []ZTAPIMediaPriceRule `json:"rules"`
 }
 
@@ -169,8 +170,18 @@ func ParseZTAPIMediaPriceContract(raw string) (ZTAPIMediaPriceContract, error) {
 	if err := common.UnmarshalJsonStr(raw, &contract); err != nil {
 		return contract, errors.New("media price contract must be valid JSON")
 	}
-	if contract.Version != 1 || (contract.Modality != ztapiMediaModalityImage && contract.Modality != ztapiMediaModalityVideo) || len(contract.Rules) == 0 {
+	if (contract.Version != 1 && contract.Version != 2) || (contract.Modality != ztapiMediaModalityImage && contract.Modality != ztapiMediaModalityVideo) || len(contract.Rules) == 0 {
 		return contract, errors.New("unsupported media price contract version or modality")
+	}
+	var profitFX decimal.Decimal
+	if contract.Version == 2 {
+		var err error
+		profitFX, err = decimal.NewFromString(contract.ProfitFX)
+		if err != nil || len(contract.ProfitFX) > 24 || !ztapiMediaDecimalPattern.MatchString(contract.ProfitFX) || profitFX.LessThan(decimal.NewFromInt(5)) || profitFX.GreaterThan(decimal.NewFromInt(9)) || contract.SaleMultiplier != "" || contract.Modality != ztapiMediaModalityImage {
+			return contract, errors.New("invalid profit-priced media contract")
+		}
+	} else if contract.ProfitFX != "" {
+		return contract, errors.New("unexpected profit FX in legacy media contract")
 	}
 	if _, err := EffectiveZTAPIMediaPriceRule(contract.Rules[0], contract.SaleMultiplier); err != nil {
 		return contract, err
@@ -202,6 +213,12 @@ func ParseZTAPIMediaPriceContract(raw string) (ZTAPIMediaPriceContract, error) {
 			return contract, errors.New("media price rules overlap")
 		}
 		conditions[signature] = true
+		if contract.Version == 2 {
+			if err := validateZTAPIProfitMediaPriceMaps(rule, profitFX); err != nil {
+				return contract, fmt.Errorf("media price rule %q: %w", rule.ID, err)
+			}
+			continue
+		}
 		costShare, err := validateZTAPIMediaPriceMaps(rule, contractCostShare)
 		if err != nil {
 			return contract, fmt.Errorf("media price rule %q: %w", rule.ID, err)
@@ -519,7 +536,7 @@ func validateZTAPIMediaJSONFields(raw []byte) error {
 	if err := common.Unmarshal(raw, &object); err != nil {
 		return errors.New("media price contract must be a JSON object")
 	}
-	if err := requiredZTAPIJSONFieldsWithOptional(object, []string{"version", "modality", "rules"}, "sale_multiplier"); err != nil {
+	if err := requiredZTAPIJSONFieldsWithOptional(object, []string{"version", "modality", "rules"}, "sale_multiplier", "profit_fx"); err != nil {
 		return err
 	}
 	var rules []json.RawMessage
@@ -668,6 +685,28 @@ func validateZTAPIMediaPriceMaps(rule ZTAPIMediaPriceRule, expectedShare *decima
 		ruleShare = matched
 	}
 	return *ruleShare, nil
+}
+
+// Version 2 is only issued by the verified publication transaction. Every
+// frozen rule still independently checks its known procurement cost floor.
+func validateZTAPIProfitMediaPriceMaps(rule ZTAPIMediaPriceRule, fx decimal.Decimal) error {
+	if len(rule.CostUSD) == 0 || len(rule.CostUSD) != len(rule.SaleUSD) || len(rule.CostUSD) != len(rule.SourceCells) {
+		return errors.New("cost, sale, and source-cell dimensions must match")
+	}
+	net := decimal.RequireFromString("6.58").Sub(fx.Mul(decimal.RequireFromString("0.05"))).Mul(decimal.RequireFromString("0.95"))
+	denominator := fx.Mul(decimal.RequireFromString("1.05"))
+	for dim, rawCost := range rule.CostUSD {
+		rawSale := rule.SaleUSD[dim]
+		if !ztapiMediaDimensions[dim] || !ztapiMediaSourceCellPattern.MatchString(rule.SourceCells[dim]) || len(rawCost) > 40 || len(rawSale) > 40 || !ztapiMediaDecimalPattern.MatchString(rawCost) || !ztapiMediaDecimalPattern.MatchString(rawSale) {
+			return errors.New("invalid profit price dimension")
+		}
+		cost, e1 := decimal.NewFromString(rawCost)
+		sale, e2 := decimal.NewFromString(rawSale)
+		if e1 != nil || e2 != nil || !cost.IsPositive() || !sale.IsPositive() || !sale.Equal(sale.Round(8)) || sale.Mul(net).LessThan(cost.Mul(denominator)) {
+			return errors.New("media net profit below floor")
+		}
+	}
+	return nil
 }
 
 func ztapiStringMapSignature(values map[string]string) string {

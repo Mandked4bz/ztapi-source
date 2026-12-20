@@ -152,6 +152,11 @@ func quotedYunxinImageCost(s model.ZTAPIRequestSettlement, p *model.ZTAPIModelPr
 		}
 		// A frozen runtime sale multiplier can differ without changing bucket costs.
 		for _, rule := range matrix.Rules {
+			if matrix.Version == 2 {
+				// The runtime profit publication preserves the original cost,
+				// conditions and source cells; only retail is replaced.
+				rule.SaleUSD = rules[rule.ID].SaleUSD
+			}
 			if !reflect.DeepEqual(rule, rules[rule.ID]) {
 				return quote{}
 			}

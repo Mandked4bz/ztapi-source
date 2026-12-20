@@ -91,7 +91,7 @@ function ReferralWorkspace() {
     return outcome;
   }
 
-  const apply = (input: ReferralWithdrawalInput) => mutate(() => referralsApi.request(input), '提现申请已记录，等待人工手续费报价。');
+  const apply = (input: ReferralWithdrawalInput) => mutate(() => referralsApi.request(input), input.payout_method==='balance_credit'?'佣金已转入站内余额。':'提现申请已记录，等待人工手续费报价。');
 
   return (
     <div className="console-page referral-page">
@@ -110,9 +110,9 @@ function ReferralWorkspace() {
           </p>
           {!open && <p className="referral-muted">{t('当前不接受新的参与申请；已有佣金和提现记录仍以服务器账本为准。')}</p>}
           {data.campaign.blocked_reasons.length > 0 && <ul className="referral-blocks">{data.campaign.blocked_reasons.map((reason, index) => <li key={index}>{t(reason)}</li>)}</ul>}
-          <p>{t('规则：真实到账充值本金的 5%，绑定后 12 个月内有效，每笔冻结 7 天。')}</p>
-          <p className="referral-muted">{data.campaign.cny_accepting_orders ? t('计佣方式：USDT、支付宝、微信支付。人民币只计算启用后创建的订单，退款后冲回佣金。') : t('计佣方式：USDT。')}</p>
-          <p className="referral-muted">{t('20 USDT 起提，仅支持 TRC20；网络费由提现人承担，先报价、确认后人工打款。')}</p>
+          <p>{t(data.campaign.freeze_days===0?'规则：好友实付充值本金返 5%，绑定后 12 个月内有效，到账即用。':'规则：真实到账充值本金的 5%，绑定后 12 个月内有效，每笔冻结 7 天。')}</p>
+          <p className="referral-muted">{data.campaign.cny_accepting_orders ? t('计佣方式：USDT、支付宝。人民币只计算启用后创建的订单，退款后冲回佣金。') : t('计佣方式：USDT。')}</p>
+          <p className="referral-muted">{t('1 U 起转入站内余额；20 U 起支持 USDT 或人民币人工提现。')}</p>
           <p className="referral-muted">{t('调用额度和赠送额度不计佣，也不能兑换现金。未开放期间不承诺新邀请开始计佣。')}</p>
           <Invitation data={data} enabled={open && data.campaign.accepting_invites} />
         </section>
@@ -123,6 +123,7 @@ function ReferralWorkspace() {
               ['佣金总额', data.summary.total_commission], ['冻结佣金', data.summary.frozen_commission],
               ['可提现佣金', data.summary.available_commission], ['提现占用', data.summary.withdrawal_reserved],
               ['累计已付', data.summary.paid_commission],
+              ['已转入余额', data.summary.converted_commission??'0.000000'],
             ] as const).map(([label, amount]) => <div key={label}><dt>{t(label)} <small>USDT</small></dt><dd>{amount}</dd></div>)}
           </dl>
           <p className="referral-muted">{t('已邀请 {{count}} 人', { count: data.summary.invited_count })}</p>

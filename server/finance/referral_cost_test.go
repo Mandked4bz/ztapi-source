@@ -51,6 +51,25 @@ func TestReferralAccrualRefundAndPaymentNeverDoubleCount(t *testing.T) {
 	require.Contains(t, w.Body.String(), "4.700000")
 }
 
+func TestReferralConversionAndCNYPayoutKeepAccrualExpense(t *testing.T) {
+	s := fixture()
+	s.Referral = referralFixture()
+	created := moment("2026-10-20T00:00:00Z").Unix()
+	s.Referral.Entries = []ReferralLedgerEntry{referralEntry(1, "commission", 30000000, "2026-09-30T15:59:59Z", "2026-11-01T00:00:00Z")}
+	s.Referral.Withdrawals = []ReferralWithdrawal{
+		{ID: 1, AmountMicros: 1000000, NetAmountMicros: 1000000, Status: "converted", CreatedAt: created, PaidAt: created, PayoutMethod: "balance_credit"},
+		{ID: 2, AmountMicros: 20000000, NetAmountMicros: 20000000, Status: "paid", CreatedAt: created, PaidAt: created, PayoutMethod: "cny_manual", FXAppliedCNYPerU: "6.48", PayableCNYFen: 12960},
+	}
+	t.Setenv("ZTAPI_REFERRAL_INSTANT_AT", "1792281600")
+	r := calculate(t, s, facts())
+	require.Equal(t, "30.000000", *r.Referral.NetCommissionExpense)
+	require.Equal(t, "1.000000", *r.Referral.Converted)
+	require.Equal(t, "20.000000", *r.Referral.Paid)
+	require.Equal(t, "129.600000", *r.Referral.PaidCNY)
+	require.Equal(t, "0.000000", *r.Referral.PaidUSDT)
+	require.Equal(t, "0.000000", *r.Referral.FrozenPayable)
+}
+
 func TestReferralUnknownDoesNotBecomeZeroOrConfirmedProfit(t *testing.T) {
 	for _, source := range []*ReferralSnapshot{nil, {Status: "unsupported", Reason: "referral_schema_missing"}, {Supported: true, Status: "unavailable", Reason: "referral_read_failed"}} {
 		s := fixture()

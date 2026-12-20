@@ -20,6 +20,14 @@ func trialTestPolicy(t *testing.T, db *gorm.DB, userID int) ZTAPIClientTrial {
 	return p
 }
 
+func claimTrialFixture(t *testing.T, db *gorm.DB, userID int) {
+	t.Helper()
+	require.NoError(t, db.AutoMigrate(&AuthSession{}))
+	u, err := GetUserWithSessionVersion(userID, true)
+	require.NoError(t, err)
+	require.NoError(t, ClaimZTAPIUsername(u, "claimed-fixture", time.Now()))
+}
+
 func TestZTAPIClientTrialBatchAtomicReplayAndFreeFunding(t *testing.T) {
 	db := setupBalanceLedgerTestDB(t)
 	t.Setenv("ZTAPI_CLIENT_TRIAL_ENABLED", "true")
@@ -65,6 +73,7 @@ func TestZTAPIClientTrialExpiryWaitsForHoldAndRecoversOnce(t *testing.T) {
 	expiry := now.Add(-time.Minute)
 	activation := expiry.Add(-ztapiClientTrialLifetime)
 	trial := trialTestPolicy(t, db, input.UserID)
+	claimTrialFixture(t, db, input.UserID)
 	require.NoError(t, db.Model(&trial).Updates(map[string]any{"activated_at": activation, "expires_at": expiry}).Error)
 	require.NoError(t, db.Transaction(func(tx *gorm.DB) error {
 		user, err := lockZTAPIUser(tx, input.UserID)
@@ -96,6 +105,7 @@ func TestZTAPIClientTrialConfirmedDualPaymentPromotes(t *testing.T) {
 	t.Run("cny", func(t *testing.T) {
 		db, user, order, proof, now := cnyTestOrder(t)
 		p := trialTestPolicy(t, db, user.Id)
+		claimTrialFixture(t, db, user.Id)
 		require.NoError(t, db.Model(&user).Update("quota", 12345).Error)
 		require.ErrorIs(t, CheckZTAPIClientTrial(user.Id, false, "", false), ErrZTAPIClientTrialWorkbenchOnly)
 		invalid := proof
@@ -114,6 +124,7 @@ func TestZTAPIClientTrialConfirmedDualPaymentPromotes(t *testing.T) {
 	t.Run("usdt", func(t *testing.T) {
 		db, user, _, transfer, now := setupUSDTSettlementTest(t, "usdt-trial-payer")
 		trialTestPolicy(t, db, user.Id)
+		claimTrialFixture(t, db, user.Id)
 		result, err := SettleUSDTTopUp(transfer, now)
 		require.NoError(t, err)
 		require.True(t, result.Applied)

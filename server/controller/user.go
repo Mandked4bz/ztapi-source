@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/dto"
@@ -416,6 +417,15 @@ func GetSelf(c *gin.Context) {
 		return
 	}
 	hasPassword := user.Password != ""
+	trial, err := model.ReadZTAPITrialIdentity(id)
+	if err != nil {
+		common.ApiError(c, err)
+		return
+	}
+	remaining := 0
+	if user.CanClaimUsername() {
+		remaining = 1
+	}
 	user.Password = ""
 	// Hide admin remarks: set to empty to trigger omitempty tag, ensuring the remark field is not included in JSON returned to regular users
 	user.Remark = ""
@@ -428,34 +438,37 @@ func GetSelf(c *gin.Context) {
 
 	// 构建响应数据，包含用户信息和权限
 	responseData := map[string]interface{}{
-		"id":                user.Id,
-		"username":          user.Username,
-		"display_name":      user.DisplayName,
-		"role":              user.Role,
-		"status":            user.Status,
-		"email":             user.Email,
-		"pending_email":     userSetting.PendingEmail,
-		"email_verified":    user.Email != "",
-		"has_password":      hasPassword,
-		"github_id":         user.GitHubId,
-		"discord_id":        user.DiscordId,
-		"oidc_id":           user.OidcId,
-		"wechat_id":         user.WeChatId,
-		"telegram_id":       user.TelegramId,
-		"group":             user.Group,
-		"quota":             user.Quota,
-		"used_quota":        user.UsedQuota,
-		"request_count":     user.RequestCount,
-		"aff_code":          user.AffCode,
-		"aff_count":         user.AffCount,
-		"aff_quota":         user.AffQuota,
-		"aff_history_quota": user.AffHistoryQuota,
-		"inviter_id":        user.InviterId,
-		"linux_do_id":       user.LinuxDOId,
-		"setting":           user.Setting,
-		"stripe_customer":   user.StripeCustomer,
-		"sidebar_modules":   userSetting.SidebarModules, // 正确提取sidebar_modules字段
-		"permissions":       permissions,                // 新增权限字段
+		"id":                         user.Id,
+		"username":                   user.Username,
+		"display_name":               user.DisplayName,
+		"role":                       user.Role,
+		"status":                     user.Status,
+		"email":                      user.Email,
+		"pending_email":              userSetting.PendingEmail,
+		"email_verified":             user.Email != "",
+		"has_password":               hasPassword,
+		"username_changes_remaining": remaining,
+		"username_changed_at":        user.UsernameChangedAt,
+		"trial_identity":             trial,
+		"github_id":                  user.GitHubId,
+		"discord_id":                 user.DiscordId,
+		"oidc_id":                    user.OidcId,
+		"wechat_id":                  user.WeChatId,
+		"telegram_id":                user.TelegramId,
+		"group":                      user.Group,
+		"quota":                      user.Quota,
+		"used_quota":                 user.UsedQuota,
+		"request_count":              user.RequestCount,
+		"aff_code":                   user.AffCode,
+		"aff_count":                  user.AffCount,
+		"aff_quota":                  user.AffQuota,
+		"aff_history_quota":          user.AffHistoryQuota,
+		"inviter_id":                 user.InviterId,
+		"linux_do_id":                user.LinuxDOId,
+		"setting":                    user.Setting,
+		"stripe_customer":            user.StripeCustomer,
+		"sidebar_modules":            userSetting.SidebarModules, // 正确提取sidebar_modules字段
+		"permissions":                permissions,                // 新增权限字段
 	}
 
 	c.JSON(http.StatusOK, gin.H{
@@ -704,6 +717,15 @@ func UpdateSelf(c *gin.Context) {
 		common.ApiErrorI18n(c, i18n.MsgInvalidParams)
 		return
 	}
+	if value, supplied := requestData["username"]; supplied {
+		current, lookupErr := model.GetUserById(c.GetInt("id"), false)
+		name, ok := value.(string)
+		if lookupErr != nil || !ok || name != current.Username {
+			common.ApiErrorMsg(c, "Please use the dedicated username change endpoint.")
+			return
+		}
+		delete(requestData, "username")
+	}
 
 	if rawPassword, hasPassword := requestData["password"]; hasPassword &&
 		requestData["username"] == nil && requestData["display_name"] == nil &&
@@ -832,6 +854,27 @@ func UpdateSelf(c *gin.Context) {
 		"message": "",
 	})
 	return
+}
+
+func ClaimSelfUsername(c *gin.Context) {
+	var request struct {
+		Username         string `json:"username"`
+		OriginalPassword string `json:"original_password"`
+	}
+	if c.ShouldBindJSON(&request) != nil || !model.ValidZTAPIClaimUsername(request.Username) {
+		common.ApiErrorMsg(c, "Invalid username.")
+		return
+	}
+	previous, err := model.GetUserWithSessionVersion(c.GetInt("id"), true)
+	if err != nil || !previous.CanClaimUsername() || (previous.Password != "" && !verifyStoredPassword(request.OriginalPassword, previous.Password)) {
+		common.ApiErrorMsg(c, "Username change unavailable or incorrect password.")
+		return
+	}
+	if err := model.ClaimZTAPIUsername(previous, request.Username, time.Now()); err != nil {
+		common.ApiErrorMsg(c, "Username change unavailable or username already taken.")
+		return
+	}
+	common.ApiSuccess(c, nil)
 }
 
 func prepareUpdatedPassword(originalPassword string, newPassword string, userId int) (string, *model.User, error) {

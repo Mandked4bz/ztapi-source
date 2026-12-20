@@ -17,7 +17,7 @@ import (
 
 func ztapiReferralSummaryProjection(s model.ZTAPIReferralSummary) gin.H {
 	f := model.FormatZTAPIReferralMicros
-	return gin.H{"invited_count": s.InvitedCount, "total_commission": f(s.TotalCommissionMicros), "reversed_commission": f(s.ReversedCommissionMicros), "frozen_commission": f(s.FrozenCommissionMicros), "available_commission": f(s.AvailableCommissionMicros), "withdrawal_reserved": f(s.WithdrawalReservedMicros), "paid_commission": f(s.PaidCommissionMicros), "manual_loss": f(s.ManualLossMicros)}
+	return gin.H{"invited_count": s.InvitedCount, "total_commission": f(s.TotalCommissionMicros), "reversed_commission": f(s.ReversedCommissionMicros), "frozen_commission": f(s.FrozenCommissionMicros), "available_commission": f(s.AvailableCommissionMicros), "withdrawal_reserved": f(s.WithdrawalReservedMicros), "paid_commission": f(s.PaidCommissionMicros), "converted_commission": f(s.ConvertedCommissionMicros), "manual_loss": f(s.ManualLossMicros)}
 }
 
 func ztapiReferralReadiness(c *gin.Context) (model.ZTAPIReferralReadinessInput, model.ZTAPIReferralReadinessReport, error) {
@@ -47,7 +47,7 @@ func ztapiReferralCampaignProjection(campaign *model.ZTAPIReferralCampaign, repo
 	if !campaign.Enabled && report.Ready {
 		reasons = append(reasons, "活动尚未开启")
 	}
-	return gin.H{"enabled": campaign.Enabled, "accepting_invites": campaign.Enabled && report.Ready, "cny_accepting_orders": campaign.Enabled && report.Ready && service.ZTAPICNYReferralActive(time.Now().UTC()), "version": campaign.Version, "started_at": campaign.StartedAt, "rate": "0.05", "freeze_days": 7, "term_months": 12, "minimum_withdrawal": "20.000000", "network": "TRC20", "blocked_reasons": reasons, "rule_version": campaign.RuleVersion}
+	return gin.H{"enabled": campaign.Enabled, "accepting_invites": campaign.Enabled && report.Ready, "cny_accepting_orders": campaign.Enabled && report.Ready && service.ZTAPICNYReferralActive(time.Now().UTC()), "version": campaign.Version, "started_at": campaign.StartedAt, "rate": "0.05", "freeze_days": 0, "term_months": 12, "minimum_withdrawal": "20.000000", "minimum_conversion": "1.000000", "network": "TRC20", "blocked_reasons": reasons, "rule_version": campaign.RuleVersion}
 }
 
 func GetZTAPIReferralPublicStatus(c *gin.Context) {
@@ -132,7 +132,8 @@ func ztapiReferralCommissionProjections(rows []model.ZTAPIReferralCommission, at
 	items := make([]gin.H, 0, len(rows))
 	for _, row := range rows {
 		status := "available"
-		if row.AvailableAt > at.Unix() || row.CNYRefundBlocked {
+		availableAt := model.ZTAPIReferralEffectiveAvailableAt(row.AvailableAt, at.Unix())
+		if availableAt > at.Unix() || row.CNYRefundBlocked {
 			status = "frozen"
 		}
 		if row.ReversedMicros == row.CommissionMicros {
@@ -142,7 +143,7 @@ func ztapiReferralCommissionProjections(rows []model.ZTAPIReferralCommission, at
 		if row.CNYOrderID != nil {
 			method = row.CNYMethod
 		}
-		items = append(items, gin.H{"id": row.ID, "invitee_label": fmt.Sprintf("好友 #%d", row.BindingID), "principal": model.FormatZTAPIReferralMicros(row.PrincipalMicros), "commission": model.FormatZTAPIReferralMicros(row.CommissionMicros), "reversed": model.FormatZTAPIReferralMicros(row.ReversedMicros), "earned_at": row.EarnedAt, "available_at": row.AvailableAt, "status": status, "payment_method": method})
+		items = append(items, gin.H{"id": row.ID, "invitee_label": fmt.Sprintf("好友 #%d", row.BindingID), "principal": model.FormatZTAPIReferralMicros(row.PrincipalMicros), "commission": model.FormatZTAPIReferralMicros(row.CommissionMicros), "reversed": model.FormatZTAPIReferralMicros(row.ReversedMicros), "earned_at": row.EarnedAt, "available_at": availableAt, "status": status, "payment_method": method})
 	}
 	return items
 }
@@ -190,17 +191,27 @@ func GetZTAPIReferralWithdrawals(c *gin.Context) {
 }
 
 func RequestZTAPIReferralWithdrawal(c *gin.Context) {
+	requestZTAPIReferralPayout(c, false)
+}
+
+func ConvertZTAPIReferralToBalance(c *gin.Context) {
+	requestZTAPIReferralPayout(c, true)
+}
+
+func requestZTAPIReferralPayout(c *gin.Context, convert bool) {
 	user, ok := ztapiReferralUser(c)
 	if !ok {
 		return
 	}
-	body, ok := ztapiSupplierRefundReadBody(c, "idempotency_key|amount|address|password|totp_code")
+	body, ok := ztapiSupplierRefundReadBody(c, "idempotency_key|amount|address|password|totp_code|payout_method|payout_account_note")
 	var request struct {
-		Key      string `json:"idempotency_key"`
-		Amount   string `json:"amount"`
-		Address  string `json:"address"`
-		Password string `json:"password"`
-		TOTPCode string `json:"totp_code"`
+		Key               string `json:"idempotency_key"`
+		Amount            string `json:"amount"`
+		Address           string `json:"address"`
+		Password          string `json:"password"`
+		TOTPCode          string `json:"totp_code"`
+		PayoutMethod      string `json:"payout_method"`
+		PayoutAccountNote string `json:"payout_account_note"`
 	}
 	if !ok || common.Unmarshal(body, &request) != nil {
 		ztapiReferralHTTPError(c, model.ErrZTAPIReferralInvalid)
@@ -228,7 +239,16 @@ func RequestZTAPIReferralWithdrawal(c *gin.Context) {
 		ztapiReferralHTTPError(c, err)
 		return
 	}
-	row, err := model.RequestZTAPIReferralWithdrawal(c.Request.Context(), model.ZTAPIReferralWithdrawalRequest{UserID: user.Id, AmountMicros: amount, Address: request.Address, IdempotencyKey: request.Key, Now: time.Now().UTC()})
+	var row *model.ZTAPIReferralWithdrawal
+	if convert {
+		if request.Address != "" || request.PayoutMethod != "" || request.PayoutAccountNote != "" {
+			ztapiReferralHTTPError(c, model.ErrZTAPIReferralInvalid)
+			return
+		}
+		row, err = model.ConvertZTAPIReferralToBalance(c.Request.Context(), user.Id, amount, request.Key, time.Now().UTC())
+	} else {
+		row, err = model.RequestZTAPIReferralWithdrawal(c.Request.Context(), model.ZTAPIReferralWithdrawalRequest{UserID: user.Id, AmountMicros: amount, Address: request.Address, IdempotencyKey: request.Key, Now: time.Now().UTC(), PayoutMethod: request.PayoutMethod, PayoutAccountNote: request.PayoutAccountNote})
+	}
 	if err != nil {
 		ztapiReferralHTTPError(c, err)
 		return
@@ -304,7 +324,22 @@ func GetAdminZTAPIReferrals(c *gin.Context) {
 		ztapiReferralHTTPError(c, err)
 		return
 	}
-	common.ApiSuccess(c, gin.H{"campaign": ztapiReferralCampaignProjection(campaign, report), "summary": ztapiReferralSummaryProjection(summary), "withdrawals": gin.H{"items": ztapiReferralWithdrawalProjections(rows), "total": total}, "commissions": gin.H{"items": ztapiReferralCommissionProjections(commissions, time.Now().UTC()), "total": commissionTotal}})
+	items := ztapiReferralWithdrawalProjections(rows)
+	profiles := map[int]model.ZTAPIReferralRiskProfile{}
+	for i, row := range rows {
+		profile, ok := profiles[row.UserID]
+		if !ok {
+			profile, err = model.ReadZTAPIReferralRiskProfile(c.Request.Context(), row.UserID)
+			if err != nil {
+				items[i]["risk_profile_status"] = "unavailable"
+				continue
+			}
+			profiles[row.UserID] = profile
+		}
+		items[i]["risk_profile_status"] = "available"
+		items[i]["risk_profile"] = profile
+	}
+	common.ApiSuccess(c, gin.H{"campaign": ztapiReferralCampaignProjection(campaign, report), "summary": ztapiReferralSummaryProjection(summary), "withdrawals": gin.H{"items": items, "total": total}, "commissions": gin.H{"items": ztapiReferralCommissionProjections(commissions, time.Now().UTC()), "total": commissionTotal}})
 }
 
 func GetAdminZTAPIReferralReadiness(c *gin.Context) {
@@ -414,7 +449,29 @@ func AdminZTAPIReferralWithdrawalAction(c *gin.Context) {
 	var row *model.ZTAPIReferralWithdrawal
 	switch c.Param("action") {
 	case "quote":
-		input.FeeMicros, err = parseZTAPIReferralAmount(request.Fee)
+		var current model.ZTAPIReferralWithdrawal
+		err = model.DB.WithContext(c.Request.Context()).First(&current, id).Error
+		if err != nil {
+			break
+		}
+		if current.Version != input.ExpectedVersion {
+			err = model.ErrZTAPIReferralConflict
+			break
+		}
+		if current.PayoutMethod == "cny_manual" {
+			var quote *service.ZTAPIOKXAlipayBid
+			quote, err = service.FetchZTAPIOKXAlipayUSDTBid(c.Request.Context())
+			if err != nil {
+				break
+			}
+			input.FXOKXCNYPerU, input.FXObservedAt, input.Now = quote.MedianCNYPerUSDT, quote.FetchedAt, time.Now().UTC()
+			input.FeeMicros = 0
+			if input.Note == "" {
+				input.Note = "OKX Alipay bid minus 0.15 CNY per U"
+			}
+		} else {
+			input.FeeMicros, err = parseZTAPIReferralAmount(request.Fee)
+		}
 		if err == nil {
 			row, err = model.QuoteZTAPIReferralWithdrawal(c.Request.Context(), input)
 		}
@@ -434,6 +491,10 @@ func AdminZTAPIReferralWithdrawalAction(c *gin.Context) {
 		}
 		if current.Version != input.ExpectedVersion || current.HolderID != input.OperatorID || (current.Status != "paying" && current.Status != "submitted_unknown") {
 			err = model.ErrZTAPIReferralConflict
+			break
+		}
+		if current.PayoutMethod == "cny_manual" {
+			row, err = model.ConfirmZTAPIReferralCNYManualPayment(c.Request.Context(), input)
 			break
 		}
 		ctx := c.Request.Context()

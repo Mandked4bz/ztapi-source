@@ -78,6 +78,9 @@ type ZTAPIReferralPriceGateInput struct {
 	CatalogEvidence string
 	RequiredKeys    []string
 	Items           []ZTAPIReferralPriceGateItem
+	// Internal only: no untrusted JSON can override reviewed cost evidence.
+	profitSales map[string]string
+	profitFX    decimal.Decimal
 }
 
 type ZTAPIReferralPriceGateReport struct {
@@ -101,6 +104,26 @@ func EvaluateZTAPIReferralPriceGate(in ZTAPIReferralPriceGateInput) (ZTAPIReferr
 			continue
 		}
 		seen[item.Key] = true
+		if in.profitFX.IsPositive() {
+			bucket, err := ztapiProfitBucket(item, in.profitFX)
+			if err != nil || (item.SampleAdmission == nil && (!item.ModelMappingKnown || !item.CostKnown || !item.UsageKnown || !item.PlatformFeeKnown || strings.TrimSpace(item.Evidence) == "")) {
+				block(item.Key + ":evidence_unknown")
+				continue
+			}
+			if sale, ok := in.profitSales[item.Key]; ok {
+				bucket.SaleU = sale
+			}
+			cost, _ := ztapiProfitDecimal(bucket.CostU)
+			sale, err := ztapiProfitDecimal(bucket.SaleU)
+			_, pass := ZTAPIProfitPercent(cost, sale, in.profitFX)
+			if err != nil || (!pass && !(cost.IsZero() && sale.IsZero())) {
+				block(item.Key + ":net_profit_below_5pct")
+			}
+			if item.SampleAdmission != nil && !ztapiProfitSampleMargin(item, in) {
+				block(item.Key + ":sample_net_profit_below_5pct")
+			}
+			continue
+		}
 		if item.SampleAdmission != nil {
 			if !validXcloudReferralSample(item) {
 				block(item.Key + ":invalid_sample_pricing_evidence")
@@ -165,6 +188,57 @@ func EvaluateZTAPIReferralPriceGate(in ZTAPIReferralPriceGateInput) (ZTAPIReferr
 	}
 	r.Allowed = len(r.BlockedReasons) == 0
 	return r, nil
+}
+
+// The reviewed Xcloud sample includes actual per-order cash rather than a
+// cost ceiling. Bound its repriced revenue by the smallest retail multiplier
+// in the same reviewed sample, preserving the empirical margin gate too.
+func ztapiProfitSampleMargin(item ZTAPIReferralPriceGateItem, gate ZTAPIReferralPriceGateInput) bool {
+	if !validXcloudReferralSample(item) {
+		return false
+	}
+	var minimum decimal.Decimal
+	for _, other := range gate.Items {
+		if other.SampleAdmission == nil || other.SampleAdmission.SourceModel != item.SampleAdmission.SourceModel || other.SampleAdmission.ChannelID != item.SampleAdmission.ChannelID {
+			continue
+		}
+		old, err := ztapiProfitDecimal(other.CustomerRevenue)
+		if err != nil || !old.IsPositive() {
+			return false
+		}
+		value := old
+		if raw, ok := gate.profitSales[other.Key]; ok {
+			value, err = ztapiProfitDecimal(raw)
+			if err != nil || !value.IsPositive() {
+				return false
+			}
+		}
+		ratio := value.DivRound(old, 16)
+		if ratio.Mul(old).GreaterThan(value) {
+			ratio = ratio.Sub(decimal.New(1, -16))
+		}
+		if !minimum.IsPositive() || ratio.LessThan(minimum) {
+			minimum = ratio
+		}
+	}
+	if !minimum.IsPositive() {
+		return false
+	}
+	for _, order := range item.SampleAdmission.Orders {
+		face := decimal.NewFromInt(order.CandidateQuota).Mul(decimal.NewFromInt(2)).Mul(minimum)
+		if !minimum.Equal(decimal.NewFromInt(1)) {
+			face = face.Sub(decimal.NewFromInt(2))
+		}
+		minimumQuota, err := r54StressMinimum(order.ObservedCashMicroU)
+		if err != nil {
+			return false
+		}
+		face = decimal.Max(face, decimal.NewFromInt(minimumQuota).Mul(decimal.NewFromInt(2)))
+		if _, pass := ZTAPIProfitPercent(decimal.NewFromInt(order.ObservedCashMicroU), face, gate.profitFX); !pass {
+			return false
+		}
+	}
+	return true
 }
 
 type ZTAPIReferralReadinessInput struct {

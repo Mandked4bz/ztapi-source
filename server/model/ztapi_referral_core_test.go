@@ -95,7 +95,7 @@ func referralFund(t *testing.T, units int64) (*gorm.DB, USDTTopUpOrder, time.Tim
 	r, err := ReconcileZTAPIReferralSettlements(context.Background(), 100)
 	require.NoError(t, err)
 	require.Equal(t, 1, r.Created)
-	return db, order, referralTestTime.Add(2 * time.Hour).Add(7 * 24 * time.Hour)
+	return db, order, referralTestTime.Add(2 * time.Hour)
 }
 
 func referralRequest(t *testing.T, amount int64, now time.Time, key string) *ZTAPIReferralWithdrawal {
@@ -240,7 +240,7 @@ func TestZTAPIReferralReconcilePrincipalOnlyReplayClosedAndLateEvidence(t *testi
 	require.Equal(t, int64(100_000_000), cs[0].PrincipalMicros)
 	require.Equal(t, int64(5_000_000), cs[0].CommissionMicros)
 	require.Equal(t, referralTestTime.Add(400*24*time.Hour).Unix(), cs[0].EarnedAt)
-	require.Equal(t, cs[0].EarnedAt+604800, cs[0].AvailableAt)
+	require.Equal(t, cs[0].EarnedAt, cs[0].AvailableAt)
 }
 
 func TestZTAPIReferralReconcileMissingEvidenceDoesNotStarveAndRollback(t *testing.T) {

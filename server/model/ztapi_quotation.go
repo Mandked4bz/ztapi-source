@@ -595,11 +595,23 @@ func ztapiQuotationChecksumsAllowingStaleABPrice(db *gorm.DB, ids []int64, allow
 	if db == nil {
 		return nil, errors.New("ZTAPI database is not initialized")
 	}
-	var derived []ZTAPIModelPublicationSnapshot
-	if err := db.Where("id IN ? AND (qianxing_retail_snapshot_id <> 0 OR qianxing_cost_source_id <> 0)", ids).Find(&derived).Error; err != nil {
+	var profitRows []ZTAPIModelPublicationSnapshot
+	if err := db.Where("id IN ? AND price_policy = ?", ids, ztapiProfitSnapshotPolicy).Find(&profitRows).Error; err != nil {
 		return nil, err
 	}
 	checkedIDs := append([]int64(nil), ids...)
+	profitIDs := make(map[int64]int64, len(profitRows))
+	for i := range profitRows {
+		base, _, err := verifiedZTAPIProfitSnapshot(db, &profitRows[i])
+		if err == nil {
+			profitIDs[profitRows[i].ID] = base.ID
+			checkedIDs = append(checkedIDs, base.ID)
+		}
+	}
+	var derived []ZTAPIModelPublicationSnapshot
+	if err := db.Where("id IN ? AND (qianxing_retail_snapshot_id <> 0 OR qianxing_cost_source_id <> 0) AND price_policy <> ?", checkedIDs, ztapiProfitSnapshotPolicy).Find(&derived).Error; err != nil {
+		return nil, err
+	}
 	retailIDs := make(map[int64]int64, len(derived))
 	for i := range derived {
 		retail, err := ztapiQianxingRetailSnapshot(db, &derived[i])
@@ -666,6 +678,9 @@ func ztapiQuotationChecksumsAllowingStaleABPrice(db *gorm.DB, ids []int64, allow
 	}
 	for id, retailID := range retailIDs {
 		checksums[id] = checksums[retailID]
+	}
+	for id, baseID := range profitIDs {
+		checksums[id] = checksums[baseID]
 	}
 	return checksums, nil
 }

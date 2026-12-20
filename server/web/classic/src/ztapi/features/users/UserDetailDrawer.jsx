@@ -192,6 +192,8 @@ export default function UserDetailDrawer({
                 <dt>账号</dt>
                 <dd>{user.username}</dd>
               </div>
+              {user.trial_identity && <div><dt>体验号槽位</dt><dd>#{user.trial_identity.slot}</dd></div>}
+              {user.previous_username && <div><dt>原初始名</dt><dd>{user.previous_username}</dd></div>}
               <div>
                 <dt>显示名称</dt>
                 <dd>{user.display_name || '未设置'}</dd>
