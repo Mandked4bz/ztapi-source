@@ -388,7 +388,7 @@ func writeWorkbenchFramesExpired(c *gin.Context, row *model.ZTAPIRequestSettleme
 	c.Header("X-ZTAPI-Workbench-Frames", "expired")
 	if c.GetHeader(WorkbenchFusedHeader) == WorkbenchFusedCapability && row.Status == model.ZTAPISettlementPending &&
 		row.Dispatched && row.MissingDimensionsJSON == model.ZTAPIMissingUpstreamBillingUnconfirmed {
-		if a, err := model.GetZTAPIWorkbenchFusedAttempt(c.Request.Context(), row.OperationID); err == nil && a.FaultEnded && a.RetryOf == "" {
+		if model.ZTAPIWorkbenchRecoveryEligible(c.Request.Context(), *row) {
 			c.Header("X-ZTAPI-Workbench-Recovery", "pending-ended")
 			c.Header("X-ZTAPI-Workbench-Reserved-Quota", strconv.FormatInt(row.ReservedQuota, 10))
 		}

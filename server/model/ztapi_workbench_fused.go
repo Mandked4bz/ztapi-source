@@ -3,6 +3,7 @@ package model
 import (
 	"context"
 	"crypto/subtle"
+	"database/sql"
 	"errors"
 	"fmt"
 
@@ -12,6 +13,8 @@ import (
 )
 
 const ZTAPIWorkbenchMaxRetryCap = int64(10 * 500000)
+const workbenchRecoveryMaxOutstanding = 4
+const workbenchRecoveryMaxExposure = 2 * ZTAPIWorkbenchMaxRetryCap
 const workbenchUndispatchedFence = "undispatched-v1"
 const workbenchUndispatchedFencesPerKey = 8
 
@@ -124,68 +127,234 @@ func lockWorkbenchRecoveryOwner(tx *gorm.DB, id int) (ZTAPIWorkbenchRecoveryOwne
 	return owner, err
 }
 
-// The recovery owner is locked before the task. It serializes ambiguous retries
-// across tasks and processes, without locking unrelated normal generation.
-func authorizeWorkbenchRecoveryTx(tx *gorm.DB, a *ZTAPIWorkbenchFusedAttempt, owner ZTAPIWorkbenchRecoveryOwner, row ZTAPIRequestSettlement) error {
-	original, err := ztapiSettlementLock(tx, a.RetryOf)
-	if errors.Is(err, gorm.ErrRecordNotFound) {
-		return ErrZTAPIWorkbenchRecoveryDenied
-	}
-	if err != nil {
-		return err
-	}
-	if original.UserID != row.UserID || original.TokenID != row.TokenID || original.PublicModel != row.PublicModel ||
-		original.WorkbenchTaskID != row.WorkbenchTaskID || original.WorkbenchStage != "main" ||
-		original.WorkbenchMessages != row.WorkbenchMessages || original.WorkbenchBodySHA256 != row.WorkbenchBodySHA256 ||
-		original.Status != ZTAPISettlementPending || !original.Dispatched ||
-		original.MissingDimensionsJSON != ZTAPIMissingUpstreamBillingUnconfirmed {
-		return ErrZTAPIWorkbenchRecoveryDenied
-	}
+func workbenchRecoveryTerminal(row ZTAPIRequestSettlement) bool {
+	return row.Status == ZTAPISettlementSettled || row.Status == ZTAPISettlementReleased
+}
+
+func workbenchRecoverySource(db *gorm.DB, original ZTAPIRequestSettlement) (ZTAPIWorkbenchFusedAttempt, error) {
 	var prior ZTAPIWorkbenchFusedAttempt
-	if err := tx.Where("hold = ?", a.RetryOf).Take(&prior).Error; err != nil || !prior.FaultEnded ||
-		prior.TaskID != a.TaskID || prior.StepID != a.StepID || prior.RetryOf != "" {
-		return ErrZTAPIWorkbenchRecoveryDenied
+	if original.WorkbenchStage != "main" || original.Status != ZTAPISettlementPending || !original.Dispatched ||
+		original.MissingDimensionsJSON != ZTAPIMissingUpstreamBillingUnconfirmed || original.ReservedQuota <= 0 {
+		return prior, ErrZTAPIWorkbenchRecoveryDenied
+	}
+	if err := db.Where("hold = ?", original.OperationID).Take(&prior).Error; err != nil || !prior.FaultEnded ||
+		prior.TaskID != original.WorkbenchTaskID || prior.RetryOf != "" {
+		return prior, ErrZTAPIWorkbenchRecoveryDenied
 	}
 	var attempts []ZTAPIRequestAttempt
-	if err := tx.Where("settlement_id = ?", original.ID).Limit(2).Find(&attempts).Error; err != nil {
-		return err
+	if err := db.Where("settlement_id = ?", original.ID).Limit(2).Find(&attempts).Error; err != nil {
+		return prior, err
 	}
 	if len(attempts) != 1 || attempts[0].SafetyOutcome {
+		return prior, ErrZTAPIWorkbenchRecoveryDenied
+	}
+	return prior, nil
+}
+
+// The owner row serializes all paid retries by this user, including across
+// tasks. Discover existing unsettled IDs after acquiring that lock, then lock
+// just those primary keys for a current read. A normal reservation inserted
+// concurrently cannot be a paid replacement (it would need the owner lock).
+// Avoid range/gap locks on the user index while later acquiring the wallet lock.
+func workbenchRecoveryOutstanding(db *gorm.DB, userID int, locked bool) ([]ZTAPIRequestSettlement, error) {
+	const pageSize = 256
+	var ids []uint
+	if err := db.Model(&ZTAPIRequestSettlement{}).Where("user_id = ? AND status NOT IN ?", userID,
+		[]string{ZTAPISettlementSettled, ZTAPISettlementReleased}).Order("id").Pluck("id", &ids).Error; err != nil {
+		return nil, err
+	}
+	var outstanding []ZTAPIRequestSettlement
+	for start := 0; start < len(ids); start += pageSize {
+		batch := ids[start:min(start+pageSize, len(ids))]
+		query := db.Select("id", "user_id", "operation_id", "status", "reserved_quota").Where("id IN ?", batch).Order("id")
+		if locked {
+			query = query.Clauses(clause.Locking{Strength: "UPDATE"})
+		}
+		var rows []ZTAPIRequestSettlement
+		if err := query.Find(&rows).Error; err != nil {
+			return nil, err
+		}
+		if len(rows) != len(batch) {
+			return nil, ErrZTAPIWorkbenchRecoveryDenied
+		}
+		for _, r := range rows {
+			if r.UserID != userID {
+				return nil, ErrZTAPIWorkbenchRecoveryDenied
+			}
+			if !workbenchRecoveryTerminal(r) {
+				outstanding = append(outstanding, r)
+			}
+		}
+	}
+	return outstanding, nil
+}
+
+// Shared by the locked admission and advisory read-only 410 check. No joins
+// between UUID columns: production tables may use different collations.
+// A zero cap is the advisory case; use the largest legal remaining task cap.
+func workbenchRecoveryRoom(db *gorm.DB, owner ZTAPIWorkbenchRecoveryOwner, original ZTAPIRequestSettlement, quote, cap int64, locked bool) error {
+	if quote <= 0 || quote > ZTAPIWorkbenchMaxRetryCap || owner.UserID != original.UserID {
+		return ErrZTAPIWorkbenchRecoveryCap
+	}
+	var duplicate []ZTAPIWorkbenchFusedAttempt
+	if err := db.Select("hold").Where("retry_of = ?", original.OperationID).Limit(1).Find(&duplicate).Error; err != nil {
+		return err
+	}
+	if len(duplicate) != 0 || (owner.Original == "") != (owner.Replacement == "") {
 		return ErrZTAPIWorkbenchRecoveryDenied
 	}
-	for _, hold := range []string{owner.Original, owner.Replacement} {
-		if hold == "" {
-			continue
+	if owner.Replacement != "" {
+		// A current owner read must agree with the immutable history visible
+		// to this transaction. Fail closed if an older snapshot missed its
+		// latest committed retry (rather than undercount its exposure).
+		var latest ZTAPIWorkbenchFusedAttempt
+		if err := db.Where("hold = ?", owner.Replacement).Take(&latest).Error; err != nil || latest.RetryOf != owner.Original || latest.RetryQuote <= 0 {
+			return ErrZTAPIWorkbenchRecoveryDenied
 		}
-		old, err := ztapiSettlementLock(tx, hold)
-		if err != nil {
-			return err
+		var old ZTAPIRequestSettlement
+		query := db.Where("operation_id = ?", owner.Replacement)
+		if locked {
+			query = query.Clauses(clause.Locking{Strength: "UPDATE"})
 		}
-		if old.Status != ZTAPISettlementSettled && old.Status != ZTAPISettlementReleased {
+		if err := query.Take(&old).Error; err != nil || old.UserID != original.UserID || !workbenchRecoveryTerminal(old) {
 			return ErrZTAPIWorkbenchRecoveryDenied
 		}
 	}
+	rows, err := workbenchRecoveryOutstanding(db, original.UserID, locked)
+	if err != nil {
+		return err
+	}
+	byHold := make(map[string]int64, len(rows))
+	holds := make([]string, 0, len(rows))
+	for _, r := range rows {
+		if r.ReservedQuota < 0 {
+			return ErrZTAPIWorkbenchRecoveryDenied
+		}
+		byHold[r.OperationID] = r.ReservedQuota
+		holds = append(holds, r.OperationID)
+	}
+	if _, ok := byHold[original.OperationID]; !ok {
+		return ErrZTAPIWorkbenchRecoveryDenied
+	}
+	// Count the new original's actual exposure even if the fresh quote is lower.
+	room := workbenchRecoveryMaxExposure - max(original.ReservedQuota, quote)
+	if room < 0 {
+		return ErrZTAPIWorkbenchRecoveryCap
+	}
+	seen := make(map[string]bool)
+	const pageSize = 256
+	for start := 0; start < len(holds); start += pageSize {
+		batch := holds[start:min(start+pageSize, len(holds))]
+		var active []ZTAPIWorkbenchFusedAttempt
+		if err := db.Select("hold").Where("hold IN ? AND retry_of <> ''", batch).Limit(1).Find(&active).Error; err != nil {
+			return err
+		}
+		if len(active) != 0 {
+			return ErrZTAPIWorkbenchRecoveryDenied
+		}
+		var history []ZTAPIWorkbenchFusedAttempt
+		if err := db.Select("hold", "retry_of", "retry_quote").Where("retry_of IN ?", batch).Find(&history).Error; err != nil {
+			return err
+		}
+		for _, previous := range history {
+			reserved, ok := byHold[previous.RetryOf]
+			if !ok || seen[previous.RetryOf] || previous.RetryOf == original.OperationID || previous.RetryQuote <= 0 {
+				return ErrZTAPIWorkbenchRecoveryDenied
+			}
+			seen[previous.RetryOf] = true
+			if len(seen) >= workbenchRecoveryMaxOutstanding || max(reserved, previous.RetryQuote) > room {
+				return ErrZTAPIWorkbenchRecoveryCap
+			}
+			room -= max(reserved, previous.RetryQuote)
+			var replacement ZTAPIRequestSettlement
+			query := db.Where("operation_id = ?", previous.Hold)
+			if locked {
+				query = query.Clauses(clause.Locking{Strength: "UPDATE"})
+			}
+			if err := query.Take(&replacement).Error; err != nil || replacement.UserID != original.UserID || !workbenchRecoveryTerminal(replacement) {
+				return ErrZTAPIWorkbenchRecoveryDenied
+			}
+		}
+	}
 	var priorRetries []ZTAPIWorkbenchFusedAttempt
-	if err := tx.Where("task_id = ? AND retry_of <> ''", a.TaskID).Limit(2).Find(&priorRetries).Error; err != nil {
+	if err := db.Where("task_id = ? AND retry_of <> ''", original.WorkbenchTaskID).Limit(2).Find(&priorRetries).Error; err != nil {
 		return err
 	}
 	if len(priorRetries) >= 2 {
 		return ErrZTAPIWorkbenchRecoveryCap
 	}
-	room := a.RetryCap
+	advisory := cap == 0
+	if advisory {
+		cap = ZTAPIWorkbenchMaxRetryCap
+	}
+	if cap <= 0 || cap > ZTAPIWorkbenchMaxRetryCap {
+		return ErrZTAPIWorkbenchRecoveryCap
+	}
+	var spent int64
 	for _, previous := range priorRetries {
-		if previous.RetryOf == a.RetryOf {
+		if previous.RetryOf == original.OperationID {
 			return ErrZTAPIWorkbenchRecoveryDenied
 		}
-		if a.RetryCap > previous.RetryCap {
+		if previous.RetryCap <= 0 || previous.RetryCap > ZTAPIWorkbenchMaxRetryCap || previous.RetryQuote <= 0 || previous.RetryQuote > previous.RetryCap {
+			return ErrZTAPIWorkbenchRecoveryDenied
+		}
+		if advisory {
+			cap = min(cap, previous.RetryCap)
+		}
+		if cap > previous.RetryCap {
 			return ErrZTAPIWorkbenchRecoveryCap
 		}
-		room -= previous.RetryQuote
+		spent += previous.RetryQuote
 	}
-	if row.ReservedQuota > room {
+	if quote > cap-spent {
 		return ErrZTAPIWorkbenchRecoveryCap
+	}
+	return nil
+}
+
+// The recovery owner is locked before the task. All fused history reads are
+// after that lock; immutable links cannot be inserted by another paid retry.
+func authorizeWorkbenchRecoveryTx(tx *gorm.DB, a *ZTAPIWorkbenchFusedAttempt, owner ZTAPIWorkbenchRecoveryOwner, row ZTAPIRequestSettlement) error {
+	original, err := ztapiSettlementLock(tx, a.RetryOf)
+	if err != nil {
+		return ErrZTAPIWorkbenchRecoveryDenied
+	}
+	if original.UserID != row.UserID || original.TokenID != row.TokenID || original.PublicModel != row.PublicModel ||
+		original.WorkbenchTaskID != row.WorkbenchTaskID || original.WorkbenchMessages != row.WorkbenchMessages ||
+		original.WorkbenchBodySHA256 != row.WorkbenchBodySHA256 {
+		return ErrZTAPIWorkbenchRecoveryDenied
+	}
+	prior, err := workbenchRecoverySource(tx, *original)
+	if err != nil || prior.TaskID != a.TaskID || prior.StepID != a.StepID {
+		return ErrZTAPIWorkbenchRecoveryDenied
+	}
+	if err := workbenchRecoveryRoom(tx, owner, *original, row.ReservedQuota, a.RetryCap, true); err != nil {
+		return err
 	}
 	a.RetryQuote = row.ReservedQuota
 	return tx.Model(&ZTAPIWorkbenchRecoveryOwner{}).Where("user_id = ?", owner.UserID).
 		Updates(map[string]any{"original": a.RetryOf, "replacement": a.Hold}).Error
+}
+
+// ZTAPIWorkbenchRecoveryEligible is advisory only. It never creates an owner,
+// reserves funds or locks rows. Admission rechecks the actual quote and cap.
+func ZTAPIWorkbenchRecoveryEligible(ctx context.Context, row ZTAPIRequestSettlement) bool {
+	if DB == nil || row.UserID <= 0 || row.Status != ZTAPISettlementPending {
+		return false
+	}
+	return DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		var original ZTAPIRequestSettlement
+		if err := tx.Where("operation_id = ?", row.OperationID).Take(&original).Error; err != nil ||
+			original.UserID != row.UserID || original.TokenID != row.TokenID || original.WorkbenchTaskID != row.WorkbenchTaskID {
+			return ErrZTAPIWorkbenchRecoveryDenied
+		}
+		if _, err := workbenchRecoverySource(tx, original); err != nil {
+			return err
+		}
+		owner := ZTAPIWorkbenchRecoveryOwner{UserID: original.UserID}
+		if err := tx.Where("user_id = ?", original.UserID).Take(&owner).Error; err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
+			return err
+		}
+		return workbenchRecoveryRoom(tx, owner, original, original.ReservedQuota, 0, false)
+	}, &sql.TxOptions{ReadOnly: true}) == nil
 }

@@ -96,6 +96,16 @@ func TestWorkbenchFusedRealStores(t *testing.T) {
 	t.Run("failed-subscribe", func(t *testing.T) { testWorkbenchFailedSubscribe(t, fixture) })
 	t.Run("rc70-reject-image", func(t *testing.T) { testWorkbenchRC70RejectImage(t, fixture) })
 	testWorkbenchFusedLoopback(t, fixture)
+	t.Run("mixed-collation-recovery-owner", func(t *testing.T) {
+		testWorkbenchRecoveryOwner(t, func(t *testing.T, route m2MediaRoute) m2MediaFixture {
+			f := fixture(t, route)
+			require.NoError(t, f.db.Exec("ALTER TABLE ztapi_workbench_fused_attempts MODIFY hold VARCHAR(36) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL, MODIFY retry_of VARCHAR(36) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT ''").Error)
+			require.NoError(t, f.db.Exec("ALTER TABLE ztapi_request_settlements MODIFY operation_id VARCHAR(64) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci NOT NULL").Error)
+			var count int64
+			require.ErrorContains(t, f.db.Raw("SELECT count(*) FROM ztapi_request_settlements s JOIN ztapi_workbench_fused_attempts f ON s.operation_id=f.retry_of").Scan(&count).Error, "1267")
+			return f
+		})
+	})
 	for _, mode := range []string{"same", "distinct"} {
 		t.Run("mixed-collation-parent-"+mode, func(t *testing.T) {
 			testWorkbenchFusedLoopback(t, func(t *testing.T, route m2MediaRoute) m2MediaFixture {
