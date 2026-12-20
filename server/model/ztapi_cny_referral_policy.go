@@ -60,6 +60,39 @@ func EvaluateZTAPICNYReferralMargin(gate ZTAPIReferralPriceGateInput, policy ZTA
 	rate, rateErr := decimal.NewFromString(policy.CNYPerUnit)
 	alipay, hasAlipay := policy.FeeBPS["alipay"]
 	wxpay, hasWechat := policy.FeeBPS["wxpay"]
+	if gate.profitFX.IsPositive() {
+		// New catalogue publication and referral admission share the same
+		// worst-case 6% fee + 5% grant + 5% principal commission floor.
+		if rateErr != nil || !rate.Equal(decimal.NewFromInt(7)) || !hasAlipay || alipay != 600 || len(policy.FeeBPS) != 1 && !(len(policy.FeeBPS) == 2 && hasWechat && wxpay > 0 && wxpay <= 600) || !ztapiFXRateInRange(fx) {
+			return decimal.Zero, ErrZTAPIReferralNotReady
+		}
+		gate.profitFX = decimal.Max(gate.profitFX, fx)
+		verdict, err := EvaluateZTAPIReferralPriceGate(gate)
+		if err != nil || !verdict.Allowed {
+			return decimal.Zero, ErrZTAPIReferralNotReady
+		}
+		minimum := decimal.NewFromInt(100)
+		for _, item := range gate.Items {
+			bucket, err := ztapiProfitBucket(item, gate.profitFX)
+			if err != nil {
+				return decimal.Zero, ErrZTAPIReferralNotReady
+			}
+			if sale, ok := gate.profitSales[item.Key]; ok {
+				bucket.SaleU = sale
+			}
+			cost, _ := ztapiProfitDecimal(bucket.CostU)
+			sale, _ := ztapiProfitDecimal(bucket.SaleU)
+			if cost.IsZero() && sale.IsZero() {
+				continue
+			}
+			pct, pass := ZTAPIProfitPercent(cost, sale, gate.profitFX)
+			if !pass {
+				return pct.Shift(-2), ErrZTAPIReferralNotReady
+			}
+			minimum = decimal.Min(minimum, pct)
+		}
+		return minimum.Shift(-2), nil
+	}
 	if err != nil || !report.Allowed || rateErr != nil || !rate.IsPositive() || !fx.IsPositive() || !hasAlipay || !hasWechat || len(policy.FeeBPS) != 2 || alipay <= 0 || wxpay <= 0 || alipay >= 8500 || wxpay >= 8500 {
 		return decimal.Zero, ErrZTAPIReferralNotReady
 	}
@@ -146,7 +179,17 @@ func ProductionZTAPICNYReferralPolicy(ctx context.Context, at time.Time) (ZTAPIC
 		return ZTAPICNYReferralPolicy{}, ErrZTAPIReferralNotReady
 	}
 	methods := strings.Split(os.Getenv("ZTAPI_CNY_TOPUP_METHODS"), ",")
-	if len(methods) != 2 || methods[0] == methods[1] || (methods[0] != "alipay" && methods[0] != "wxpay") || (methods[1] != "alipay" && methods[1] != "wxpay") {
+	if len(methods) != len(policy.FeeBPS) || len(methods) < 1 || len(methods) > 2 {
+		return ZTAPICNYReferralPolicy{}, ErrZTAPIReferralNotReady
+	}
+	seen := map[string]bool{}
+	for _, method := range methods {
+		if method != "alipay" && method != "wxpay" || seen[method] || policy.FeeBPS[method] <= 0 {
+			return ZTAPICNYReferralPolicy{}, ErrZTAPIReferralNotReady
+		}
+		seen[method] = true
+	}
+	if !seen["alipay"] {
 		return ZTAPICNYReferralPolicy{}, ErrZTAPIReferralNotReady
 	}
 	input, blockers, err := ProductionZTAPIReferralReadiness(ctx, DB, at)

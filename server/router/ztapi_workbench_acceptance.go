@@ -170,7 +170,7 @@ func (p workbenchAcceptancePolicy) readUsableModelSnapshot(c *gin.Context, id, g
 			if !found {
 				return nil
 			}
-			pin = p.pinForQianxingRuntime(pairs, pub)
+			pin = p.pinForQianxingRuntime(c.Request.Context(), pairs, pub)
 			ok = pin.Model != ""
 		}
 	}

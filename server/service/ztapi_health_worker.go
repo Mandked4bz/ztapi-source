@@ -892,6 +892,17 @@ func productionZTAPIProbeTargetForProtocol(ctx context.Context, db *gorm.DB, id 
 	if snapshot.ModelConfigID != id || snapshot.ModelVersion != c.Version || snapshot.SourceModel != c.SourceModel || snapshot.PublicName != c.PublicNameValue() || len(snapshot.Groups()) == 0 || len(snapshot.ChannelIDs()) == 0 {
 		return target, false, nil
 	}
+	activeID := snapshot.ID
+	base, err := model.VerifiedZTAPIProfitBase(tx, &snapshot)
+	if err != nil {
+		return target, false, nil
+	}
+	if base.ID != activeID {
+		// Health probes validate the unchanged procurement evidence; their
+		// generation and publication fence still bind the current snapshot.
+		snapshot = *base
+		snapshot.ID = activeID
+	}
 	modality := model.ZTAPIModelModality(c.SourceModel)
 	var price model.ZTAPIModelPriceSource
 	err = tx.First(&price, snapshot.PriceSourceID).Error

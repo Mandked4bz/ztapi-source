@@ -98,6 +98,17 @@ func ZTAPIReferralCatalogIdentity(ctx context.Context, db *gorm.DB) (string, []s
 		if config.PublicationSnapshotID <= 0 || snap.ModelConfigID != config.ID || snap.ModelVersion != config.Version {
 			return "", nil, ErrZTAPIReferralNotReady
 		}
+		if snap.PricePolicy == ztapiProfitSnapshotPolicy || snap.ProfitEvidenceJSON != "" || snap.ProfitEvidenceMAC != "" {
+			base, proof, err := verifiedZTAPIProfitSnapshot(db, &snap)
+			if err != nil {
+				return "", nil, err
+			}
+			// The reviewed fingerprint still pins every non-price attribute.
+			// Only the three fields written by the signed pointer transaction
+			// are normalized back to the original catalogue.
+			config.PublicationSnapshotID, config.Version, config.UpdatedAt = base.ID, base.ModelVersion, proof.BaseUpdatedAt
+			snap = *base
+		}
 		item := line{Config: config, Snapshot: snap}
 		sourceID := snap.PriceSourceID
 		seen := map[int64]bool{}
@@ -289,6 +300,17 @@ func ProductionZTAPIReferralReadiness(ctx context.Context, db *gorm.DB, at time.
 		}
 	}
 	input.PriceGate = gate
+	// The paired release enables the new price gate with the shared signing
+	// key. Older installations without that rollout retain the stricter
+	// historical policy and cannot issue or admit new profit snapshots.
+	if os.Getenv("ZTAPI_PROFIT_PUBLICATION_HMAC") != "" {
+		if _, err := ztapiProfitPublicationMAC(""); err != nil {
+			return input, []string{"verified_profit_key_unavailable"}, err
+		}
+		if err := attachZTAPIProfitGate(ctx, db, &input.PriceGate); err != nil {
+			return input, []string{"verified_profit_prices_or_fx_unavailable"}, err
+		}
+	}
 	input.FinanceReady = proof.FinanceCapability == "referral-v1" && ZTAPIReferralFinanceCapabilityCheck != nil && ZTAPIReferralFinanceCapabilityCheck(ctx)
 	input.PlatformFeeKnown = proof.PlatformFeeKnown
 	input.PlatformFeeEvidence = strings.TrimSpace(proof.PlatformFeeEvidence)

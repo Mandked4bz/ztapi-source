@@ -92,9 +92,25 @@ func (p workbenchAcceptancePolicy) qianxingAfterPin(row model.ZTAPIModelPublicat
 	return pin
 }
 
-func (p workbenchAcceptancePolicy) pinForQianxingRuntime(pairs map[string]model.ZTAPIWorkbenchQianxingPair, pub model.ZTAPIRuntimePublication) WorkbenchAcceptanceModel {
-	if pair, ok := pairs[pub.PublicName]; ok && pair.After.ID == pub.SnapshotID {
-		return p.qianxingAfterPin(pair.After, pub.PriceSourceVersion)
+func (p workbenchAcceptancePolicy) pinForQianxingRuntime(ctx context.Context, pairs map[string]model.ZTAPIWorkbenchQianxingPair, pub model.ZTAPIRuntimePublication) WorkbenchAcceptanceModel {
+	if pair, ok := pairs[pub.PublicName]; ok {
+		if pair.After.ID == pub.SnapshotID {
+			return p.qianxingAfterPin(pair.After, pub.PriceSourceVersion)
+		}
+		var row model.ZTAPIModelPublicationSnapshot
+		db := model.ZTAPIWorkbenchCatalogReadDB(ctx)
+		if err := db.First(&row, pub.SnapshotID).Error; err != nil {
+			return WorkbenchAcceptanceModel{}
+		}
+		base, err := model.VerifiedZTAPIProfitBase(db, &row)
+		if err != nil {
+			return WorkbenchAcceptanceModel{}
+		}
+		if base.ID == pair.After.ID {
+			// Reuse only the original audited execution/vision pin. Runtime
+			// pricing and the hold continue to bind the actual new snapshot.
+			return p.qianxingAfterPin(pair.After, pub.PriceSourceVersion)
+		}
 	}
 	return p.models[pub.PublicName]
 }
@@ -120,7 +136,7 @@ func (p workbenchAcceptancePolicy) readActiveQianxingPins(c *gin.Context) (map[s
 	}
 	pins := make(map[string]WorkbenchAcceptanceModel, len(runtime))
 	for name, pub := range runtime {
-		if pin := p.pinForQianxingRuntime(pairs, pub); pin.Model != "" && slices.Contains(pub.AllowedChannelIDs, pin.ChannelID) {
+		if pin := p.pinForQianxingRuntime(c.Request.Context(), pairs, pub); pin.Model != "" && slices.Contains(pub.AllowedChannelIDs, pin.ChannelID) {
 			pins[name] = pin
 		}
 	}
@@ -158,7 +174,7 @@ func (p workbenchAcceptancePolicy) authorizeTransitionHold(c *gin.Context, key *
 	if row.FinalAttempt != 0 || key.ExpiredTime <= time.Now().Unix() || !pair.AllowsFrozen(c.Request.Context(), price.WorkbenchSnapshotID) {
 		return nil, http.StatusConflict
 	}
-	frozen, err := pair.FrozenSnapshot(price.WorkbenchSnapshotID)
+	frozen, baseID, err := pair.FrozenSnapshotAt(c.Request.Context(), price.WorkbenchSnapshotID)
 	if err != nil || price.PublicationID != frozen.ModelConfigID || price.PublicName != frozen.PublicName ||
 		price.SourceModel != frozen.SourceModel || price.Version != frozen.ModelVersion || price.PriceSourceID != frozen.PriceSourceID ||
 		price.QianxingCostSourceID != frozen.QianxingCostSourceID || price.XcloudCostSourceID != frozen.XcloudCostSourceID ||
@@ -166,8 +182,8 @@ func (p workbenchAcceptancePolicy) authorizeTransitionHold(c *gin.Context, key *
 		return nil, http.StatusConflict
 	}
 	pin := p.models[key.ModelLimits]
-	if frozen.ID == pair.After.ID {
-		pin = p.qianxingAfterPin(frozen, price.PriceSourceVersion)
+	if baseID == pair.After.ID {
+		pin = p.qianxingAfterPin(pair.After, price.PriceSourceVersion)
 	}
 	if pin.Execution == nil || pin.SnapshotID > frozen.ID || pin.Version > frozen.ModelVersion ||
 		!slices.Equal(price.AllowedChannelIDs, []int{pin.ChannelID}) || (pin.Execution.ClientProtocol == "messages") != messages ||

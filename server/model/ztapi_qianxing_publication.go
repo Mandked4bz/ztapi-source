@@ -42,6 +42,13 @@ func ValidateZTAPIQianxingFrozenRoute(public, source, physical, origin string, c
 // Keep legacy policy checks on the immutable publication that originally
 // authorized these prices, never on a caller-supplied set of replacement rates.
 func ztapiQianxingRetailSnapshot(db *gorm.DB, row *ZTAPIModelPublicationSnapshot) (*ZTAPIModelPublicationSnapshot, error) {
+	if row.PricePolicy == ztapiProfitSnapshotPolicy || row.ProfitEvidenceJSON != "" || row.ProfitEvidenceMAC != "" {
+		base, _, err := verifiedZTAPIProfitSnapshot(db, row)
+		if err != nil {
+			return nil, err
+		}
+		return ztapiQianxingRetailSnapshot(db, base)
+	}
 	if row.QianxingCostSourceID == 0 && row.QianxingRetailSnapshotID == 0 {
 		return row, nil
 	}

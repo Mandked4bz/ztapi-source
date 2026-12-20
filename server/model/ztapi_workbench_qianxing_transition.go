@@ -129,7 +129,7 @@ func LoadZTAPIWorkbenchQianxingPairs(ctx context.Context, digest string) (map[st
 // Resolve the owned frozen route, but only while the catalog still points at
 // this exact audited pair. An unrelated republish or unpublish is not a rollback.
 func (p ZTAPIWorkbenchQianxingPair) AllowsFrozen(ctx context.Context, snapshotID int64) bool {
-	if snapshotID <= 0 || (snapshotID != p.Before.ID && snapshotID != p.After.ID) {
+	if snapshotID <= 0 {
 		return false
 	}
 	var cfg ZTAPIModelConfig
@@ -138,15 +138,44 @@ func (p ZTAPIWorkbenchQianxingPair) AllowsFrozen(ctx context.Context, snapshotID
 		return false
 	}
 	if cfg.Published {
-		return cfg.PublicationSnapshotID == p.After.ID && cfg.Version == p.After.ModelVersion ||
-			cfg.PublicationSnapshotID == p.Before.ID && cfg.Version == p.Before.ModelVersion && p.Before.ID > 0
+		active, activeRoot, err := p.FrozenSnapshotAt(ctx, cfg.PublicationSnapshotID)
+		if err != nil || active.ModelVersion != cfg.Version {
+			return false
+		}
+		frozen, rootID, err := p.FrozenSnapshotAt(ctx, snapshotID)
+		if err != nil {
+			return false
+		}
+		if snapshotID == p.Before.ID || snapshotID == p.After.ID {
+			return true
+		}
+		// A signed price-only successor is usable for an owned in-flight
+		// hold only on its audited route lineage and at or before the active
+		// version; unrelated channel republication is not accepted.
+		return rootID == activeRoot && frozen.ModelVersion <= cfg.Version && frozen.ID <= active.ID
 	}
-	if p.Before.ID != 0 || p.After.PublicName != "zt-gpt-6.3-astra" || cfg.PublicationSnapshotID != 0 || cfg.Version != p.After.ModelVersion+1 {
+	if snapshotID != p.After.ID || p.Before.ID != 0 || p.After.PublicName != "zt-gpt-6.3-astra" || cfg.PublicationSnapshotID != 0 || cfg.Version != p.After.ModelVersion+1 {
 		return false
 	}
 	var audit int64
 	return db.Model(&ZTAPIAuditEvent{}).Where("model_config_id = ? AND version = ? AND action = ?", cfg.ID, cfg.Version,
 		"model.qianxing_rollback_20261215").Count(&audit).Error == nil && audit == 1
+}
+
+func (p ZTAPIWorkbenchQianxingPair) FrozenSnapshotAt(ctx context.Context, id int64) (ZTAPIModelPublicationSnapshot, int64, error) {
+	if row, err := p.FrozenSnapshot(id); err == nil {
+		return row, row.ID, nil
+	}
+	var row ZTAPIModelPublicationSnapshot
+	db := workbenchCatalogDB(ctx)
+	if id <= 0 || db.First(&row, id).Error != nil {
+		return row, 0, ErrZTAPIModelNotPublic
+	}
+	base, err := VerifiedZTAPIProfitBase(db, &row)
+	if err != nil || base.ID == row.ID || (base.ID != p.Before.ID && base.ID != p.After.ID) {
+		return row, 0, ErrZTAPIModelNotPublic
+	}
+	return row, base.ID, nil
 }
 
 func ZTAPIWorkbenchFrozenDirectChannel(ctx context.Context, row ZTAPIModelPublicationSnapshot, group string, channelID int) (*Channel, error) {

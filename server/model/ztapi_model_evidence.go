@@ -943,6 +943,8 @@ type ZTAPIModelPublicationSnapshot struct {
 	XcloudCostSourceID        int64   `json:"-" gorm:"not null;default:0"`
 	QianxingCostSourceID      int64   `json:"-" gorm:"not null;default:0"`
 	QianxingRetailSnapshotID  int64   `json:"-" gorm:"not null;default:0"`
+	ProfitEvidenceJSON        string  `json:"-" gorm:"type:mediumtext"`
+	ProfitEvidenceMAC         string  `json:"-" gorm:"size:64"`
 	PricePolicy               string  `json:"price_policy" gorm:"size:32;not null;default:enterprise_40_margin"`
 	SaleMultiplier            string  `json:"sale_multiplier" gorm:"type:decimal(12,10);not null;default:1"`
 	TokenPriceRulesJSON       string  `json:"token_price_rules,omitempty" gorm:"column:token_price_rules_json;type:text"`
@@ -968,6 +970,10 @@ type ZTAPIModelPublicationSnapshot struct {
 func (snapshot *ZTAPIModelPublicationSnapshot) BeforeCreate(tx *gorm.DB) error {
 	if snapshot == nil {
 		return nil
+	}
+	if snapshot.PricePolicy == ztapiProfitSnapshotPolicy || snapshot.ProfitEvidenceJSON != "" || snapshot.ProfitEvidenceMAC != "" {
+		_, _, err := verifiedZTAPIProfitSnapshot(tx, snapshot)
+		return err
 	}
 	retail, err := ztapiQianxingRetailSnapshot(tx, snapshot)
 	if err != nil {
