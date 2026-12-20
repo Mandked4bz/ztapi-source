@@ -48,7 +48,7 @@ export function HomePage() {
 
   usePublicPageMeta({
     title: t('ZTAPI — Claude Code、Cursor、Codex 多协议直连 AI 网关'),
-    description: t('一套 API Key 直连 Claude Code、Cursor 与 Codex，原生兼容 OpenAI /v1、Anthropic /v1/messages、Responses 与 Gemini /v1beta，配套免费 ZTAPI 桌面工作台，按实际结算用量透明计费。支持支付宝扫码直充（1 U = ¥7）与 USDT 充值赠 5% 额度。'),
+    description: t('一套 API Key 直连 Claude Code、Cursor 与 Codex，原生兼容 OpenAI /v1、Anthropic /v1/messages、Responses 与 Gemini /v1beta，配套免费 ZTAPI 桌面工作台，按实际结算用量透明计费。全场充值即赠 5% 额度 · 支持支付宝扫码直充（1 U = ¥7）与 USDT。'),
     canonicalPath: '/',
   });
 
@@ -152,9 +152,14 @@ export function HomePage() {
             <Gift aria-hidden="true" size={28} />
             <div>
               <p className="section-kicker">{t('充值与售后保障')}</p>
-              <h2>{t('USDT 充值即赠 5% 使用额度')}</h2>
-              <p>{t('USDT 自动充值即赠 5% 可用额度（如充 10 U 到账 10.5 U），链上确认自动入账')}</p>
-              {runtimeStatus?.alipay_topup_cny_per_u !== undefined && <p>{t('支持支付宝扫码直充（1 U = ¥{{rate}}），支付确认后即时到账。', { rate: runtimeStatus.alipay_topup_cny_per_u })}</p>}
+              {runtimeStatus?.alipay_topup_cny_per_u !== undefined && runtimeStatus.alipay_topup_bonus_divisor === 20 ? <>
+                <h2>{t('充值即赠 5% 使用额度')}</h2>
+                <p>{t('支付宝扫码直充（1 U = ¥{{rate}}）与 USDT 自动充值同享 5% 额外赠送额度（如充 10 U 实际到账 10.5 U），支付确认后自动入账。', { rate: runtimeStatus.alipay_topup_cny_per_u })}</p>
+              </> : <>
+                <h2>{t('USDT 充值即赠 5% 使用额度')}</h2>
+                <p>{t('USDT 自动充值即赠 5% 可用额度（如充 10 U 到账 10.5 U），链上确认自动入账')}</p>
+                {runtimeStatus?.alipay_topup_cny_per_u !== undefined && <p>{t('支持支付宝扫码直充（1 U = ¥{{rate}}），支付确认后即时到账。', { rate: runtimeStatus.alipay_topup_cny_per_u })}</p>}
+              </>}
             </div>
             <div className="topup-promotion__actions">
               <Link className="button-link button-link--primary" to="/register">

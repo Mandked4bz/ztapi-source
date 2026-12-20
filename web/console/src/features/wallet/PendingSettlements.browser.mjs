@@ -46,14 +46,14 @@ try {
         case '/api/user/topup/info': return respond({ enable_usdt_trc20_topup: true,
           usdt_trc20_network: 'tron-mainnet', usdt_trc20_asset: 'USDT', usdt_trc20_min_topup: 10, usdt_trc20_order_ttl_seconds: 600 });
         case '/api/user/topup/self': return respond({ page: 1, page_size: 5, total: 0, items: [] });
-        case '/api/user/topup/cny/info': return respond(cnyEnabled ? { enabled: true, min_cny: '10.00', max_cny: '2000.00', cny_per_u: '7', methods: ['alipay'] } : { enabled: false });
+        case '/api/user/topup/cny/info': return respond(cnyEnabled ? { enabled: true, min_cny: '10.00', max_cny: '2000.00', cny_per_u: '7', methods: ['alipay'], bonus_divisor: 20 } : { enabled: false });
         case '/api/user/topup/cny/orders': {
           if (route.request().method() === 'POST') {
             const body = route.request().postDataJSON();
             assert.equal(body.amount_cny, '12.37');
             assert.equal(body.method, 'alipay');
             assert.match(body.idempotency_key, /^[a-f0-9-]{36}$/);
-            cnyOrder = { order_no: 'CNY-fixture-browser', amount_cny: '12.37', credit_u: '1.76714', method: 'alipay',
+            cnyOrder = { order_no: 'CNY-fixture-browser', amount_cny: '12.37', credit_u: '1.85549', principal_u: '1.76714', bonus_u: '0.08835', method: 'alipay',
               status: 'pending', checkout_url: qrOnly ? '' : 'https://checkout.example.test/synthetic',
               checkout_qr: qrOnly ? 'https://checkout.example.test/qr' : '', created_at: Date.now() / 1000 };
             return respond(cnyOrder);
@@ -146,16 +146,20 @@ try {
     await assertPendingBelow(page.getByRole('region', { name: '支付宝', exact: true }));
     const cny = page.getByRole('region', { name: '支付宝', exact: true });
     await cny.getByRole('button', { name: '¥70 (10 U)' }).click();
-    await expect(cny.getByText('支付 ¥70.00，实际到账 10.00 U')).toBeVisible();
+    await expect(cny.getByText('支付宝充值额外赠送 5%')).toBeVisible();
+    await expect(cny.getByText('支付 ¥70.00，实际到账 10.50 U（含赠送 0.50 U）')).toBeVisible();
+    await cny.getByText('支付 ¥70.00，实际到账 10.50 U（含赠送 0.50 U）').scrollIntoViewIfNeeded();
+    await page.screenshot({ path: path.join(evidence, `cny-bonus-${viewport.width}.png`) });
     await cny.getByLabel('充值金额').fill('12.37');
-    await expect(cny.getByText('支付 ¥12.37，实际到账 1.76714 U')).toBeVisible();
+    await expect(cny.getByText('支付 ¥12.37，实际到账 1.85549 U（含赠送 0.08835 U）')).toBeVisible();
     await expect(cny.getByText('退款请联系平台客服')).toHaveCount(0);
     await expect(cny.locator('a[href*="t.me/gan66"]')).toHaveCount(0);
     await expect(page.getByLabel('充值数量')).toBeHidden();
     await expect(cny.getByLabel('充值金额')).toHaveValue('12.37');
     await cny.getByRole('button', { name: '创建充值订单' }).click();
     await expect(cny.getByText('¥12.37', { exact: true })).toBeVisible();
-    await expect(cny.getByText('1.76714 U', { exact: true })).toBeVisible();
+    await expect(cny.getByText('1.85549 U', { exact: true })).toBeVisible();
+    await expect(cny.getByText('其中赠送 0.08835 U')).toBeVisible();
     const checkout = cny.getByRole('link', { name: '打开收银台页面' });
     const qr = cny.getByRole('img', { name: '付款二维码' });
     if (qrOnly) {

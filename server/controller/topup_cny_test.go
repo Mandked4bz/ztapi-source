@@ -145,10 +145,10 @@ func TestCNYNoticeAcknowledgesOnlyDurableMatchingPayment(t *testing.T) {
 	require.Equal(t, "success", notify(service.CNYTradeRefund, "10.00", "alipay", true).Body.String())
 	require.Equal(t, 3, checks)
 	require.NoError(t, db.First(&user, user.Id).Error)
-	require.Equal(t, int(order.Quota), user.Quota)
+	require.Equal(t, int(order.Quota+order.BonusQuota), user.Quota)
 	var ledgerRows int64
 	require.NoError(t, db.Model(&model.BalanceLedger{}).Where("user_id = ?", user.Id).Count(&ledgerRows).Error)
-	require.EqualValues(t, 1, ledgerRows)
+	require.EqualValues(t, 2, ledgerRows)
 	require.NoError(t, db.First(&order, order.ID).Error)
 	require.Equal(t, model.CNYTopUpPaid, order.State)
 	require.Empty(t, order.CheckoutQR)
@@ -166,5 +166,5 @@ func TestCNYNoticeAcknowledgesOnlyDurableMatchingPayment(t *testing.T) {
 	require.Equal(t, "success", notify(service.CNYTradeSuccess, "10.00", "alipay", true).Body.String())
 	require.Equal(t, "fail", notify(service.CNYTradeSuccess, "10.00", "alipay", false).Body.String())
 	require.NoError(t, db.Model(&model.BalanceLedger{}).Where("user_id = ?", user.Id).Count(&ledgerRows).Error)
-	require.EqualValues(t, 1, ledgerRows)
+	require.EqualValues(t, 2, ledgerRows)
 }

@@ -127,6 +127,7 @@ func GetStatus(c *gin.Context) {
 	}
 	if rate, ok := publicAlipayDisplayRate(); ok {
 		data["alipay_topup_cny_per_u"] = rate
+		data["alipay_topup_bonus_divisor"] = model.ActiveCNYTopUpBonusDivisor()
 	}
 	// 根据启用状态注入可选内容
 	if cs.ApiInfoEnabled {

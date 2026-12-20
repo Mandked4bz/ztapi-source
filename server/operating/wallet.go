@@ -140,3 +140,15 @@ func (p *wallet) reverseCNY(quota int64, cash decimal.Decimal) decimal.Decimal {
 	}
 	return uncertain
 }
+
+// A promotional reversal is not a cash refund or a usage event.
+func (p *wallet) reverseGift(quota int64) decimal.Decimal {
+	p.balance -= quota
+	p.gift = decimal.Min(decimal.Max(decimal.Zero, p.gift.Sub(decimal.NewFromInt(quota))), decimal.NewFromInt(max(p.balance, 0)))
+	if p.balance <= 0 {
+		uncertain := p.paid
+		p.paid, p.cny, p.offline = decimal.Zero, decimal.Zero, decimal.Zero
+		return uncertain
+	}
+	return decimal.Zero
+}

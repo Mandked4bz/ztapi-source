@@ -55,6 +55,7 @@ func stringPtr(s string) *string     { return &s }
 
 type basis struct {
 	quota, cash decimal.Decimal
+	cnyCash     decimal.Decimal
 	unverified  bool
 }
 
@@ -62,12 +63,15 @@ func (p *basis) add(b basis) {
 	if p.quota.IsNegative() && b.quota.IsPositive() {
 		remaining := decimal.Max(zero, b.quota.Add(p.quota))
 		b.cash = b.cash.Mul(remaining.DivRound(b.quota, 24)).Round(24)
+		b.cnyCash = b.cnyCash.Mul(remaining.DivRound(b.quota, 24)).Round(24)
 	}
 	p.quota = p.quota.Add(b.quota)
 	p.cash = p.cash.Add(b.cash).Round(24)
+	p.cnyCash = p.cnyCash.Add(b.cnyCash).Round(24)
 	p.unverified = p.unverified || b.unverified
 	if !p.quota.IsPositive() {
 		p.cash = zero
+		p.cnyCash = zero
 		p.unverified = p.quota.IsNegative()
 	}
 }
@@ -83,11 +87,13 @@ func (p *basis) take(q decimal.Decimal) basis {
 	// Bound scale after every allocation. Multiplying 24-place ratios without
 	// rounding grows integer coefficients on every request. Missing evidence is
 	// a persistent flag, never a tiny fraction that could round away.
-	b := basis{quota: q, cash: p.cash.Mul(ratio).Round(24), unverified: p.unverified || q.GreaterThan(available)}
+	b := basis{quota: q, cash: p.cash.Mul(ratio).Round(24), cnyCash: p.cnyCash.Mul(ratio).Round(24), unverified: p.unverified || q.GreaterThan(available)}
 	p.quota = p.quota.Sub(available)
 	p.cash = p.cash.Sub(b.cash).Round(24)
+	p.cnyCash = p.cnyCash.Sub(b.cnyCash).Round(24)
 	if p.quota.IsZero() {
 		p.cash = zero
+		p.cnyCash = zero
 		p.unverified = false
 	}
 	return b
@@ -643,6 +649,7 @@ func Calculate(s Snapshot, facts []Fact, month string, now time.Time) (Report, e
 	}
 	rows := append([]Ledger(nil), s.Ledgers...)
 	sort.Slice(rows, func(i, j int) bool { return rows[i].ID < rows[j].ID })
+	cnyEntries := cnyLedgerEntries(s.CNYOrders, rows, r.funding, sourceCutoff, s.QuotaPerUnit)
 	openingSeen := map[int]bool{}
 	for _, l := range rows {
 		refs := []struct {
@@ -657,6 +664,9 @@ func Calculate(s Snapshot, facts []Fact, month string, now time.Time) (Report, e
 			}{fmt.Sprintf("opening:%d", l.UserID), l.BalanceBefore})
 		}
 		for _, target := range refs {
+			if _, native := cnyEntries[l.ID]; native && target.ref == fmt.Sprintf("ledger:%d", l.ID) {
+				continue
+			}
 			f, ok := r.funding[target.ref]
 			v, valid := f.Payload.(Funding)
 			if !ok || !valid || v.Kind != "cash" || target.q <= 0 || !r.inMonth(time.Unix(v.ReceivedAt, 0)) {
@@ -689,6 +699,7 @@ func Calculate(s Snapshot, facts []Fact, month string, now time.Time) (Report, e
 			r.issue("ledger_gap", fmt.Sprintf("ledger:%d", l.ID), l.UserID)
 			pool.quota = decimal.NewFromInt(l.BalanceBefore)
 			pool.cash = zero
+			pool.cnyCash = zero
 			pool.unverified = !pool.quota.IsZero()
 			r.unknownRevenue = true
 		}
@@ -698,6 +709,10 @@ func Calculate(s Snapshot, facts []Fact, month string, now time.Time) (Report, e
 			r.holds[l.RequestID] = h
 		}
 		q := decimal.NewFromInt(l.Delta)
+		if entry, ok := cnyEntries[l.ID]; ok {
+			r.applyCNYLedger(pool, l, entry)
+			continue
+		}
 		switch l.SourceType {
 		case "usdt_topup_settlement":
 			p, ok := payments[l.RequestID]

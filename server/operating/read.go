@@ -134,7 +134,7 @@ func (b *book) read(tx *gorm.DB) error {
 				Where("u.status = ? AND t.status = ? AND u.settled_at <= ?", model.USDTTopUpStatusSettled, common.TopUpStatusSuccess, b.window.cutoff.Unix()), &deposits)
 		},
 		func() error {
-			return load(tx.Select("order_no", "user_id", "pay_fen", "quota", "cny_per_unit", "paid_at", "refund_held_at").
+			return load(tx.Select("order_no", "user_id", "pay_fen", "quota", "bonus_quota", "cny_per_unit", "paid_at", "refund_held_at").
 				Where("state IN ? AND paid_at > 0 AND paid_at <= ? AND created_at <= ?",
 					[]string{model.CNYTopUpPaid, model.CNYTopUpRefundHold, model.CNYTopUpRefunded}, b.window.cutoff.Unix(), b.window.cutoff.Unix()), &cnyDeposits)
 		},
@@ -224,6 +224,8 @@ func (b *book) read(tx *gorm.DB) error {
 	funded := make(map[reqKey]bool)
 	cnyFunded := make(map[reqKey]decimal.Decimal)
 	cnyReversed := make(map[reqKey]int64)
+	cnyBonusFunded := make(map[reqKey]bool)
+	cnyBonusReversed := make(map[reqKey]bool)
 	c := &b.report.Coverage
 	uncertain := func(amount decimal.Decimal) { c.UnrecognizedPaidBasis = c.UnrecognizedPaidBasis.Add(amount) }
 	if err := replayPages(reportPageSize, reportRowLimit, func(after, size int) ([]ledgerEntry, error) {
@@ -294,6 +296,17 @@ func (b *book) read(tx *gorm.DB) error {
 			} else {
 				w.credit(l.Delta, decimal.Zero, false)
 			}
+		case l.SourceType == model.CNYBonusSource && l.Delta > 0:
+			d, ok := cnyPaid[key]
+			if !ok || !cnyFunded[key].IsPositive() || cnyBonusFunded[key] ||
+				d.BonusQuota != l.Delta || d.BonusQuota != d.Quota/model.CNYTopUpBonusDivisor ||
+				d.PaidAt != l.CreatedAt.Unix() || l.IdempotencyKey != model.CNYBonusSource+":"+d.OrderNo {
+				w.credit(l.Delta, decimal.Zero, false)
+				b.report.Coverage.LedgerDiscontinuities++
+				break
+			}
+			cnyBonusFunded[key] = true
+			w.credit(l.Delta, decimal.Zero, true)
 		case l.SourceType == model.CNYRefundSource && l.Delta < 0:
 			d, ok := cnyPaid[key]
 			if !ok || !cnyFunded[key].IsPositive() || d.RefundHeldAt != l.CreatedAt.Unix() ||
@@ -313,6 +326,17 @@ func (b *book) read(tx *gorm.DB) error {
 			} else {
 				w.take(-l.Delta)
 			}
+		case l.SourceType == model.CNYBonusRefundSource && l.Delta < 0:
+			d, ok := cnyPaid[key]
+			if !ok || !cnyBonusFunded[key] || cnyBonusReversed[key] || cnyReversed[key] != d.Quota ||
+				d.BonusQuota != -l.Delta || d.RefundHeldAt != l.CreatedAt.Unix() ||
+				l.IdempotencyKey != model.CNYBonusRefundSource+":"+d.OrderNo {
+				uncertain(w.take(-l.Delta).paid)
+				b.report.Coverage.LedgerDiscontinuities++
+				break
+			}
+			cnyBonusReversed[key] = true
+			uncertain(w.reverseGift(-l.Delta))
 		case l.SourceType == model.BalanceLedgerSourceAdmin && class[l.ID] == model.FundingOfflinePaid && !isInternal:
 			u := toU(decimal.NewFromInt(l.Delta))
 			b.receipt(l.CreatedAt, u, true)

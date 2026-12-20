@@ -99,6 +99,7 @@ export interface RuntimeStatus {
   quota_per_unit: number;
   usd_exchange_rate?: number;
   alipay_topup_cny_per_u?: number;
+  alipay_topup_bonus_divisor?: number;
   display_fx?: DisplayFXReference;
 }
 
@@ -1148,6 +1149,8 @@ export function parseRuntimeStatus(value: unknown): RuntimeStatus {
       ? { usd_exchange_rate: value.usd_exchange_rate } : {}),
     ...(finiteNumber(value.alipay_topup_cny_per_u) && value.alipay_topup_cny_per_u >= 0.01 && value.alipay_topup_cny_per_u <= 100
       ? { alipay_topup_cny_per_u: value.alipay_topup_cny_per_u } : {}),
+    ...(value.alipay_topup_bonus_divisor === 20 || value.alipay_topup_bonus_divisor === 0
+      ? { alipay_topup_bonus_divisor: value.alipay_topup_bonus_divisor } : {}),
   };
 }
 

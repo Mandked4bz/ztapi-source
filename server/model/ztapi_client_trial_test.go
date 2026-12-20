@@ -94,8 +94,9 @@ func TestZTAPIClientTrialExpiryWaitsForHoldAndRecoversOnce(t *testing.T) {
 
 func TestZTAPIClientTrialConfirmedDualPaymentPromotes(t *testing.T) {
 	t.Run("cny", func(t *testing.T) {
-		db, user, _, proof, now := cnyTestOrder(t)
+		db, user, order, proof, now := cnyTestOrder(t)
 		p := trialTestPolicy(t, db, user.Id)
+		require.NoError(t, db.Model(&user).Update("quota", 12345).Error)
 		require.ErrorIs(t, CheckZTAPIClientTrial(user.Id, false, "", false), ErrZTAPIClientTrialWorkbenchOnly)
 		invalid := proof
 		invalid.PaidFen--
@@ -107,6 +108,8 @@ func TestZTAPIClientTrialConfirmedDualPaymentPromotes(t *testing.T) {
 		require.NoError(t, db.First(&p, user.Id).Error)
 		require.Equal(t, now, p.PromotedAt.UTC())
 		require.NoError(t, CheckZTAPIClientTrial(user.Id, false, "", false))
+		require.NoError(t, db.First(&user, user.Id).Error)
+		require.EqualValues(t, 12345+order.Quota+order.BonusQuota, user.Quota)
 	})
 	t.Run("usdt", func(t *testing.T) {
 		db, user, _, transfer, now := setupUSDTSettlementTest(t, "usdt-trial-payer")

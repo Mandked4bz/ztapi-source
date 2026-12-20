@@ -119,3 +119,20 @@ it('offers exact integer-U presets within the limits and floors the estimated qu
   expect(screen.queryByRole('button', { name: '¥14.666 (2 U)' })).not.toBeInTheDocument();
   expect(screen.getByRole('button', { name: '¥73.33 (10 U)' })).toBeVisible();
 });
+
+it('previews both frozen buckets exactly and never adds a bonus to a legacy checkout', async () => {
+  const now = Date.now() / 1000;
+  vi.spyOn(apiClient, 'get').mockResolvedValue([
+    { order_no: 'CNY-legacy', method: 'alipay', status: 'pending', amount_cny: '70.00', credit_u: '10.000000', bonus_u: '0.000000', created_at: now },
+    { order_no: 'CNY-new', method: 'alipay', status: 'paid', amount_cny: '70.00', credit_u: '10.500000', bonus_u: '0.500000', created_at: now - 60 },
+  ]);
+  render(<CNYTopUp method="alipay" config={{ enabled: true, min_cny: '0.01', cny_per_u: '7', methods: ['alipay'], bonus_divisor: 20 }} quotaPerUnit={500000} onBalanceChange={onBalanceChange} />);
+  fireEvent.click(await screen.findByRole('button', { name: '¥70 (10 U)' }));
+  expect(screen.getByText('支付宝充值额外赠送 5%')).toBeVisible();
+  expect(screen.getByText('支付 ¥70.00，实际到账 10.50 U（含赠送 0.50 U）')).toBeVisible();
+  expect(await screen.findByText('10.000000 U')).toBeVisible();
+  expect(screen.getByText('10.500000 U')).toBeVisible();
+  expect(screen.getByText('其中赠送 0.500000 U')).toBeVisible();
+  fireEvent.change(screen.getByLabelText('充值金额'), { target: { value: '10.00' } });
+  expect(screen.getByText('支付 ¥10.00，实际到账 1.499998 U（含赠送 0.071428 U）')).toBeVisible();
+});

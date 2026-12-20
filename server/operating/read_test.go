@@ -122,6 +122,45 @@ func TestOperatingCNYCreditAndRefundAtFrozenRate(t *testing.T) {
 	require.Equal(t, "15.6", result.Totals.OnlineCashInU.String(), "refund must not move cash before its ledger timestamp")
 }
 
+func TestOperatingCNYBonusDoesNotCreateCashAndRefundRemovesGift(t *testing.T) {
+	db := operatingTestDB(t)
+	at := time.Date(2026, 12, 20, 8, 0, 0, 0, time.UTC)
+	refundAt := at.Add(time.Hour)
+	require.NoError(t, db.Create(&model.User{Id: 903, Username: "bonus-buyer", AffCode: "c903", Role: 1}).Error)
+	order := model.CNYTopUpOrder{OrderNo: "bonus-order", RequestKey: "bonus-key", UserID: 903, PayFen: 7000, Quota: 5000000, BonusQuota: 250000,
+		CNYPerUnit: "7", State: model.CNYTopUpRefunded, CreatedAt: at.Unix(), PaidAt: at.Unix(), RefundHeldAt: refundAt.Unix()}
+	require.NoError(t, db.Create(&order).Error)
+	balance := int64(0)
+	for i, spec := range []struct {
+		source string
+		delta  int64
+		at     time.Time
+	}{
+		{model.CNYCreditSource, 5000000, at},
+		{model.CNYBonusSource, 250000, at},
+		{model.CNYRefundSource, -5000000, refundAt},
+		{model.CNYBonusRefundSource, -250000, refundAt},
+	} {
+		require.NoError(t, db.Create(&model.BalanceLedger{ID: i + 1, UserID: 903, RequestID: order.OrderNo, SourceType: spec.source,
+			IdempotencyKey: spec.source + ":" + order.OrderNo, Delta: spec.delta, BalanceBefore: balance, BalanceAfter: balance + spec.delta, CreatedAt: spec.at}).Error)
+		balance += spec.delta
+	}
+	for _, stage := range []struct {
+		at     time.Time
+		cash   string
+		wallet int
+	}{{at.Add(time.Minute), "10", 5250000}, {refundAt.Add(time.Minute), "0", 0}} {
+		require.NoError(t, db.Model(&model.User{}).Where("id = ?", 903).Update("quota", stage.wallet).Error)
+		window, err := NewWindow("all", "", "", stage.at)
+		require.NoError(t, err)
+		got, err := ReadReport(context.Background(), db, window)
+		require.NoError(t, err)
+		require.Equal(t, stage.cash, got.Totals.OnlineCashInU.String())
+		require.Equal(t, stage.cash, got.Totals.PaidLiabilityU.String())
+		require.Zero(t, got.Coverage.LedgerDiscontinuities)
+	}
+}
+
 func TestOperatingReplayPagesCrossesOldCap(t *testing.T) {
 	var seen int
 	next := func(after, num int) ([]int, error) {

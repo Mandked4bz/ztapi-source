@@ -12,13 +12,15 @@ type Order = {
   status: State;
   amount_cny: string;
   credit_u: string;
+  principal_u?: string;
+  bonus_u?: string;
   cny_per_u: string;
   checkout_url: string;
   checkout_qr?: string;
   method: CNYPaymentMethod;
   created_at: number;
 };
-export type CNYTopUpConfig = { enabled: true; min_cny: string; max_cny?: string; cny_per_u: string; methods: CNYPaymentMethod[] } | { enabled: false };
+export type CNYTopUpConfig = { enabled: true; min_cny: string; max_cny?: string; cny_per_u: string; methods: CNYPaymentMethod[]; bonus_divisor?: number } | { enabled: false };
 
 const ordersPath = '/user/topup/cny/orders';
 const centAmount = /^\d{1,8}(\.\d{1,2})?$/;
@@ -54,16 +56,20 @@ function exactRate(value: string) {
   return units > 0n ? { units, scale } : null;
 }
 
-function creditPreview(fenValue: bigint, rate: NonNullable<ReturnType<typeof exactRate>>, quotaPerUnit: number | null) {
+function creditPreview(fenValue: bigint, rate: NonNullable<ReturnType<typeof exactRate>>, quotaPerUnit: number | null, bonusEnabled: boolean) {
   if (quotaPerUnit === null || !Number.isSafeInteger(quotaPerUnit) || quotaPerUnit <= 0) return null;
   const perUnit = BigInt(quotaPerUnit);
   const quota = (fenValue * perUnit * rate.scale) / (100n * rate.units);
-  if (quota <= 0n) return null;
-  // Match CNYTopUpQuota's floor first, then show at most six decimal places without rounding up.
-  const micro = quota * 1_000_000n / perUnit;
-  let fraction = String(micro % 1_000_000n).padStart(6, '0');
-  while (fraction.length > 2 && fraction.endsWith('0')) fraction = fraction.slice(0, -1);
-  return `${micro / 1_000_000n}.${fraction}`;
+  const bonus = bonusEnabled ? quota / 20n : 0n;
+  if (quota <= 0n || quota + bonus > 2147483647n) return null;
+  // Floor each quota bucket first; never estimate the bonus from rounded U.
+  const units = (q: bigint) => {
+    const micro = q * 1_000_000n / perUnit;
+    let fraction = String(micro % 1_000_000n).padStart(6, '0');
+    while (fraction.length > 2 && fraction.endsWith('0')) fraction = fraction.slice(0, -1);
+    return `${micro / 1_000_000n}.${fraction}`;
+  };
+  return { total: units(quota + bonus), bonus: units(bonus) };
 }
 
 const quickUnits = [2, 5, 10, 20, 50, 100];
@@ -121,7 +127,8 @@ export function CNYTopUp({ method, config, historyOnly = false, onBalanceChange,
     (!(config?.enabled && config.max_cny) || (maxFen !== null && value <= maxFen));
   const enteredFen = fen(amount);
   const amountValid = rate !== null && enteredFen !== null && validLimit(enteredFen);
-  const preview = amountValid ? creditPreview(enteredFen, rate, quotaPerUnit) : null;
+  const bonusEnabled = config?.enabled === true && config.bonus_divisor === 20;
+  const preview = amountValid ? creditPreview(enteredFen, rate, quotaPerUnit, bonusEnabled) : null;
   const presets = rate ? quickUnits.flatMap((units) => {
     const numerator = BigInt(units) * rate.units * 100n;
     // Do not promise an integer U amount that cannot be paid in whole cents.
@@ -180,10 +187,15 @@ export function CNYTopUp({ method, config, historyOnly = false, onBalanceChange,
     <strong>{t(statusLabels[order.status] ?? '状态待核验')}</strong>
     <span className="cny-topup__id">{t(methodLabels[order.method])} · {order.order_no}</span>
     <dl><div><dt>{t('应付金额')}</dt><dd>¥{order.amount_cny}</dd></div>
-      <div><dt>{t('订单额度')}</dt><dd>{order.credit_u} U</dd></div></dl>
+      <div><dt>{t('订单额度')}</dt><dd>{order.credit_u} U</dd></div>
+      {order.bonus_u !== undefined && Number(order.bonus_u) > 0 && <div><dt>{t('充值赠送')}</dt><dd>{t('其中赠送 {{amount}} U', { amount: order.bonus_u })}</dd></div>}</dl>
   </>;
   const isAlipay = method === 'alipay';
   return <section className="cny-topup wallet-method-panel" aria-label={t(historyOnly ? '人民币充值记录' : methodLabels[method])}>
+    {methodEnabled && bonusEnabled && <section className="wallet-bonus" aria-label={t('充值优惠')}>
+      <strong>{t(isAlipay ? '支付宝充值额外赠送 5%' : '充值额外赠送 5%')}</strong>
+      <span>{t('赠送额度自动到账，可用于调用全部已上架模型。')}</span>
+    </section>}
     {!historyOnly && <div className="wallet-workbench">
       <section className="console-panel wallet-create" aria-labelledby="cny-topup-heading">
         <div className="console-panel__heading"><CreditCard aria-hidden="true" size={20} /><h2 id="cny-topup-heading">{t(isAlipay ? '支付宝充值' : '微信充值')}</h2></div>
@@ -202,7 +214,9 @@ export function CNYTopUp({ method, config, historyOnly = false, onBalanceChange,
               <div className="wallet-amount-control"><input id="cny-topup-amount" type="text" inputMode="decimal" maxLength={11} value={amount}
                 disabled={submitting} onChange={(event) => setAmount(event.target.value)} /><span>¥</span></div>
               <p className="console-field__help">{config.max_cny ? `¥${config.min_cny} - ¥${config.max_cny} · ` : ''}1 U = ¥{config.cny_per_u}</p>
-              {preview !== null && enteredFen !== null && <p className="wallet-bonus-preview" aria-live="polite">{t('支付 ¥{{amount}}，实际到账 {{total}} U', { amount: amountText(enteredFen), total: preview })}</p>}
+              {preview !== null && enteredFen !== null && <p className="wallet-bonus-preview" aria-live="polite">{bonusEnabled
+                ? t('支付 ¥{{amount}}，实际到账 {{total}} U（含赠送 {{bonus}} U）', { amount: amountText(enteredFen), total: preview.total, bonus: preview.bonus })
+                : t('支付 ¥{{amount}}，实际到账 {{total}} U', { amount: amountText(enteredFen), total: preview.total })}</p>}
             </div>
             <button className="console-button console-button--primary wallet-create__submit" type="submit" disabled={!amountValid || submitting}>
               {t(submitting ? '正在创建...' : '创建充值订单')}</button>

@@ -79,6 +79,7 @@ def prepare_environment(root, settings, database, commit, resume):
         'ztapi_model_verifications': 'id,channel_id,model_config_id,verified_at',
         'top_ups': 'id,user_id,trade_no,status,complete_time',
         'usdt_top_up_orders': 'top_up_id,status,credit_units,pay_amount_micros',
+        'cny_top_up_orders': 'id,order_no,user_id,method,pay_fen,quota,bonus_quota,cny_per_unit,state,created_at,paid_at,refund_held_at,provider_trade_no',
         'channels': 'id,name,base_url',
         'ztapi_supplier_refund_charges': 'id,request_id,user_id,original_ledger_id,charged_quota,billing_proof_id,channel_id,billing_operation_id,created_at',
         'ztapi_supplier_refunds': 'ledger_id,charge_id,refunded_quota,status',

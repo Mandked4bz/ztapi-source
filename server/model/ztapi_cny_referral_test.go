@@ -128,6 +128,7 @@ func TestZTAPIReferralCNYNoHistoryOrDuplicateAcrossPaymentRails(t *testing.T) {
 	require.Nil(t, rows[0].CNYOrderID)
 	require.Zero(t, closed.ReferralPolicyEpoch)
 	for i, order := range []CNYTopUpOrder{alipay, wx} {
+		require.Positive(t, order.BonusQuota)
 		row := rows[i+1]
 		require.Equal(t, order.ID, *row.CNYOrderID)
 		require.Equal(t, order.Method, row.CNYMethod)

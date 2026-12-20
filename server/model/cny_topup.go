@@ -3,6 +3,7 @@ package model
 import (
 	"context"
 	"errors"
+	"os"
 	"regexp"
 	"time"
 
@@ -12,12 +13,15 @@ import (
 )
 
 const (
-	CNYTopUpPending    = "pending"
-	CNYTopUpPaid       = "paid"
-	CNYTopUpRefundHold = "refund_pending"
-	CNYTopUpRefunded   = "refunded"
-	CNYCreditSource    = "cny_topup_settlement"
-	CNYRefundSource    = "cny_topup_refund_hold"
+	CNYTopUpPending      = "pending"
+	CNYTopUpPaid         = "paid"
+	CNYTopUpRefundHold   = "refund_pending"
+	CNYTopUpRefunded     = "refunded"
+	CNYCreditSource      = "cny_topup_settlement"
+	CNYRefundSource      = "cny_topup_refund_hold"
+	CNYBonusSource       = "cny_topup_bonus"
+	CNYBonusRefundSource = "cny_topup_bonus_refund_hold"
+	CNYTopUpBonusDivisor = usdtTopUpBonusDivisor
 )
 
 var (
@@ -39,6 +43,7 @@ type CNYTopUpOrder struct {
 	Method              string  `gorm:"type:varchar(16);not null"`
 	PayFen              int64   `gorm:"not null"`
 	Quota               int64   `gorm:"not null"`
+	BonusQuota          int64   `gorm:"not null;default:0"`
 	CNYPerUnit          string  `gorm:"type:varchar(32);not null"`
 	State               string  `gorm:"type:varchar(24);not null"`
 	ProviderTradeNo     *string `gorm:"type:varchar(64);uniqueIndex"`
@@ -84,6 +89,17 @@ func CNYTopUpQuota(fen int64, cnyPerUnit, quotaPerUnit decimal.Decimal) (int64, 
 	return quota.IntPart(), nil
 }
 
+// A rolling release may gate new bonus orders until the old payment writers
+// have drained. Settlement always uses the frozen order, never this gate.
+func ActiveCNYTopUpBonusDivisor() int64 {
+	if path := os.Getenv("ZTAPI_CNY_TOPUP_BONUS_READY_FILE"); path != "" {
+		if info, err := os.Stat(path); err != nil || !info.Mode().IsRegular() {
+			return 0
+		}
+	}
+	return CNYTopUpBonusDivisor
+}
+
 func CreateCNYTopUpOrder(ctx context.Context, order CNYTopUpOrder) (CNYTopUpOrder, bool, error) {
 	return createCNYTopUpOrder(ctx, order, cnyReferralOrderAdmission)
 }
@@ -98,6 +114,9 @@ func createCNYTopUpOrder(ctx context.Context, order CNYTopUpOrder, admission fun
 	order = CNYTopUpOrder{OrderNo: order.OrderNo, UserID: order.UserID, RequestKey: order.RequestKey, MerchantNo: order.MerchantNo,
 		AppID: order.AppID, Method: order.Method, PayFen: order.PayFen, Quota: order.Quota, CNYPerUnit: order.CNYPerUnit,
 		CreatedAt: order.CreatedAt, State: CNYTopUpPending}
+	if divisor := ActiveCNYTopUpBonusDivisor(); divisor > 0 {
+		order.BonusQuota = order.Quota / divisor
+	}
 	if admission != nil {
 		if policy := admission(ctx, order); policy != nil && policy.EnabledAt > 0 && order.CreatedAt >= policy.EnabledAt {
 			order.ReferralPolicyEpoch = policy.EnabledAt
@@ -127,10 +146,11 @@ func createCNYTopUpOrder(ctx context.Context, order CNYTopUpOrder, admission fun
 		}
 		var pending int64
 		if err := tx.Model(&CNYTopUpOrder{}).Where("user_id = ? AND state = ?", user.Id, CNYTopUpPending).
-			Select("COALESCE(SUM(quota), 0)").Scan(&pending).Error; err != nil {
+			Select("COALESCE(SUM(quota + bonus_quota), 0)").Scan(&pending).Error; err != nil {
 			return err
 		}
-		if pending < 0 || order.Quota > maxBalanceLedgerQuota-int64(user.Quota)-pending {
+		if pending < 0 || order.Quota+order.BonusQuota > maxBalanceLedgerQuota ||
+			order.Quota+order.BonusQuota > maxBalanceLedgerQuota-int64(user.Quota)-pending {
 			return ErrBalanceLedgerOverflow
 		}
 		insert := tx
@@ -216,11 +236,16 @@ func SettleCNYTopUp(ctx context.Context, evidence CNYPaymentEvidence, now time.T
 		if order.State == CNYTopUpPaid || order.State == CNYTopUpRefundHold || order.State == CNYTopUpRefunded {
 			return nil
 		}
-		if order.State != CNYTopUpPending || order.Quota <= 0 || now.Unix() < order.CreatedAt {
+		if order.State != CNYTopUpPending || !validCNYFrozenCredit(order) || now.Unix() < order.CreatedAt {
 			return ErrCNYTopUpConflict
 		}
 		if err := writeCNYTopUpLedger(tx, order, order.Quota, 0, CNYCreditSource, now); err != nil {
 			return err
+		}
+		if order.BonusQuota > 0 {
+			if err := writeCNYTopUpLedger(tx, order, order.BonusQuota, 0, CNYBonusSource, now); err != nil {
+				return err
+			}
 		}
 		if err := promoteZTAPIClientTrialTx(tx, order.UserID, now); err != nil {
 			return err
@@ -240,11 +265,16 @@ func HoldCNYTopUpRefund(ctx context.Context, orderNo string, operator int, now t
 		if order.State == CNYTopUpRefundHold || order.State == CNYTopUpRefunded {
 			return nil
 		}
-		if order.State != CNYTopUpPaid || order.ProviderTradeNo == nil || order.Quota <= 0 || now.Unix() < order.PaidAt {
+		if order.State != CNYTopUpPaid || order.ProviderTradeNo == nil || !validCNYFrozenCredit(order) || now.Unix() < order.PaidAt {
 			return ErrCNYTopUpConflict
 		}
 		if err := writeCNYTopUpLedger(tx, order, -order.Quota, operator, CNYRefundSource, now); err != nil {
 			return err
+		}
+		if order.BonusQuota > 0 {
+			if err := writeCNYTopUpLedger(tx, order, -order.BonusQuota, operator, CNYBonusRefundSource, now); err != nil {
+				return err
+			}
 		}
 		order.State, order.RefundHeldAt = CNYTopUpRefundHold, now.Unix()
 		return tx.Model(order).Updates(map[string]any{"state": order.State, "refund_held_at": order.RefundHeldAt}).Error
@@ -308,6 +338,12 @@ func cnyLock(tx *gorm.DB) *gorm.DB {
 	return tx
 }
 
+func validCNYFrozenCredit(order *CNYTopUpOrder) bool {
+	return order.Quota > 0 && order.Quota <= maxBalanceLedgerQuota &&
+		(order.BonusQuota == 0 || order.BonusQuota == order.Quota/CNYTopUpBonusDivisor) &&
+		order.BonusQuota <= maxBalanceLedgerQuota-order.Quota
+}
+
 func writeCNYTopUpLedger(tx *gorm.DB, order *CNYTopUpOrder, delta int64, operator int, source string, now time.Time) error {
 	var user User
 	if err := cnyLock(tx.Unscoped()).First(&user, order.UserID).Error; err != nil {
@@ -319,6 +355,9 @@ func writeCNYTopUpLedger(tx *gorm.DB, order *CNYTopUpOrder, delta int64, operato
 	}
 	ledger := BalanceLedger{UserID: user.Id, OperatorID: operator, Delta: delta, BalanceBefore: int64(user.Quota), BalanceAfter: after,
 		Reason: source, IdempotencyKey: source + ":" + order.OrderNo, RequestID: order.OrderNo, SourceType: source, CreatedAt: now.UTC()}
+	if source == CNYBonusSource {
+		ledger.Reason = "5% CNY topup promotional bonus"
+	}
 	if err := tx.Create(&ledger).Error; err != nil {
 		return err
 	}

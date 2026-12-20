@@ -30,7 +30,7 @@ try {
       if (url.origin !== origin) { report.externalRequests.push(url.href); return route.abort(); }
       if (url.pathname === '/api/auth/refresh') return route.fulfill({ status: 401, json: { success: false } });
       if (url.pathname === '/api/pricing') return route.fulfill({ json: fixture });
-      if (url.pathname === '/api/status') return route.fulfill({ json: { success: true, data: { quota_per_unit: 500000, usd_exchange_rate: rate, alipay_topup_cny_per_u: 7, ...(rate > 0 ? { display_fx: { available: true, cny_per_unit: '6.70375561', source: 'ecb_usd_cny_reference', rate_date: '2026-12-18' } } : {}) } } });
+      if (url.pathname === '/api/status') return route.fulfill({ json: { success: true, data: { quota_per_unit: 500000, usd_exchange_rate: rate, alipay_topup_cny_per_u: 7, alipay_topup_bonus_divisor: 20, ...(rate > 0 ? { display_fx: { available: true, cny_per_unit: '6.70375561', source: 'ecb_usd_cny_reference', rate_date: '2026-12-18' } } : {}) } } });
       if (url.pathname === '/.well-known/source') {
         assert.equal(request.method(), 'GET');
         assert.equal(request.headers().authorization, undefined);
@@ -110,7 +110,9 @@ try {
     await page.goto(`${origin}/`);
     await expect(page.getByText('16 个实时公开模型', { exact: true })).toBeVisible();
     await expect(page.getByText(/站内参考汇率 1U = 7 元/)).toBeVisible();
-    await expect(page.getByText('支持支付宝扫码直充（1 U = ¥7），支付确认后即时到账。')).toBeVisible();
+    await expect(page.getByText('支付宝扫码直充（1 U = ¥7）与 USDT 自动充值同享 5% 额外赠送额度（如充 10 U 实际到账 10.5 U），支付确认后自动入账。')).toBeVisible();
+    await page.locator('.topup-promotion').scrollIntoViewIfNeeded();
+    await capture('homepage-bonus');
     await page.locator('.model-proof').scrollIntoViewIfNeeded();
     await expect(page.locator('.model-proof__grid')).toContainText('元 / 1M tokens');
     await capture('homepage-cny');

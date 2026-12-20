@@ -77,17 +77,17 @@ func TestCNYTopUpConcurrentSettlementMySQL(t *testing.T) {
 	require.NoError(t, err)
 	parallel(func(int) error { _, err := SettleCNYTopUp(ctx, proof, now); return err })
 	require.NoError(t, db.First(&user, user.Id).Error)
-	require.EqualValues(t, order.Quota, user.Quota)
+	require.EqualValues(t, order.Quota+order.BonusQuota, user.Quota)
 	var count int64
 	require.NoError(t, db.Model(&BalanceLedger{}).Where("request_id = ?", order.OrderNo).Count(&count).Error)
-	require.EqualValues(t, 1, count)
+	require.EqualValues(t, 2, count)
 	parallel(func(int) error { _, err := HoldCNYTopUpRefund(ctx, order.OrderNo, 1, now); return err })
 	require.NoError(t, db.First(&user, user.Id).Error)
 	require.Zero(t, user.Quota)
 	require.NoError(t, db.Model(&BalanceLedger{}).Where("request_id = ?", order.OrderNo).Count(&count).Error)
-	require.EqualValues(t, 2, count)
+	require.EqualValues(t, 4, count)
 
-	require.NoError(t, db.Model(&User{}).Where("id = ?", user.Id).Update("quota", maxBalanceLedgerQuota-2*input.Quota).Error)
+	require.NoError(t, db.Model(&User{}).Where("id = ?", user.Id).Update("quota", maxBalanceLedgerQuota-2*(order.Quota+order.BonusQuota)).Error)
 	var admitted, blocked atomic.Int64
 	parallel(func(i int) error {
 		candidate := input

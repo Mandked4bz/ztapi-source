@@ -61,7 +61,7 @@ type Channel struct {
 	BaseURL string
 }
 type Snapshot struct {
-	AsOf                time.Time                `json:"-"`
+	AsOf                time.Time `json:"-"`
 	Referral            *ReferralSnapshot
 	SupportUsages       []support.FinancialUsage `json:"support_usages"`
 	SupportSourceStatus string                   `json:"support_source_status"`
@@ -72,6 +72,7 @@ type Snapshot struct {
 	Settlements         []Settlement
 	Attempts            []Attempt
 	Payments            []Payment
+	CNYOrders           []model.CNYTopUpOrder `json:"-"`
 	Channels            []Channel
 	Charges             []Charge
 	Refunds             []Refund

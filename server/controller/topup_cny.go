@@ -95,6 +95,7 @@ func GetCNYTopUpInfo(c *gin.Context) {
 		}
 		data["cny_per_u"] = config.rate.String()
 		data["methods"] = config.methods
+		data["bonus_divisor"] = model.ActiveCNYTopUpBonusDivisor()
 	}
 	common.ApiSuccess(c, data)
 }
@@ -287,9 +288,11 @@ func ConfirmCNYTopUpRefund(c *gin.Context) {
 }
 
 func projectCNYTopUp(order model.CNYTopUpOrder) gin.H {
-	credit := decimal.NewFromInt(order.Quota).DivRound(decimal.NewFromFloat(common.QuotaPerUnit), 6)
+	units := func(q int64) string {
+		return decimal.NewFromInt(q).DivRound(decimal.NewFromFloat(common.QuotaPerUnit), 6).StringFixed(6)
+	}
 	return gin.H{"order_no": order.OrderNo, "status": order.State, "amount_cny": formatCNYFen(order.PayFen),
-		"credit_u": credit.StringFixed(6), "cny_per_u": order.CNYPerUnit, "method": order.Method,
+		"credit_u": units(order.Quota + order.BonusQuota), "principal_u": units(order.Quota), "bonus_u": units(order.BonusQuota), "cny_per_u": order.CNYPerUnit, "method": order.Method,
 		"checkout_url": order.CheckoutURL, "checkout_qr": order.CheckoutQR, "created_at": order.CreatedAt,
 		"paid_at": order.PaidAt, "refunded_at": order.RefundedAt}
 }

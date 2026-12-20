@@ -110,6 +110,21 @@ func (r *Reader) Load(ctx context.Context, before time.Time) (Snapshot, error) {
 		if e := boundedSlice(tx, "top_ups t JOIN usdt_top_up_orders u ON u.top_up_id = t.id", "t.id,t.user_id,t.trade_no,t.status,u.credit_units,u.pay_amount_micros,t.complete_time", "t.id ASC", &s.Payments, "t.status = ? AND u.status = ? AND t.complete_time < ?", "success", "settled", before.Unix()); e != nil {
 			return e
 		}
+		if tx.Migrator().HasTable(&model.CNYTopUpOrder{}) {
+			bonusColumn := "bonus_quota"
+			if !tx.Migrator().HasColumn(&model.CNYTopUpOrder{}, "bonus_quota") {
+				bonusColumn = "0 AS bonus_quota"
+			}
+			columns := "id,order_no,user_id,method,pay_fen,quota," + bonusColumn + ",cny_per_unit,state,created_at,paid_at,refund_held_at,provider_trade_no"
+			if e := boundedSlice(tx, "cny_top_up_orders", columns, "id ASC", &s.CNYOrders, "paid_at > 0 AND paid_at < ?", before.Unix()); e != nil {
+				// Old read-only grants must remain fail-closed at the ledger
+				// classification layer, not silently report invented revenue.
+				if !isFinanceReadPermissionError(e) {
+					return e
+				}
+				s.CNYOrders = nil
+			}
+		}
 		if e := boundedSlice(tx, "channels", "id,name,base_url", "id ASC", &s.Channels, ""); e != nil {
 			return e
 		}
