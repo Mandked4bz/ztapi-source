@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
-  "release_commit": "fa2ac6941f4d444a72cb35a131045215ef478a9c",
+  "release_commit": "7a6ccddf54456742301ebff49b3accc7a38e9069",
   "source_repository": "https://github.com/ffff582/ztapi-source",
-  "source_tag": "production-fa2ac6941f4d444a72cb35a131045215ef478a9c",
+  "source_tag": "production-7a6ccddf54456742301ebff49b3accc7a38e9069",
   "files": [
     {
       "path": ".dockerignore",
@@ -51,7 +51,7 @@
     },
     {
       "path": "MODIFICATIONS.md",
-      "sha256": "7779cafd01b7053a994f9c7eb976efff14809bf5ee3dd3d6293e3e78115a51a4",
+      "sha256": "1cb4d19ee63d2eadd7704767437aa491f7cc9d3b6200d28a0a170bd6f0cac43d",
       "size": 695
     },
     {
@@ -66,7 +66,7 @@
     },
     {
       "path": "SOURCE-OFFER.md",
-      "sha256": "9eea86bb5bc2454efaad3972dcd1057d21915826859a3ea57a2358045d4c5531",
+      "sha256": "c81f2d6188445e0e0950c2f6fc33feb7ec6df75d94c5c0d5d3993d762e80ada4",
       "size": 942
     },
     {
@@ -14361,8 +14361,8 @@
     },
     {
       "path": "web/console/index.html",
-      "sha256": "59b7593d72fd50e9ad853f8ae5b44819e242328b3bf1a5d27b504dc1c0f4146f",
-      "size": 1913
+      "sha256": "0851a5bcf9179439451b03f53609ebf2e0e1b042eb53b7f74c7ccc2cd671add2",
+      "size": 2664
     },
     {
       "path": "web/console/package.json",
@@ -14393,6 +14393,11 @@
       "path": "web/console/public/brand/ztapi-mark.png",
       "sha256": "245d47d9b6300cb98a36857797b6d96f8c86d0418625facd64ba140de0a3b0fa",
       "size": 61662
+    },
+    {
+      "path": "web/console/public/brand/ztapi-og-cover-20261220.png",
+      "sha256": "019ec4b6e379be35faf2e07db43255207408bb208c4c09030732732b8e71ab37",
+      "size": 200989
     },
     {
       "path": "web/console/public/llms.txt",
@@ -14836,8 +14841,8 @@
     },
     {
       "path": "web/console/src/features/home/HomePage.tsx",
-      "sha256": "251cd3a2ab01595b73aae7bb298d726e0ea0eca1f7043a43b802cac85c5abf89",
-      "size": 10916
+      "sha256": "24cc32e2cf6bb59f48c1d8b8ac0cfc3f377a678b8667898dff8aec5c473f0bbb",
+      "size": 10980
     },
     {
       "path": "web/console/src/features/home/IntegrationWorkbench.tsx",
@@ -14873,6 +14878,11 @@
       "path": "web/console/src/features/home/public-pricing.fixture.ts",
       "sha256": "4174f2f38cedb0446734440d710b6410d3aa5ffab2c175235519cab81c59f8e4",
       "size": 23470
+    },
+    {
+      "path": "web/console/src/features/home/social-card.test.mjs",
+      "sha256": "462f788effa8d91fe89746901503be3a08ef214f9386ba4ab05ddf5a08fe577a",
+      "size": 1964
     },
     {
       "path": "web/console/src/features/keys/KeyCreatedDialog.tsx",
@@ -15441,8 +15451,8 @@
     },
     {
       "path": "web/console/src/i18n/locale.tsx",
-      "sha256": "f7b49218db3c13a875d435d28680ddfb199a99fc6096cdd6334f7cd3b9a349a3",
-      "size": 116068
+      "sha256": "2f29a12099dde67970a9687b26dfa72167503e22efd9490edcbacd98b7cefd98",
+      "size": 116212
     },
     {
       "path": "web/console/src/main.tsx",

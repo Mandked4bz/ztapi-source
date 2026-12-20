@@ -47,8 +47,8 @@ export function HomePage() {
   const resetTimerRef = useRef<number | null>(null);
 
   usePublicPageMeta({
-    title: t('ZTAPI — 面向 Claude Code、Cursor 与 Codex 的多协议 AI 模型网关'),
-    description: t('一套 API Key 原生兼容 OpenAI /v1、Anthropic /v1/messages 与 Gemini /v1beta 协议，推理前上游拒绝自动释放预占，支持免翻墙站内工单诊断与 USDT 自动充值赠送 5% 额度。'),
+    title: t('ZTAPI — Claude Code、Cursor、Codex 多协议直连 AI 网关'),
+    description: t('一套 API Key 直连 Claude Code、Cursor 与 Codex，原生兼容 OpenAI /v1、Anthropic /v1/messages、Responses 与 Gemini /v1beta，配套免费 ZTAPI 桌面工作台，按实际结算用量透明计费。支持支付宝扫码直充（1 U = ¥7）与 USDT 充值赠 5% 额度。'),
     canonicalPath: '/',
   });
 
