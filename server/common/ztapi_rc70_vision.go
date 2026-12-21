@@ -28,7 +28,6 @@ var ztapiRC70VisionAliases = map[string]string{
 	"gpt-6-sol":         "zt-gpt-6-sol",
 	"gpt-5.6-terra":     "zt-gpt-5.6-terra",
 	"gpt-5.6-sol":       "zt-gpt-5.6-sol",
-	"gpt-5.6-luna":      "zt-gpt-5.6-luna",
 }
 
 func ZTAPIRC70SupportsVision(public, source string) bool {
@@ -38,7 +37,7 @@ func ZTAPIRC70SupportsVision(public, source string) bool {
 
 func ZTAPIRC70TextOnlyPublic(public string) bool {
 	switch public {
-	case "zt-claude-haiku-5.5", "zt-gpt-6-luna", "zt-gpt-6.2-astra",
+	case "zt-claude-haiku-5.5", "zt-gpt-6-luna", "zt-gpt-6.2-astra", "zt-gpt-5.6-luna",
 		"zt-glm-5", "zt-glm-5.1", "zt-glm-5.2", "zt-glm-5.3", "zt-glm-5.3-flash",
 		"zt-kimi-k3", "zt-kimi-k3.1-pro", "zt-kimi-k3.1-pro-highspeed",
 		"zt-deepseek-v4-flash", "zt-deepseek-v4-pro", "zt-deepseek-v4.1-flash":

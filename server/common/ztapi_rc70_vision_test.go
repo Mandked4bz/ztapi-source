@@ -27,15 +27,15 @@ func TestZTAPIRC70WireHasImage(t *testing.T) {
 	}
 }
 
-func TestZTAPIRC70VisionIdentity20(t *testing.T) {
-	require.Len(t, ztapiRC70VisionAliases, 20)
+func TestZTAPIRC70VisionIdentity19(t *testing.T) {
+	require.Len(t, ztapiRC70VisionAliases, 19)
 	for source, public := range ztapiRC70VisionAliases {
 		require.True(t, ZTAPIRC70SupportsVision(public, source))
 		require.False(t, ZTAPIRC70TextOnlyPublic(public))
 		require.False(t, ZTAPIRC70SupportsVision(public, source+"-other"))
 	}
 	require.True(t, ZTAPIRC70SupportsVision("zt-gpt-6.3-astra", "gpt-6.3-astra"))
-	for _, name := range []string{"zt-claude-haiku-5.5", "zt-gpt-6-luna", "zt-gpt-6.2-astra", "zt-glm-5", "zt-glm-5.1", "zt-glm-5.2", "zt-glm-5.3", "zt-glm-5.3-flash", "zt-kimi-k3", "zt-kimi-k3.1-pro", "zt-kimi-k3.1-pro-highspeed", "zt-deepseek-v4-flash", "zt-deepseek-v4-pro", "zt-deepseek-v4.1-flash"} {
+	for _, name := range []string{"zt-claude-haiku-5.5", "zt-gpt-6-luna", "zt-gpt-6.2-astra", "zt-gpt-5.6-luna", "zt-glm-5", "zt-glm-5.1", "zt-glm-5.2", "zt-glm-5.3", "zt-glm-5.3-flash", "zt-kimi-k3", "zt-kimi-k3.1-pro", "zt-kimi-k3.1-pro-highspeed", "zt-deepseek-v4-flash", "zt-deepseek-v4-pro", "zt-deepseek-v4.1-flash"} {
 		require.True(t, ZTAPIRC70TextOnlyPublic(name))
 	}
 }

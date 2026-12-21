@@ -151,8 +151,6 @@ func TestZTAPIWorkbenchM2MediaE2E(t *testing.T) {
 			"messages", "chat-completions", m2YunxinOrigin, "/v1/chat/completions", 2, 6656}},
 		{"kimi-bridge", m2MediaRoute{"zt-kimi-k2.5", "kimi-k2.5", "kimi-k2.5", model.ZTAPIProviderMoonshot,
 			"responses", "chat-completions", m2YunxinOrigin, "/v1/chat/completions", 2, 8192}},
-		{"gpt-luna", m2MediaRoute{"zt-gpt-5.6-luna", "gpt-5.6-luna", "gpt-5.6-luna-hc", model.ZTAPIProviderOpenAI,
-			"responses", "responses", m2YunxinOrigin, "/v1/responses", 2, 12288}},
 		{"gpt-astra", m2MediaRoute{"zt-gpt-6-astra", "gpt-6-astra", "gpt-6-astra-hc", model.ZTAPIProviderOpenAI,
 			"responses", "responses", m2YunxinOrigin, "/v1/responses", 2, 12288}},
 		{"gpt-sol", m2MediaRoute{"zt-gpt-6-sol", "gpt-6-sol", "gpt-6-sol-hc", model.ZTAPIProviderOpenAI,

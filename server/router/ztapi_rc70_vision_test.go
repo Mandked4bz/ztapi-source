@@ -18,6 +18,7 @@ func TestWorkbenchRC70RejectImage(t *testing.T) {
 func testWorkbenchRC70RejectImage(t *testing.T, fixture func(*testing.T, m2MediaRoute) m2MediaFixture) {
 	for _, route := range []m2MediaRoute{
 		{"zt-gpt-6-luna", "gpt-6-luna", "gpt-6-luna-hc", model.ZTAPIProviderOpenAI, "responses", "responses", m2YunxinOrigin, "/v1/responses", 2, 0},
+		{"zt-gpt-5.6-luna", "gpt-5.6-luna", "gpt-5.6-luna-hc", model.ZTAPIProviderOpenAI, "responses", "responses", m2YunxinOrigin, "/v1/responses", 2, 12288},
 		{"zt-gpt-6.2-astra", "gpt-6.2-astra", "gpt-6.2-astra", model.ZTAPIProviderOpenAI, "responses", "responses", "https://fast.qianxing.pro", "/v1/responses", 42, 12288},
 	} {
 		t.Run(route.public, func(t *testing.T) {
