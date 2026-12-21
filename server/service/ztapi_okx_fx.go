@@ -17,7 +17,7 @@ import (
 // platform receives in CNY when it sells USDT through Alipay.
 var ztapiOKXAlipayBidURL = "https://www.okx.com/v3/c2c/tradingOrders/books?quoteCurrency=CNY&baseCurrency=USDT&side=buy&paymentMethod=aliPay&userType=all&receivingAds=false&showTrade=false&showFollow=false&showAlreadyTraded=false&isAbleFilter=false"
 
-var ztapiOKXHTTPClient = &http.Client{Timeout: 10 * time.Second}
+var ztapiOKXHTTPClient = &http.Client{Timeout: 10 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 
 var (
 	ztapiOKXMinAvailableUSDT = decimal.NewFromInt(1000)

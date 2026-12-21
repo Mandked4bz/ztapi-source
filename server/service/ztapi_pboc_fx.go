@@ -22,7 +22,7 @@ import (
 // daily central parity rate, published every business morning at 9:15.
 var ztapiPBOCCentralParityURL = "https://www.chinamoney.com.cn/r/cms/www/chinamoney/data/fx/ccpr.json"
 
-var ztapiPBOCHTTPClient = &http.Client{Timeout: 10 * time.Second}
+var ztapiPBOCHTTPClient = &http.Client{Timeout: 10 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 
 var (
 	ztapiPBOCRateMin      = decimal.NewFromInt(5)

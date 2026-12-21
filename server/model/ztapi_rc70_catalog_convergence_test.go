@@ -97,8 +97,8 @@ func TestZTAPIRC70PairedCatalogFlip(t *testing.T) {
 			textOnly++
 		}
 	}
-	require.Equal(t, 20, vision)
-	require.Equal(t, 14, textOnly)
+	require.Equal(t, 19, vision)
+	require.Equal(t, 15, textOnly)
 	for _, old := range history {
 		var stored ZTAPIModelPublicationSnapshot
 		require.NoError(t, db.First(&stored, old.ID).Error)

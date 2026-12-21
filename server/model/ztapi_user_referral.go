@@ -28,7 +28,7 @@ func EnsureZTAPIReferralInviteCode(ctx context.Context, userID int) (string, err
 				return nil
 			}
 			candidate := common.GetRandomString(12)
-			result := tx.Model(&User{}).Where("id = ? AND aff_code = ?", userID, "").UpdateColumn("aff_code", candidate)
+			result := tx.Model(&User{}).Where("id = ? AND (aff_code = ? OR aff_code IS NULL)", userID, "").UpdateColumn("aff_code", candidate)
 			if result.Error != nil {
 				return result.Error
 			}

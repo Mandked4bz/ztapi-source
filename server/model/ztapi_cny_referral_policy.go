@@ -13,6 +13,7 @@ import (
 )
 
 const ZTAPICNYReferralRuleVersion = "cny-credited-principal-5pct-v1"
+const ztapiCNYReviewedFeeMaxSeconds = 365 * 24 * 60 * 60
 
 func cnyReferralOrderAdmission(ctx context.Context, order CNYTopUpOrder) *ZTAPICNYReferralPolicy {
 	if os.Getenv("ZTAPI_CNY_REFERRAL_POLICY_FILE") == "" {
@@ -155,7 +156,7 @@ func ztapiCNYReferralPrincipal(order CNYTopUpOrder, policy ZTAPICNYReferralPolic
 }
 
 // A separate reviewed file keeps the CNY gate independent of USDT admission.
-func ProductionZTAPICNYReferralPolicy(ctx context.Context, at time.Time) (ZTAPICNYReferralPolicy, error) {
+func readZTAPICNYReferralPolicy(at time.Time) (ZTAPICNYReferralPolicy, error) {
 	var policy ZTAPICNYReferralPolicy
 	path := os.Getenv("ZTAPI_CNY_REFERRAL_POLICY_FILE")
 	if !filepath.IsAbs(path) || len(path) > 2048 {
@@ -172,7 +173,7 @@ func ProductionZTAPICNYReferralPolicy(ctx context.Context, at time.Time) (ZTAPIC
 	defer f.Close()
 	opened, err := f.Stat()
 	now := at.Unix()
-	if err != nil || !os.SameFile(info, opened) || common.DecodeJson(f, &policy) != nil || policy.Version != 2 || policy.EnabledAt < policy.VerifiedAt || policy.VerifiedAt <= 0 || policy.EnabledAt > now || policy.ExpiresAt <= now || policy.ExpiresAt-policy.VerifiedAt > ZTAPIMaxCostAttestationWindowSeconds || !ValidCNYPaymentID(policy.MerchantNo) || !ValidCNYPaymentID(policy.AppID) || strings.TrimSpace(policy.Evidence) == "" || !decimal.NewFromInt(policy.QuotaPerUnit).Equal(decimal.NewFromFloat(common.QuotaPerUnit)) {
+	if err != nil || !os.SameFile(info, opened) || common.DecodeJson(f, &policy) != nil || (policy.Version != 2 && policy.Version != 3) || policy.EnabledAt < policy.VerifiedAt || policy.VerifiedAt <= 0 || policy.EnabledAt > now || policy.ExpiresAt <= now || policy.ExpiresAt-policy.VerifiedAt > ZTAPIMaxCostAttestationWindowSeconds || !ValidCNYPaymentID(policy.MerchantNo) || !ValidCNYPaymentID(policy.AppID) || strings.TrimSpace(policy.Evidence) == "" || !decimal.NewFromInt(policy.QuotaPerUnit).Equal(decimal.NewFromFloat(common.QuotaPerUnit)) {
 		return ZTAPICNYReferralPolicy{}, ErrZTAPIReferralNotReady
 	}
 	if policy.MerchantNo != os.Getenv("ZTAPI_CNY_TOPUP_MERCHANT") || policy.AppID != os.Getenv("ZTAPI_CNY_TOPUP_APP") || policy.CNYPerUnit != os.Getenv("ZTAPI_CNY_TOPUP_CNY_PER_U") || os.Getenv("ZTAPI_CNY_TOPUP_PUBLIC") != "true" || os.Getenv("ZTAPI_CNY_TOPUP_ENABLED") != "true" {
@@ -192,6 +193,20 @@ func ProductionZTAPICNYReferralPolicy(ctx context.Context, at time.Time) (ZTAPIC
 	if !seen["alipay"] {
 		return ZTAPICNYReferralPolicy{}, ErrZTAPIReferralNotReady
 	}
+	if policy.Version == 3 && (len(policy.FeeBPS) != 1 || policy.FeeBPS["alipay"] != 600 || policy.ExpiresAt-policy.VerifiedAt > ztapiCNYReviewedFeeMaxSeconds) {
+		return ZTAPICNYReferralPolicy{}, ErrZTAPIReferralNotReady
+	}
+	if !cnyReferralFeeReviewed(policy, now) {
+		return ZTAPICNYReferralPolicy{}, ErrZTAPIReferralNotReady
+	}
+	return policy, nil
+}
+
+func ProductionZTAPICNYReferralPolicy(ctx context.Context, at time.Time) (ZTAPICNYReferralPolicy, error) {
+	policy, err := readZTAPICNYReferralPolicy(at)
+	if err != nil {
+		return ZTAPICNYReferralPolicy{}, err
+	}
 	input, blockers, err := ProductionZTAPIReferralReadiness(ctx, DB, at)
 	if err != nil || len(blockers) > 0 || !input.FinanceReady || !input.WorkerReady || !input.PlatformFeeKnown {
 		return ZTAPICNYReferralPolicy{}, ErrZTAPIReferralNotReady
@@ -200,7 +215,7 @@ func ProductionZTAPICNYReferralPolicy(ctx context.Context, at time.Time) (ZTAPIC
 	if err != nil {
 		return ZTAPICNYReferralPolicy{}, ErrZTAPIReferralNotReady
 	}
-	rate, err := cnyReferralReviewedFX(policy, fx, now)
+	rate, err := cnyReferralEffectiveFX(DB.WithContext(ctx), policy, fx, at.Unix())
 	if err != nil {
 		return ZTAPICNYReferralPolicy{}, ErrZTAPIReferralNotReady
 	}
@@ -210,10 +225,14 @@ func ProductionZTAPICNYReferralPolicy(ctx context.Context, at time.Time) (ZTAPIC
 	return policy, nil
 }
 
-func cnyReferralReviewedFX(policy ZTAPICNYReferralPolicy, fx *ZTAPIFXPolicy, now int64) (decimal.Decimal, error) {
+func cnyReferralFeeReviewed(policy ZTAPICNYReferralPolicy, now int64) bool {
 	proof := policy.FeeEvidence
-	if proof.MerchantNo != policy.MerchantNo || proof.AppID != policy.AppID || proof.EffectiveAt <= 0 || proof.EffectiveAt > policy.VerifiedAt ||
-		proof.ExpiresAt < policy.ExpiresAt || proof.ExpiresAt <= now || strings.TrimSpace(proof.ScheduleReference) == "" || strings.TrimSpace(proof.SettlementReference) == "" {
+	return proof.MerchantNo == policy.MerchantNo && proof.AppID == policy.AppID && proof.EffectiveAt > 0 && proof.EffectiveAt <= policy.VerifiedAt &&
+		proof.ExpiresAt >= policy.ExpiresAt && proof.ExpiresAt > now && strings.TrimSpace(proof.ScheduleReference) != "" && strings.TrimSpace(proof.SettlementReference) != ""
+}
+
+func cnyReferralReviewedFX(policy ZTAPICNYReferralPolicy, fx *ZTAPIFXPolicy, now int64) (decimal.Decimal, error) {
+	if !cnyReferralFeeReviewed(policy, now) {
 		return decimal.Zero, ErrZTAPIReferralNotReady
 	}
 	// A PBOC refresh can copy the old USDT rate into a newly written FX row.

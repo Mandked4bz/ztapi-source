@@ -61,7 +61,7 @@ func main() {
 		common.FatalLog("failed to initialize resources: " + err.Error())
 		return
 	}
-	if !adminOnly && common.IsMasterNode {
+	if !adminOnly && common.IsMasterNode && !service.ZTAPICNYReferralFXObserverEnabled() {
 		service.EnsureZTAPIUpstreamFXRate()
 		model.RunZTAPIFXInitialRepricing()
 		service.StartZTAPIFXRefreshTask(context.Background())
@@ -153,10 +153,12 @@ func main() {
 	}
 	referralWorker := service.StartProductionZTAPIReferralWorker(healthContext)
 	cnyReferralWorker := service.StartProductionZTAPICNYReferralWorker(healthContext)
+	cnyFXObserverDone := service.StartZTAPICNYReferralFXObserver(healthContext)
 	defer func() {
 		stopHealthWorker()
 		<-referralWorker.Done()
 		<-cnyReferralWorker.Done()
+		<-cnyFXObserverDone
 	}()
 	healthWorker, err := service.StartProductionZTAPIHealthWorker(healthContext)
 	if err != nil {

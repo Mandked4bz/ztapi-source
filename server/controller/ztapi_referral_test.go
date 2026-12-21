@@ -113,6 +113,55 @@ func TestZTAPIReferralExistingWalletReadsSurviveCatalogFailure(t *testing.T) {
 	}
 }
 
+func TestZTAPIReferralNullTrialSelfInitializesWithoutActivation(t *testing.T) {
+	old := model.DB
+	t.Cleanup(func() { model.DB = old })
+	db, err := gorm.Open(sqlite.Open(filepath.Join(t.TempDir(), "trial-self.sqlite")), &gorm.Config{Logger: logger.Default.LogMode(logger.Silent)})
+	require.NoError(t, err)
+	conn, err := db.DB()
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, conn.Close()) })
+	model.DB = db
+	require.NoError(t, db.AutoMigrate(&model.User{}, &model.TwoFA{}, &model.ZTAPIClientTrial{}))
+	require.NoError(t, model.MigrateZTAPIReferral(db))
+	user := model.User{Id: 402, Username: "trial-fixture", Quota: 5000000, Status: common.UserStatusEnabled, Role: common.RoleCommonUser}
+	require.NoError(t, db.Create(&user).Error)
+	require.NoError(t, db.Model(&model.User{}).Where("id = ?", user.Id).UpdateColumn("aff_code", nil).Error)
+	trial := model.ZTAPIClientTrial{UserID: user.Id, Batch: "self-test", BatchSHA256: strings.Repeat("a", 64), Slot: 99, AllowedModels: "zt-gpt-6.2-sol,zt-gpt-6.2-astra,zt-gpt-6.3-astra", WorkbenchClientOnly: true, GrantQuota: 5000000}
+	require.NoError(t, db.Create(&trial).Error)
+	engine := gin.New()
+	engine.Use(func(c *gin.Context) { c.Set("id", user.Id); c.Set("role", user.Role); c.Next() })
+	engine.GET("/api/referrals/self", GetZTAPIReferralSelf)
+	var code string
+	for i := 0; i < 2; i++ {
+		rec := httptest.NewRecorder()
+		engine.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/referrals/self", nil))
+		require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+		var reply struct {
+			Success bool
+			Data    struct {
+				InviteCode string `json:"invite_code"`
+				Summary    map[string]any
+			}
+		}
+		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &reply))
+		require.True(t, reply.Success)
+		require.Len(t, reply.Data.InviteCode, 12)
+		require.NotEmpty(t, reply.Data.Summary)
+		if i == 0 {
+			code = reply.Data.InviteCode
+		} else {
+			require.Equal(t, code, reply.Data.InviteCode)
+		}
+	}
+	var after model.ZTAPIClientTrial
+	require.NoError(t, db.First(&after, user.Id).Error)
+	require.Equal(t, trial, after)
+	var u model.User
+	require.NoError(t, db.First(&u, user.Id).Error)
+	require.Equal(t, user.Quota, u.Quota)
+}
+
 func TestZTAPIReferralWebReadsSharedWorkerHeartbeat(t *testing.T) {
 	oldDB, oldMaster := model.DB, common.IsMasterNode
 	oldWorkerCheck, oldFinanceCheck := model.ZTAPIReferralWorkerCapabilityCheck, model.ZTAPIReferralFinanceCapabilityCheck

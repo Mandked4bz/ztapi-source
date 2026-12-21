@@ -172,7 +172,7 @@ func (*ZTAPIReferralAudit) BeforeUpdate(*gorm.DB) error { return ErrZTAPIReferra
 func (*ZTAPIReferralAudit) BeforeDelete(*gorm.DB) error { return ErrZTAPIReferralImmutable }
 
 func ZTAPIReferralModels() []any {
-	return []any{&ZTAPIReferralCampaign{}, &ZTAPIReferralBinding{}, &ZTAPIReferralAccountLock{}, &ZTAPIReferralCommission{}, &ZTAPIReferralLedgerEntry{}, &ZTAPIReferralWithdrawal{}, &ZTAPIReferralAllocation{}, &ZTAPIReferralAudit{}}
+	return []any{&ZTAPIReferralCampaign{}, &ZTAPIReferralBinding{}, &ZTAPIReferralAccountLock{}, &ZTAPIReferralCommission{}, &ZTAPIReferralLedgerEntry{}, &ZTAPIReferralWithdrawal{}, &ZTAPIReferralAllocation{}, &ZTAPIReferralAudit{}, &ZTAPICNYReferralFXObservation{}}
 }
 
 // RegisterZTAPIReferralImmutability must also be called when migrations are owned by main.
@@ -217,7 +217,7 @@ func referralImmutableTable(expression string) bool {
 		}
 		identifier, next, ok := parseBalanceLedgerSQLIdentifier(expression, position)
 		if ok {
-			for _, name := range []string{(ZTAPIReferralLedgerEntry{}).TableName(), (ZTAPIReferralAudit{}).TableName(), (ZTAPIReferralBinding{}).TableName()} {
+			for _, name := range []string{(ZTAPIReferralLedgerEntry{}).TableName(), (ZTAPIReferralAudit{}).TableName(), (ZTAPIReferralBinding{}).TableName(), (ZTAPICNYReferralFXObservation{}).TableName()} {
 				if strings.EqualFold(identifier, name) {
 					return true
 				}

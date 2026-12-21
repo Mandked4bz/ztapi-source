@@ -14,8 +14,8 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func TestZTAPIRC70RelayRejectsAll14TextOnlyModels(t *testing.T) {
-	aliases := []string{"zt-claude-haiku-5.5", "zt-gpt-6-luna", "zt-gpt-6.2-astra",
+func TestZTAPIRC70RelayRejectsAll15TextOnlyModels(t *testing.T) {
+	aliases := []string{"zt-claude-haiku-5.5", "zt-gpt-6-luna", "zt-gpt-6.2-astra", "zt-gpt-5.6-luna",
 		"zt-glm-5", "zt-glm-5.1", "zt-glm-5.2", "zt-glm-5.3", "zt-glm-5.3-flash",
 		"zt-kimi-k3", "zt-kimi-k3.1-pro", "zt-kimi-k3.1-pro-highspeed",
 		"zt-deepseek-v4-flash", "zt-deepseek-v4-pro", "zt-deepseek-v4.1-flash"}

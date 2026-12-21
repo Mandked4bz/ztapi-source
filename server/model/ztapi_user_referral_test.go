@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -96,4 +97,42 @@ func TestZTAPIReferralInviteCodeOnlyWritesPublicIdentifier(t *testing.T) {
 	require.Equal(t, user.Quota, after.Quota)
 	require.Equal(t, user.UsedQuota, after.UsedQuota)
 	require.Equal(t, user.Password, after.Password)
+}
+
+func TestZTAPICommercialMySQLNullTrialInviteConcurrency(t *testing.T) {
+	db := ztapiReferralOpenCommercialMySQL(t)
+	require.NoError(t, db.AutoMigrate(&ZTAPIClientTrial{}))
+	tag := common.GetUUID()[:8]
+	user := User{Username: "null-trial-" + tag, AffCode: "temp-" + tag, Quota: 5000000, Status: common.UserStatusEnabled, Role: common.RoleCommonUser}
+	require.NoError(t, db.Create(&user).Error)
+	t.Cleanup(func() {
+		require.NoError(t, db.Exec("DELETE FROM ztapi_client_trials WHERE user_id = ?", user.Id).Error)
+		require.NoError(t, db.Exec("DELETE FROM users WHERE id = ?", user.Id).Error)
+	})
+	require.NoError(t, db.Model(&User{}).Where("id = ?", user.Id).UpdateColumn("aff_code", nil).Error)
+	trial := ZTAPIClientTrial{UserID: user.Id, Batch: "null-test-" + tag, BatchSHA256: strings.Repeat("a", 64), Slot: 1, AllowedModels: ztapiClientTrialModels, WorkbenchClientOnly: true, GrantQuota: 5000000}
+	require.NoError(t, db.Create(&trial).Error)
+	var wg sync.WaitGroup
+	codes := make([]string, 8)
+	errs := make([]error, 8)
+	for i := range codes {
+		wg.Add(1)
+		go func(i int) {
+			defer wg.Done()
+			codes[i], errs[i] = EnsureZTAPIReferralInviteCode(context.Background(), user.Id)
+		}(i)
+	}
+	wg.Wait()
+	for i := range codes {
+		require.NoError(t, errs[i])
+		require.Len(t, codes[i], 12)
+		require.Equal(t, codes[0], codes[i])
+	}
+	var after User
+	require.NoError(t, db.First(&after, user.Id).Error)
+	require.Equal(t, codes[0], after.AffCode)
+	require.Equal(t, user.Quota, after.Quota)
+	var afterTrial ZTAPIClientTrial
+	require.NoError(t, db.First(&afterTrial, user.Id).Error)
+	require.Equal(t, trial, afterTrial)
 }
