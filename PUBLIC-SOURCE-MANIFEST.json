@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
-  "release_commit": "97e19644dfa41b6ff933a7f70bedb64944d44009",
+  "release_commit": "c8443b06957873fe3492b3faacc8bf9ff600df70",
   "source_repository": "https://github.com/ffff582/ztapi-source",
-  "source_tag": "production-97e19644dfa41b6ff933a7f70bedb64944d44009",
+  "source_tag": "production-c8443b06957873fe3492b3faacc8bf9ff600df70",
   "files": [
     {
       "path": ".dockerignore",
@@ -51,7 +51,7 @@
     },
     {
       "path": "MODIFICATIONS.md",
-      "sha256": "f387b8b278c45bb652c845e2959bfb9df2dc36f0831d299683262edc72277242",
+      "sha256": "fa1ea83d1579122eec2292bd49b3f38e2884ee45cd6e5df421dd9a6f0b335f71",
       "size": 695
     },
     {
@@ -66,7 +66,7 @@
     },
     {
       "path": "SOURCE-OFFER.md",
-      "sha256": "aa5ee5f938e394167c34cb5a848053bc5f70dbfc9c51911e16e77767ed90f647",
+      "sha256": "8138b6556fb7f2adf912d9eb5a173357822b4d9e12c1c972db0bae5c812f6cf9",
       "size": 942
     },
     {
@@ -14491,8 +14491,8 @@
     },
     {
       "path": "web/console/package.json",
-      "sha256": "f31415a7fd53b1b01d9d6782fa3da28469b473cbc745ab3502848b77aeac7a0c",
-      "size": 971
+      "sha256": "be078a3a94d0558bf47cce7d2172b22b69394971355d2bc2fb3bd6092789268c",
+      "size": 1001
     },
     {
       "path": "web/console/public/assets/ztapi-codex-20261104.ps1",
@@ -14603,6 +14603,16 @@
       "path": "web/console/public/brand/showcase-20261221/rc73-workbench.png",
       "sha256": "59512ff23835b5c5a278e3ccc74c342773f3d184e56c8baa017782db1ee9e78f",
       "size": 1187704
+    },
+    {
+      "path": "web/console/public/brand/showcase-20261221/showcase-favicon.png",
+      "sha256": "efa3e58122c717e6c55a1e739c6b4527cc7ddea7577bdfa0c90606bbf00e83e1",
+      "size": 3521
+    },
+    {
+      "path": "web/console/public/brand/showcase-20261221/showcase-mark.png",
+      "sha256": "245d47d9b6300cb98a36857797b6d96f8c86d0418625facd64ba140de0a3b0fa",
+      "size": 61662
     },
     {
       "path": "web/console/public/brand/showcase-20261221/studio-s74-2.png",
@@ -14721,8 +14731,8 @@
     },
     {
       "path": "web/console/showcase/index.html",
-      "sha256": "0fab13811ac02b788a48dc0a42c2a7f6def1598ce0a78dfa971205b5235139ea",
-      "size": 1923
+      "sha256": "063839ec7321117fb50d4bda4dfe1151d689c91cfbb2e27b7349c0c0f9bffcf2",
+      "size": 1962
     },
     {
       "path": "web/console/src/api/client.auth-errors.test.ts",
@@ -14931,8 +14941,8 @@
     },
     {
       "path": "web/console/src/components/layout/PublicHeader.tsx",
-      "sha256": "31896347908753e61faa39abe2adbd694c2815d9b6f6895b4f4aeca7dd3a338c",
-      "size": 3977
+      "sha256": "cc841e86311a02f8afcb946db735a32972d524365f0e69ed20d5cb629bfbeac3",
+      "size": 4293
     },
     {
       "path": "web/console/src/components/layout/WorkbenchShell.test.tsx",
@@ -15146,8 +15156,8 @@
     },
     {
       "path": "web/console/src/features/home/HomePage.tsx",
-      "sha256": "4e764c496bc02f4f659a800c362e7ba18bf25c3d704c7f4ad167a938326f12c0",
-      "size": 11780
+      "sha256": "4627222513197122ad4289865f3681652e8c3f6a29f304afc95692c794fe2e90",
+      "size": 11795
     },
     {
       "path": "web/console/src/features/home/IntegrationWorkbench.tsx",
@@ -15576,13 +15586,13 @@
     },
     {
       "path": "web/console/src/features/showcase/ShowcasePage.test.tsx",
-      "sha256": "db595f2ac160f393c428921a4fd45a4ad6deb44d00e4a3e2a17c4106f9408b72",
-      "size": 4786
+      "sha256": "cbb90294588e232aa07036b117d6def2bbc2dd2249e32ab0225feedf15392fbc",
+      "size": 5607
     },
     {
       "path": "web/console/src/features/showcase/ShowcasePage.tsx",
-      "sha256": "0e4e22789d95b3ffc90e5908b4184c4dd1ee86476482ec7a5801dd783f03402d",
-      "size": 15866
+      "sha256": "8875f3da0e5d0922c2801ddd486253e1072e3c700ec71cd59d19461ff669baaf",
+      "size": 15951
     },
     {
       "path": "web/console/src/features/showcase/cases.ts",
@@ -15591,8 +15601,13 @@
     },
     {
       "path": "web/console/src/features/showcase/client-page.html",
-      "sha256": "5f398d4dfd734379f42dbd2b48a94a6bf071266fea69a5d2a9e4e2b4e02e81e3",
-      "size": 12889
+      "sha256": "c45fde10c335ef207e6c1f17407db293a6e06920e7afad1ba482d1015a532275",
+      "size": 12931
+    },
+    {
+      "path": "web/console/src/features/showcase/main.tsx",
+      "sha256": "9a9b54272422d57465dfd76a618d10118a223f20711b00b78a927bd2c74e175e",
+      "size": 564
     },
     {
       "path": "web/console/src/features/showcase/sandbox-hashes.json",
@@ -15871,8 +15886,8 @@
     },
     {
       "path": "web/console/vite.config.ts",
-      "sha256": "db7584337f3c883bbca9205711b45f7f52e76c8a09ed61bfc083fd698de47ee5",
-      "size": 821
+      "sha256": "397d3a8e8598708a87fa2bdb67bd332cc91f8c1f5f8c4762292629d9cb32fefa",
+      "size": 1423
     }
   ]
 }

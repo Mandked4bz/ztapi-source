@@ -147,7 +147,7 @@ export function HomePage() {
           </div>
         </section>
         <div className="public-shell gateway-showcase-link">
-          <Link to="/showcase">
+          <Link to="/showcase" reloadDocument>
             <span><b>{t('实战案例')}</b> · {t('不知道 AI 能帮你做什么？探索七个可体验的实战案例')}</span>
             <ArrowRight aria-hidden="true" size={18} />
           </Link>

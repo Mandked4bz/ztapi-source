@@ -4,7 +4,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "node scripts/generate-docs-index.mjs && tsc -b && vite build",
+    "build": "node scripts/generate-docs-index.mjs && tsc -b && vite build && vite build --mode showcase",
     "lint": "eslint .",
     "test": "vitest run",
     "test:watch": "vitest"

@@ -60,6 +60,19 @@ describe('ShowcasePage', () => {
     }
     expect(() => sandboxDocument('../x', 'zh')).toThrow();
   });
+  it('supports a direct standalone team link without the console asset graph', () => {
+    const url = window.location.href;
+    window.history.replaceState(null, '', '/showcase?case=team');
+    try {
+      render(<MemoryRouter><LocaleProvider><ShowcasePage standalone /></LocaleProvider></MemoryRouter>);
+      expect(screen.getByRole('heading', { name: '单项目三模型异构组队', level: 2 })).toBeVisible();
+      expect(screen.getByRole('link', { name: 'ZTAPI 首页' }).querySelector('img')).toHaveAttribute('src', '/brand/showcase-20261221/showcase-mark.png');
+      fireEvent.click(screen.getByRole('button', { name: '在线互动试玩' }));
+      expect(screen.getByTitle('TEAM RELAY 离线沙盒')).not.toHaveAttribute('src');
+    } finally {
+      window.history.replaceState(null, '', url);
+    }
+  });
   it('publishes page-specific metadata and supports English', () => {
     localStorage.setItem('ztapi.locale', 'en');
     mount();

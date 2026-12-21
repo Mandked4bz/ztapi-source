@@ -70,7 +70,7 @@ function CaseDetail({ item, dismiss }: { item: ShowcaseCase; dismiss: () => void
   </dialog>;
 }
 
-export function ShowcasePage() {
+export function ShowcasePage({ standalone = false }: { standalone?: boolean } = {}) {
   const { locale } = useLocale();
   const zh = locale !== 'en';
   const pick = (pair: Pair) => zh ? pair.zh : pair.en;
@@ -83,7 +83,7 @@ export function ShowcasePage() {
     imageAlt: zh ? 'ZTAPI 实战案例馆的真实浏览器复现画面' : 'Browser captures of working ZTAPI showcase demos',
   });
   const filtered = showcaseCases.filter((item) => category === 'all' || item.id === category);
-  return <div className="showcase-page"><PublicHeader />
+  return <div className="showcase-page"><PublicHeader documentNavigation={standalone} />
     <main>
       <section className="showcase-hero" aria-labelledby="showcase-title">
         <img className="showcase-hero__image" src={imageOf('neon')} alt="" fetchPriority="high" />

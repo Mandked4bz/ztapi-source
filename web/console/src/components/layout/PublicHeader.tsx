@@ -11,11 +11,11 @@ const links = [
   { label: '模型与价格', to: '/models' },
   { label: 'API 文档', to: '/docs/integration' },
   { label: '客户端', to: '/client', reloadDocument: true },
-  { label: '实战案例', to: '/showcase' },
+  { label: '实战案例', to: '/showcase', reloadDocument: true },
   { label: '推广返利', to: '/console/referrals' },
 ];
 
-export function PublicHeader({ hideAuthActions = false }: { hideAuthActions?: boolean }) {
+export function PublicHeader({ hideAuthActions = false, documentNavigation = false }: { hideAuthActions?: boolean; documentNavigation?: boolean }) {
   const { t } = useLocale();
   const status = useAuth(true)?.status ?? 'unauthenticated';
   const [open, setOpen] = useState(false);
@@ -46,8 +46,8 @@ export function PublicHeader({ hideAuthActions = false }: { hideAuthActions?: bo
   return (
     <header className="public-header" data-scrolled={scrolled}>
       <div className="public-header__inner public-shell">
-        <Link className="public-header__brand" to="/" aria-label={t('ZTAPI 首页')}>
-          <img className="public-header__mark" src="/brand/ztapi-mark.png" alt="" />
+        <Link className="public-header__brand" to="/" reloadDocument={documentNavigation} aria-label={t('ZTAPI 首页')}>
+          <img className="public-header__mark" src={documentNavigation ? '/brand/showcase-20261221/showcase-mark.png' : '/brand/ztapi-mark.png'} alt="" />
           <span>ZTAPI</span>
         </Link>
         <button
@@ -67,7 +67,7 @@ export function PublicHeader({ hideAuthActions = false }: { hideAuthActions?: bo
               <Link
                 className="public-header__link"
                 key={link.label}
-                reloadDocument={link.reloadDocument}
+                reloadDocument={documentNavigation || link.reloadDocument}
                 to={link.to}
                 onClick={() => setOpen(false)}
               >
@@ -81,15 +81,15 @@ export function PublicHeader({ hideAuthActions = false }: { hideAuthActions?: bo
             {!hideAuthActions && status !== 'loading' && (
               <div className="public-header__auth">
                 {status === 'authenticated' ? (
-                  <Link className="public-header__link public-header__link--strong" to="/console" onClick={() => setOpen(false)}>
+                  <Link className="public-header__link public-header__link--strong" to="/console" reloadDocument={documentNavigation} onClick={() => setOpen(false)}>
                     {t('进入控制台')}
                   </Link>
                 ) : (
                   <>
-                    <Link className="public-header__link public-header__link--secondary" to="/login" onClick={() => setOpen(false)}>
+                    <Link className="public-header__link public-header__link--secondary" to="/login" reloadDocument={documentNavigation} onClick={() => setOpen(false)}>
                       {t('登录')}
                     </Link>
-                    <Link className="public-header__link public-header__link--strong" to="/register" onClick={() => setOpen(false)}>
+                    <Link className="public-header__link public-header__link--strong" to="/register" reloadDocument={documentNavigation} onClick={() => setOpen(false)}>
                       {t('开始使用')}
                     </Link>
                   </>
