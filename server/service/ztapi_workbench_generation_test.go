@@ -220,7 +220,8 @@ func TestZTAPIWorkbenchGenerationResponsesAdoptionAndOutbound(t *testing.T) {
 		{"chat-text", "zt-glm-5", "glm-5", "glm-5", "chat-completions", "medium", false},
 		{"chat-image", "zt-kimi-k2.5", "kimi-k2.5", "kimi-k2.5", "chat-completions", "medium", true},
 		{"v2-native-text", "zt-gpt-5.6-luna", "gpt-5.6-luna", "gpt-5.6-luna-hc", "responses", "xhigh", false},
-		{"v2-native-image", "zt-gpt-5.6-luna", "gpt-5.6-luna", "gpt-5.6-luna-hc", "responses", "none", true},
+		{"v2-native-none-text", "zt-gpt-5.6-luna", "gpt-5.6-luna", "gpt-5.6-luna-hc", "responses", "none", false},
+		{"v2-native-image", "zt-gpt-6-astra", "gpt-6-astra", "gpt-6-astra-hc", "responses", "xhigh", true},
 		{"deepseek-prime-bridge", "zt-deepseek-v4-pro", "deepseek-v4-pro", "deepseek-v4-pro-prime", "chat-completions", "high", false},
 		{"kimi-prime-bridge", "zt-kimi-k3.1-pro-highspeed", "kimi-k3.1-pro-highspeed", "kimi-k3.1-pro-highspeed-prime", "chat-completions", "high", false},
 	} {

@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
-  "release_commit": "359abd9212657fbeeb3975500c5d014cc5a40d68",
+  "release_commit": "3c0f77dbfd00d9ee8e9e721738a77200080a50e5",
   "source_repository": "https://github.com/ffff582/ztapi-source",
-  "source_tag": "production-359abd9212657fbeeb3975500c5d014cc5a40d68",
+  "source_tag": "production-3c0f77dbfd00d9ee8e9e721738a77200080a50e5",
   "files": [
     {
       "path": ".dockerignore",
@@ -51,7 +51,7 @@
     },
     {
       "path": "MODIFICATIONS.md",
-      "sha256": "02538d42f3c9f9981255513cb25632ac7b65caf5c1198239d1214a6247ba5c3e",
+      "sha256": "ae77c863684aabef981d32c7a78bc22defd4f1395ae946dc4c8a620e6828554e",
       "size": 695
     },
     {
@@ -66,7 +66,7 @@
     },
     {
       "path": "SOURCE-OFFER.md",
-      "sha256": "349932526a9ac3d8178c29a62a319d7b1d78b786e99fb0a5189f5577bc265816",
+      "sha256": "28c48df06eb40321c9a2642a75d38dbdb9e652277d5419d4f8d5e1c9cde5e6f8",
       "size": 942
     },
     {
@@ -7906,8 +7906,8 @@
     },
     {
       "path": "server/service/ztapi_workbench_generation_test.go",
-      "sha256": "75b1a8eb74e6da258c90469670714e54a4c94444622bd943f52c1c8b588eb008",
-      "size": 25770
+      "sha256": "01fe4b23fd5795bd6944f657a1ecf6bc07453bf808b5c1ce3b31dd5b098a241b",
+      "size": 25877
     },
     {
       "path": "server/service/ztapi_workbench_image.go",
