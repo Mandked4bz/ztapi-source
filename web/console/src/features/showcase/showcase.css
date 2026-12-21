@@ -65,5 +65,35 @@
 .case-act>div>p:not(.case-reference):not(.case-disclaimer) { color:var(--text-2); line-height:1.6; font-size:14px; }
 .case-sandbox { display:block; border:1px solid var(--border-2); border-radius:6px; width:100%; height:520px; background:#0d121a; }
 .case-play { margin-top:12px; }.case-detail__footer { border-top:1px solid var(--border); padding-top:17px; display:flex; justify-content:flex-end; }
+.showcase-team { border-bottom:1px solid var(--border); background:#0d1720; color:#e8f1f3; }
+.showcase-team__inner { padding-block:40px; }
+.showcase-team .case-kicker { color:#6ee2cf; }
+.showcase-team .showcase-section-heading h2 { color:#f4f9fb; margin-bottom:10px; }
+.showcase-team .showcase-section-heading>p:last-child { color:#bacbd1; margin:0 0 24px; line-height:1.7; }
+.team-project { display:flex; flex-wrap:wrap; align-items:center; gap:12px; padding:15px; border:1px solid #3f6871; background:#15252e; border-radius:6px; }
+.team-project span { color:#8fc3cd; font-size:12px; }
+.team-project strong { font-size:17px; }
+.team-project span:last-child { margin-left:auto; }
+.team-roles { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:22px; margin:12px 0; padding:0; list-style:none; }
+.team-roles>li { position:relative; min-width:0; border:1px solid #39515c; border-top:3px solid #69d8c3; background:#17252e; padding:20px; border-radius:6px; }
+.team-roles>li:nth-child(2) { border-top-color:#8cb7fc; }
+.team-roles>li:nth-child(3) { border-top-color:#e7be77; }
+.team-role__heading { display:flex; align-items:center; justify-content:space-between; color:#75d6c6; }
+.team-roles>li:nth-child(2) .team-role__heading { color:#8cb7fc; }
+.team-roles>li:nth-child(3) .team-role__heading { color:#e7be77; }
+.team-role__heading span { font:600 19px ui-monospace,Consolas,monospace; color:#95abb5; }
+.team-roles h3 { margin:12px 0 5px; font-size:20px; color:#f0f8fa; }
+.team-roles p { color:#c4d3d9; line-height:1.65; font-size:14px; margin:10px 0 0; }
+.team-roles p.team-mode { margin:0 0 7px; font-weight:600; color:#a8cbd2; }
+.team-roles code { display:block; font-size:13px; color:#f3e4b9; overflow-wrap:anywhere; }
+.team-arrow { position:absolute; right:-22px; top:48%; color:#80bcba; }
+.team-loop { display:flex; align-items:center; justify-content:center; gap:9px; border:1px dashed #4c7178; color:#98d9cc; padding:12px; font-size:13px; line-height:1.6; }
+.team-entry-title { font-size:18px; color:#f3f7fa; margin:26px 0 14px; }
+.team-entries { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:20px; }
+.team-entries>div { padding:12px 0; border-top:1px solid #49616a; min-width:0; }
+.team-entries h4 { font-size:15px; color:#f0f6f8; margin:0 0 7px; }
+.team-entries p,.team-note { font-size:13px; color:#b7cbd3; line-height:1.7; margin:0; }
+.team-note { margin:10px 0 20px; }
+@media(max-width:720px) { .showcase-team__inner { padding-block:26px; } .team-roles,.team-entries { grid-template-columns:1fr; gap:12px; } .team-arrow { display:none; } .team-project span:last-child { margin-left:0; } .team-loop { justify-content:flex-start; } .team-loop svg { flex:none; } }
 @media(max-width:1000px) { .showcase-grid { grid-template-columns:repeat(2,minmax(0,1fr)); } .showcase-hero h1 { font-size:44px; } }
 @media(max-width:650px) { .showcase-hero { min-height:440px; align-items:flex-end; } .showcase-hero__image { width:100%; height:100%; object-position:70% 0; } .showcase-hero__shade { background:linear-gradient(0deg,#070b13 0%,rgba(7,11,19,.92) 44%,rgba(7,11,19,.12) 100%); } .showcase-hero__body { padding-block:110px 42px; } .showcase-hero h1 {font-size:33px;} .showcase-hero__body>p:not(.case-kicker) {font-size:15px;line-height:1.6;} .showcase-hero__caption {right:12px;bottom:10px;font-size:10px;} .showcase-workflow {padding-block:26px;} .showcase-workflow ol,.showcase-grid,.case-detail__columns {grid-template-columns:1fr;gap:15px;} .workflow-arrow {display:none;} .showcase-section-heading h2 {font-size:23px;} .showcase-gallery__heading,.showcase-bottom__inner {align-items:flex-start;flex-direction:column;} .showcase-gallery__heading h2 {margin-bottom:3px;} .showcase-gallery {padding-block:25px 35px;} .case-detail__content {padding:14px;} .case-detail__header {top:-14px;} .case-detail__header h2 {font-size:20px;} .case-act {grid-template-columns:25px minmax(0,1fr);gap:9px;} .case-act__number {font-size:18px;} .case-act h3 {font-size:17px;} .case-sandbox {height:620px;} .case-detail__footer a {white-space:normal;text-align:center;} }

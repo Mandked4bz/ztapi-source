@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
-  "release_commit": "1728bb4c05492c50334f83e0510f9e0a976a951e",
+  "release_commit": "97e19644dfa41b6ff933a7f70bedb64944d44009",
   "source_repository": "https://github.com/ffff582/ztapi-source",
-  "source_tag": "production-1728bb4c05492c50334f83e0510f9e0a976a951e",
+  "source_tag": "production-97e19644dfa41b6ff933a7f70bedb64944d44009",
   "files": [
     {
       "path": ".dockerignore",
@@ -51,7 +51,7 @@
     },
     {
       "path": "MODIFICATIONS.md",
-      "sha256": "e1cd087b65863548470fe128f9c8cf608e7c4e65f6d431036b088d1844d85a51",
+      "sha256": "f387b8b278c45bb652c845e2959bfb9df2dc36f0831d299683262edc72277242",
       "size": 695
     },
     {
@@ -66,7 +66,7 @@
     },
     {
       "path": "SOURCE-OFFER.md",
-      "sha256": "ad9b5f0b25cffab1860cba24a47db90acccafa97c7e27056098b35e015e4ded9",
+      "sha256": "aa5ee5f938e394167c34cb5a848053bc5f70dbfc9c51911e16e77767ed90f647",
       "size": 942
     },
     {
@@ -14605,14 +14605,69 @@
       "size": 1187704
     },
     {
+      "path": "web/console/public/brand/showcase-20261221/studio-s74-2.png",
+      "sha256": "c013fa7b066f37ea56bf293b61002e72ee0868e7adf6637f655aa40f40aab009",
+      "size": 196616
+    },
+    {
       "path": "web/console/public/brand/showcase-20261221/studio.png",
       "sha256": "da67aaabea8f1ce0ab137a6c04eddef2196736d671289e7e73e487a81f22e086",
       "size": 285752
     },
     {
+      "path": "web/console/public/brand/showcase-20261221/team-models-s74-2.png",
+      "sha256": "8fc4725affcfc580ad97c5eda70204ce51444b7d46a2d300d971ebf3770c8a05",
+      "size": 1187426
+    },
+    {
+      "path": "web/console/public/brand/showcase-20261221/team-permissions-s74-2.png",
+      "sha256": "ebe8c3266fff31e4a026ad33987363b7f6e5d8e99181b3b9ec5e2f6ea8607585",
+      "size": 1739269
+    },
+    {
+      "path": "web/console/public/brand/showcase-20261221/team-plan-s74-2.png",
+      "sha256": "cf01b6dd13d2367c04abfb376afb460d22eec7e681982731351ac4eb9a092261",
+      "size": 1674460
+    },
+    {
+      "path": "web/console/public/brand/showcase-20261221/team-recovery-s74-2.png",
+      "sha256": "19dcc1499f809bb58c5fbb9b21b164699d95feed0c5e5fbc88696cf46512e91a",
+      "size": 1681706
+    },
+    {
+      "path": "web/console/public/brand/showcase-20261221/team-review-s74-2.png",
+      "sha256": "126fbdf53fdfa2cc29ed2166d4d154b080d3cbffe96de4e7a9537fc501eb90d2",
+      "size": 1438262
+    },
+    {
+      "path": "web/console/public/brand/showcase-20261221/team-s74-2.png",
+      "sha256": "2e54d080256c784e3746354a3c59e40ffecaf977d538520a904f03ccbbd8acd9",
+      "size": 82093
+    },
+    {
+      "path": "web/console/public/brand/showcase-20261221/team-studio-s74-2.png",
+      "sha256": "83132d1207ffeb3ad93c4bc1819508ba161c626a8a5d53c9742c4e68db19cb8e",
+      "size": 1583059
+    },
+    {
+      "path": "web/console/public/brand/showcase-20261221/team-workbench-s74-2.png",
+      "sha256": "0cecfc322f06cf99dd7727d562ca1a7dcd62642f0a02390c0abb60f5e90687c5",
+      "size": 1726748
+    },
+    {
       "path": "web/console/public/brand/showcase-20261221/vector.png",
       "sha256": "f37322387347719f90094759ab129acb8943eec14e8d74340da24c0392564b80",
       "size": 104418
+    },
+    {
+      "path": "web/console/public/brand/showcase-20261221/ztapi-client-og-s74-2.png",
+      "sha256": "13c713e5a50c50b7d72fffca249268ff32d17807bccf65e30a6406d6eee0a939",
+      "size": 172835
+    },
+    {
+      "path": "web/console/public/brand/showcase-20261221/ztapi-showcase-og-s74-2.png",
+      "sha256": "d208e1fc98ca4f266369fb2451a78acd1601297e08217d20a589c0e33c96a4d8",
+      "size": 115438
     },
     {
       "path": "web/console/public/brand/ztapi-client-og-20261221.png",
@@ -14666,8 +14721,8 @@
     },
     {
       "path": "web/console/showcase/index.html",
-      "sha256": "c6ae0165f7182cce53c16d02fc083d89840f4da499c72eff1ca7c9728ca99683",
-      "size": 1886
+      "sha256": "0fab13811ac02b788a48dc0a42c2a7f6def1598ce0a78dfa971205b5235139ea",
+      "size": 1923
     },
     {
       "path": "web/console/src/api/client.auth-errors.test.ts",
@@ -14816,7 +14871,7 @@
     },
     {
       "path": "web/console/src/app/router.test.tsx",
-      "sha256": "c8c50a7bc1305e58780cbed7546824d32875de10537c24d46cf6369cbce652d1",
+      "sha256": "e32f3f4c53f1469379c9bee232c2bf5bc392ea66a840b3f87d20b42452505425",
       "size": 9926
     },
     {
@@ -15086,12 +15141,12 @@
     },
     {
       "path": "web/console/src/features/home/HomePage.test.tsx",
-      "sha256": "ff6741e854df3859c1e46841e9b6605eab994dbff56c4c7e0342495fa00b404d",
+      "sha256": "c0397e8c633c79965cdb8ad5ed697d83f926a95e0361023171f5f3ff90d29b90",
       "size": 11576
     },
     {
       "path": "web/console/src/features/home/HomePage.tsx",
-      "sha256": "4b4ca649ad578a600ed977b4d53f8db40ab6d36e3a1886d147bae1fc893cb2ea",
+      "sha256": "4e764c496bc02f4f659a800c362e7ba18bf25c3d704c7f4ad167a938326f12c0",
       "size": 11780
     },
     {
@@ -15521,28 +15576,43 @@
     },
     {
       "path": "web/console/src/features/showcase/ShowcasePage.test.tsx",
-      "sha256": "5e5a0706c127d5989d716b6880e9bb7e0593afe267b3ecacf6172c30592e6bee",
-      "size": 2715
+      "sha256": "db595f2ac160f393c428921a4fd45a4ad6deb44d00e4a3e2a17c4106f9408b72",
+      "size": 4786
     },
     {
       "path": "web/console/src/features/showcase/ShowcasePage.tsx",
-      "sha256": "f8d5bcac687c0fc0279eb09e66680d88fb41ffde4c88d25fdb0303a00f31279e",
-      "size": 10840
+      "sha256": "0e4e22789d95b3ffc90e5908b4184c4dd1ee86476482ec7a5801dd783f03402d",
+      "size": 15866
     },
     {
       "path": "web/console/src/features/showcase/cases.ts",
-      "sha256": "bfd1a509a5d8b006c00d7071fcc1deb04407d194e0b8c17706f7b05e66cc65ff",
-      "size": 11307
+      "sha256": "e287664051582797c5494c520aabaadcd0f7186597995a0c65ffb680bd57f486",
+      "size": 13916
     },
     {
       "path": "web/console/src/features/showcase/client-page.html",
-      "sha256": "b9d8a31fe89014bef9770b6e332ef2731098c91b7ea07d135762538ff7afe56a",
-      "size": 11709
+      "sha256": "5f398d4dfd734379f42dbd2b48a94a6bf071266fea69a5d2a9e4e2b4e02e81e3",
+      "size": 12889
+    },
+    {
+      "path": "web/console/src/features/showcase/sandbox-hashes.json",
+      "sha256": "cdd48385c01da6ce31438b33c127640e2df33feda38ae515d15fd663b37d059a",
+      "size": 121
+    },
+    {
+      "path": "web/console/src/features/showcase/sandbox.ts",
+      "sha256": "4130694012629469fd68f2ffdd947289acedb2d2be2409f83257f8ac04f10a02",
+      "size": 1768
     },
     {
       "path": "web/console/src/features/showcase/showcase.css",
-      "sha256": "697401146ed71fbe2399705dc4502d66c88a9b62a70341833877f29667cb1446",
-      "size": 8845
+      "sha256": "421ee6522a513c8e7b35dbb5d1193e722a0235cb227ff48046dc50bc8748cbdb",
+      "size": 11551
+    },
+    {
+      "path": "web/console/src/features/showcase/team-demo.js",
+      "sha256": "fc0b0065d5cddbb8f64b4ff45b616a4d618fce2449528fea4d597b3232a0d728",
+      "size": 5704
     },
     {
       "path": "web/console/src/features/spending/ACCEPTANCE.md",
@@ -15726,8 +15796,8 @@
     },
     {
       "path": "web/console/src/i18n/locale.tsx",
-      "sha256": "57340b0c9629f1eb9358491022d8c4c50456406aa54b48f3527783e9d42b3b4b",
-      "size": 121236
+      "sha256": "3d0279caf9e1b032452dc78eefcb4d76e785cb1084b80370dbc29b99516c19c4",
+      "size": 121238
     },
     {
       "path": "web/console/src/main.tsx",

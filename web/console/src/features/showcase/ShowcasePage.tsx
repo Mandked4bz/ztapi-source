@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
-import { ArrowDown, ArrowRight, Check, ChevronRight, Play, X } from 'lucide-react';
+import { ArrowDown, ArrowRight, BrainCircuit, Check, ChevronRight, Code2, Play, ShieldCheck, X } from 'lucide-react';
 import { PublicHeader } from '../../components/layout/PublicHeader';
 import { useLocale } from '../../i18n/locale';
 import { usePublicPageMeta } from '../../utils/pageMeta';
 import { showcaseCases, type ShowcaseCase } from './cases';
+import { sandboxDocument } from './sandbox';
 import './showcase.css';
 
 const base = '/brand/showcase-20261221/';
@@ -14,7 +15,19 @@ const workflow = [
   { title: { zh: '本机动手落地', en: 'Build on your computer' }, copy: { zh: '确认方案后授权动手或全权，写代码、跑测试、打开浏览器验收。', en: 'After approval, authorize work: write code, run tests and inspect browser results.' } },
 ];
 
-function imageOf(id: string) { return `${base}${id}.png`; }
+function imageOf(id: string) { return `${base}${id === 'team' || id === 'studio' ? `${id}-s74-2` : id}.png`; }
+
+const roles = [
+  { icon: BrainCircuit, title: { zh: '大脑架构师', en: 'Architect' }, mode: { zh: '只读规划', en: 'Read-only planning' }, model: 'zt-claude-opus-5.5', copy: { zh: '通读项目，追问约束，定模块、接口契约与验收标准；不贸然改代码。', en: 'Read the project, clarify constraints, define interfaces and acceptance criteria before editing.' } },
+  { icon: Code2, title: { zh: '主力工程师', en: 'Implementer' }, mode: { zh: '动手 / 全权 · 高', en: 'Build / full access · high' }, model: 'zt-gpt-6.3-astra', copy: { zh: '按方案写全栈代码、跑单测、核验浏览器成果。所有改动留在同一项目。', en: 'Implement, test and inspect the browser result in the same project.' } },
+  { icon: ShieldCheck, title: { zh: '异构审计官', en: 'Independent reviewer' }, mode: { zh: '只读 / 挑刺互审', en: 'Read-only / cross-review' }, model: 'zt-glm-5.3', copy: { zh: '换一套模型视角，独立复核文件差异、权限、竞态和边界漏测，再交回修复。', en: 'Change model perspective; independently review diffs, permissions, races and missed edge cases.' } },
+];
+
+const entryModes = [
+  { title: { zh: '同项目多会话 / 切模接力', en: 'Same project / switch models' }, copy: { zh: '在一个本地项目下开角色会话，或在同一会话分阶段切换模型与只读、动手、全权档位。', en: 'Open separate role chats in one project, or switch model and permission mode between stages of a single chat.' } },
+  { title: { zh: '找第二个模型挑刺互审', en: 'Have a second model review' }, copy: { zh: '设置 → 工具与集成 → 双模型协作对比，打开高级协作，勾选「对本会话的项目改动启用」，指定审阅模型与 1～3 轮复核。', en: 'Settings → Tools & Integrations → Compare two models. In advanced collaboration, enable review for project edits in this chat, select a reviewer and 1–3 rounds.' } },
+  { title: { zh: '自动省钱分工', en: 'Budget-aware automatic roles' }, copy: { zh: '在预算舱配置「想方案用 / 写代码用 / 总结打杂用」，让不同阶段匹配相应模型。', en: 'In the budget deck, assign Planning / Coding / Summaries to models appropriate for each stage.' } },
+];
 
 function CaseDetail({ item, dismiss }: { item: ShowcaseCase; dismiss: () => void }) {
   const { locale } = useLocale();
@@ -41,13 +54,13 @@ function CaseDetail({ item, dismiss }: { item: ShowcaseCase; dismiss: () => void
         <span className="case-act__number">02</span><div><h3>{zh ? '第二幕 · AI 追问与执行轨迹' : 'Act 2 · Questions and execution'}</h3>
           <div className="case-detail__columns"><div><h4>{zh ? '先探讨 · 只读' : 'Discuss · read-only'}</h4><ol className="case-questions">{item.questions.map((question) => <li key={question.en}>{pick(question)}</li>)}</ol></div>
           <div><h4>{zh ? '再动手 · 参考执行路径' : 'Build · reference workflow'}</h4><ol className="case-trace">{item.steps.map((step, i) => <li key={step.en}><span>{String(i + 1).padStart(2, '0')}</span>{pick(step)}</li>)}</ol></div></div>
-          <figure className="case-client-proof"><img src={`${base}rc73-handoff.png`} alt={zh ? 'RC73 客户端跨模型接力回归截图（离线测试数据）' : 'RC73 cross-model handoff regression screenshot with offline fixture data'} loading="lazy"/><figcaption>{zh ? 'RC73 客户端真机回归截图（离线夹具，不是这条案例的原始历史会话）' : 'Actual RC73 client regression capture (offline fixture, not the original case conversation)'}</figcaption></figure>
+          <figure className="case-client-proof"><img src={`${base}team-workbench-s74-2.png`} alt={zh ? '真实客户端跨模型接力中文离线场景' : 'Actual client interface with an illustrative cross-model workflow'} loading="lazy"/><figcaption>{zh ? '真实客户端界面，中文离线示例会话，非原始历史模型轨迹。' : 'Actual client interface with an illustrative offline conversation, not a historical model trace.'}</figcaption></figure>
           <p className="case-reference"><code>{item.model}</code> · {pick(item.reference)}</p>
         </div>
       </section>
       <section className="case-act">
         <span className="case-act__number">03</span><div><h3>{zh ? '第三幕 · 落地成品' : 'Act 3 · The result'}</h3><p>{pick(item.outcome)}</p>
-          {play ? <iframe className="case-sandbox" title={`${item.name} ${zh ? '离线沙盒' : 'offline sandbox'}`} src={`${base}demo.html?case=${item.id}&lang=${zh ? 'zh' : 'en'}`} sandbox="allow-scripts allow-downloads" referrerPolicy="no-referrer" /> : <img className="case-result" src={imageOf(item.id)} alt={`${item.name} ${zh ? '浏览器实拍' : 'browser capture'}`} />}
+          {play ? <iframe className="case-sandbox" title={`${item.name} ${zh ? '离线沙盒' : 'offline sandbox'}`} srcDoc={sandboxDocument(item.id, zh ? 'zh' : 'en')} sandbox="allow-scripts allow-downloads" referrerPolicy="no-referrer" /> : <img className="case-result" src={imageOf(item.id)} alt={`${item.name} ${zh ? '浏览器实拍' : 'browser capture'}`} />}
           {item.interactive && <button className="button-link button-link--primary case-play" type="button" onClick={() => setPlay(!play)}>{play ? <X size={16} /> : <Play size={16} />}{play ? (zh ? '关闭试玩' : 'Close demo') : (zh ? '在线互动试玩' : 'Try the interactive demo')}</button>}
           <p className="case-disclaimer">{zh ? '离线复现 · 使用示例数据，不调用付费模型、不读取本机文件。' : 'Offline reproduction · sample data only, no model calls or local file access.'}</p>
         </div>
@@ -62,11 +75,11 @@ export function ShowcasePage() {
   const zh = locale !== 'en';
   const pick = (pair: Pair) => zh ? pair.zh : pair.en;
   const [category, setCategory] = useState('all');
-  const [selected, setSelected] = useState<ShowcaseCase | null>(null);
+  const [selected, setSelected] = useState<ShowcaseCase | null>(() => showcaseCases.find(item => item.id === new URLSearchParams(window.location.search).get('case')) ?? null);
   usePublicPageMeta({
     title: zh ? 'ZTAPI 精品实战案例馆 | 从一句话到成品' : 'ZTAPI Showcase | From an idea to a working project',
-    description: zh ? '六个可运行的离线实战复现，探索从大白话、AI 追问到本机开发的三个阶段。' : 'Six working offline demos, from plain language and AI clarification to local development.',
-    canonicalPath: '/showcase', image: `https://ztapi.vip/brand/ztapi-showcase-og-20261221.png`,
+    description: zh ? '七个可运行的离线实战复现，从 AI 追问到本机开发与跨厂商多模型组队。' : 'Seven working offline demos, from AI clarification to local development and cross-model teamwork.',
+    canonicalPath: '/showcase', image: `https://ztapi.vip${base}ztapi-showcase-og-s74-2.png`,
     imageAlt: zh ? 'ZTAPI 实战案例馆的真实浏览器复现画面' : 'Browser captures of working ZTAPI showcase demos',
   });
   const filtered = showcaseCases.filter((item) => category === 'all' || item.id === category);
@@ -76,10 +89,10 @@ export function ShowcasePage() {
         <img className="showcase-hero__image" src={imageOf('neon')} alt="" fetchPriority="high" />
         <div className="showcase-hero__shade" />
         <div className="public-shell showcase-hero__body">
-          <p className="case-kicker">ZTAPI WORKBENCH / SHOWCASE / 01–06</p>
+          <p className="case-kicker">ZTAPI WORKBENCH / SHOWCASE / 01–07</p>
           <h1 id="showcase-title">{zh ? '精品实战案例馆' : 'The ZTAPI Showcase'}</h1>
-          <p>{zh ? '一句普通话，变成你能亲手操作的成品。六种真实浏览器复现，看看从想法到落地究竟怎么发生。' : 'Turn ordinary language into something you can actually use. Six working browser reproductions show the path from idea to result.'}</p>
-          <div className="showcase-hero__actions"><a href="#cases" className="button-link button-link--primary">{zh ? '浏览六个案例' : 'Explore six cases'}<ArrowDown size={17}/></a><button type="button" className="showcase-featured" onClick={() => setSelected(showcaseCases[0])}><Play size={16} /> NEON PULSE <ChevronRight size={15}/></button></div>
+          <p>{zh ? '一句大白话，变成你能亲手操作的成品。七种浏览器离线实战，从想法到落地，再到跨厂商协同。' : 'Turn ordinary language into something you can actually use. Seven offline browser projects, from an idea to delivery and cross-model teamwork.'}</p>
+          <div className="showcase-hero__actions"><a href="#cases" className="button-link button-link--primary">{zh ? '浏览七个案例' : 'Explore seven cases'}<ArrowDown size={17}/></a><button type="button" className="showcase-featured" onClick={() => setSelected(showcaseCases[6])}><Play size={16} /> TEAM RELAY <ChevronRight size={15}/></button></div>
         </div>
         <span className="showcase-hero__caption">01 / NEON PULSE · {zh ? '浏览器实拍' : 'Browser capture'}</span>
       </section>
@@ -87,8 +100,20 @@ export function ShowcasePage() {
         <div className="showcase-section-heading"><p className="case-kicker">WORKFLOW / 01–03</p><h2 id="workflow-title">{zh ? '三步把模糊念头变成真实软件' : 'Three steps from a fuzzy idea to software'}</h2></div>
         <ol>{workflow.map((step, i) => <li key={step.title.en}><span className="workflow-number">0{i + 1}</span><div><h3>{pick(step.title)}</h3><p>{pick(step.copy)}</p></div>{i < 2 && <ChevronRight className="workflow-arrow" size={20} aria-hidden="true"/>}</li>)}</ol>
       </section>
+      <section className="showcase-team" aria-labelledby="team-title">
+        <div className="public-shell showcase-team__inner">
+          <div className="showcase-section-heading"><p className="case-kicker">TEAM RELAY / MULTI-MODEL</p><h2 id="team-title">{zh ? '一个本地项目，组建你的跨厂商 AI 梦之队' : 'One local project. Build your cross-model AI team.'}</h2><p>{zh ? '不要让同一个模型既写代码又做唯一审核者。让不同模型的能力互补，减少同源盲区。' : 'Avoid making the author the only reviewer. Combine different model perspectives to reduce shared blind spots.'}</p></div>
+          <div className="team-project"><span>{zh ? '本地项目' : 'LOCAL PROJECT'}</span><strong>{zh ? '订单结算与退款保护' : 'Order settlement & refund protection'}</strong><span>{zh ? '共享文件 · 独立视角' : 'Shared files · independent perspectives'}</span></div>
+          <ol className="team-roles">{roles.map((role, i) => <li key={role.model}><div className="team-role__heading"><role.icon size={25} aria-hidden="true"/><span>0{i + 1}</span></div><h3>{pick(role.title)}</h3><p className="team-mode">{pick(role.mode)}</p><code>{role.model}</code><p>{pick(role.copy)}</p>{i < 2 && <ChevronRight className="team-arrow" size={21} aria-hidden="true"/>}</li>)}</ol>
+          <p className="team-loop"><ShieldCheck size={16}/>{zh ? '审核发现问题 → 主力修复 → 再由独立模型复核' : 'Reviewer identifies issues → implementer fixes → independent review again'}</p>
+          <h3 className="team-entry-title">{zh ? '在 ZTAPI Workbench 中如何开启？' : 'How to start in ZTAPI Workbench'}</h3>
+          <div className="team-entries">{entryModes.map(entry => <div key={entry.title.en}><h4>{pick(entry.title)}</h4><p>{pick(entry.copy)}</p></div>)}</div>
+          <p className="team-note">{zh ? '这是跨会话、跨阶段的角色分工。单轮内部自动派生的子代理仍默认跟随本轮主模型与思考强度，不自动降级或擅自换模。' : 'These are roles across chats or stages. Within a single turn, automatically spawned subagents still inherit that turn’s primary model and reasoning effort by default; no automatic downgrade or model substitution.'}</p>
+          <button className="button-link button-link--primary" onClick={() => setSelected(showcaseCases[6])} type="button">{zh ? '查看 TEAM RELAY 三幕实战' : 'Explore TEAM RELAY in three acts'}<ArrowRight size={17}/></button>
+        </div>
+      </section>
       <section className="public-shell showcase-gallery" id="cases" aria-labelledby="gallery-title">
-        <div className="showcase-section-heading showcase-gallery__heading"><div><p className="case-kicker">SELECTED PROJECTS / 06</p><h2 id="gallery-title">{zh ? '选一个与你有关的场景' : 'Find your kind of project'}</h2></div><span className="case-count"><Check size={15}/>{zh ? '六个离线复现 · 可互动' : 'Six working offline demos'}</span></div>
+        <div className="showcase-section-heading showcase-gallery__heading"><div><p className="case-kicker">SELECTED PROJECTS / 07</p><h2 id="gallery-title">{zh ? '选一个与你有关的场景' : 'Find your kind of project'}</h2></div><span className="case-count"><Check size={15}/>{zh ? '七个离线复现 · 可互动' : 'Seven working offline demos'}</span></div>
         <nav className="showcase-filters" aria-label={zh ? '案例分类' : 'Case categories'}>
           <button type="button" aria-pressed={category === 'all'} onClick={() => setCategory('all')}>{zh ? '全部' : 'All'}</button>
           {showcaseCases.map(item => <button type="button" key={item.id} aria-pressed={category === item.id} onClick={() => setCategory(item.id)}>{pick(item.category)}</button>)}

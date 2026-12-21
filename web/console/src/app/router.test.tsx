@@ -89,7 +89,7 @@ it('renders the models route', async () => {
 it('renders the public showcase route without authentication', async () => {
   await renderWithProviders('/showcase', false);
   expect(await screen.findByRole('heading', { name: '精品实战案例馆' })).toBeInTheDocument();
-  expect(screen.getAllByRole('button', { name: /^查看案例/ })).toHaveLength(6);
+  expect(screen.getAllByRole('button', { name: /^查看案例/ })).toHaveLength(7);
 });
 
 it('renders a friendly 404 with home and console links', async () => {

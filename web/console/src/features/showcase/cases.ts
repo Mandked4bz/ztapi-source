@@ -83,4 +83,15 @@ export const showcaseCases: ShowcaseCase[] = [
     reference: c('支持的画质、比例和价格以实时模型目录为准，本次体验不调用付费模型。', 'Available ratios, quality and pricing follow the current model catalog; no paid calls in this demo.'),
     model: 'zt-gpt-image-2.5-flare', interactive: true,
   },
+  {
+    id: 'team', name: 'TEAM RELAY', category: c('多模型组队', 'Multi-model teamwork'),
+    title: c('单项目三模型异构组队', 'Three-model teamwork in one local project'),
+    summary: c('大脑定架构、主力写全栈、异构审漏洞。用 28 项离线状态机检查验证冻结与退款边界。', 'Architect, implementer and independent reviewer. Verify reservation and refund boundaries with 28 offline state-machine checks.'),
+    prompt: c('给现有本地后台加一套带额度冻结和退款保护的订单结算模块，先别改代码，帮我把坑想清楚。', 'Add order settlement with reservation and refund protection to my local project. Think through the risks before changing code.'),
+    questions: [c('并发请求如何避免双花，余额与流水如何原子更新？', 'How do concurrent requests avoid double spending and update the ledger atomically?'), c('半途断连是否能证明未交付、未扣费？', 'Does a disconnected stream prove no delivery or cost?'), c('退款、迟到结算与超时重试怎样保证幂等？', 'How are refunds, late settlement and retries made idempotent?')],
+    steps: [c('只读规划：zt-claude-opus-5.5 梳理状态机、接口契约与验收边界。', 'Read-only planning: zt-claude-opus-5.5 defines the state machine and acceptance contract.'), c('动手 / 全权：zt-gpt-6.3-astra · 高 按方案实现事务及 28 项回归。', 'Build / full access: zt-gpt-6.3-astra · high implements the transaction and 28 regressions.'), c('异构审核：换 zt-glm-5.3 只读挑刺，发现超时重试与手动释放同时到达的竞态，补齐回归后对账。', 'Independent review: switch to zt-glm-5.3 read-only, identify the timeout/manual-release race, add regression checks and reconcile.')],
+    outcome: c('实际运行 28 项确定性浏览器状态机检查，可重放超时、退款、迟到结算及无回执断流，观察余额恒等式。不是历史生产并发压测。', 'Run 28 deterministic browser state-machine checks; replay timeouts, refunds, late settlement and missing receipts. Not a historical production concurrency test.'),
+    reference: c('参考三角色分工与离线场景，不是实际付费模型轨迹。一个工作台可接入目录中的 37 款模型，无需为这三种模型分别订阅月费会员。', 'Illustrative roles and offline scenario, not a paid model trace. One Workbench connects to 37 catalog models without separate subscriptions for these three models.'),
+    model: 'zt-claude-opus-5.5 / zt-gpt-6.3-astra / zt-glm-5.3', interactive: true,
+  },
 ];
