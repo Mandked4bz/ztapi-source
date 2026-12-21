@@ -209,6 +209,9 @@ func pollVisible(ctx context.Context, c *http.Client, key string, b cashBasis, d
 				break
 			}
 			positive = makeDebit(b, id, owner, ts, q)
+			if raw, err := common.Marshal(row); err == nil {
+				positive.usage, _ = model.ParseXcloudCollectedUsage(raw, positive.sampleDebit())
+			}
 		}
 		if !valid {
 			badRoute[owner] = true

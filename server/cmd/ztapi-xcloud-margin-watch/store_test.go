@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/base64"
 	"fmt"
 	"net/http"
 	"strings"
@@ -24,6 +25,7 @@ func TestPollWithRealModelRegistry(t *testing.T) {
 	t.Cleanup(func() { _ = conn.Close() })
 	// Deliberately no generic request-attempt table: only the monitor registry owns this wire ID.
 	require.NoError(t, db.AutoMigrate(&model.ZTAPIRequestSettlement{}))
+	require.NoError(t, db.AutoMigrate(&model.XcloudCollectedUsageReceipt{}))
 	for _, ddl := range []string{
 		"CREATE TABLE ztapi_xcloud_sample_routes(source_model TEXT,channel_id INTEGER,observed_at INTEGER,credential_sha256 TEXT,paused_settlement_id INTEGER,paused_at INTEGER,PRIMARY KEY(source_model,channel_id))",
 		"CREATE TABLE ztapi_xcloud_sample_requests(settlement_id INTEGER PRIMARY KEY,source_model TEXT,channel_id INTEGER,status TEXT,created_at DATETIME,bill_count INTEGER,cash_micro_u INTEGER,net_quota INTEGER,booked_net_quota INTEGER,wire_id TEXT,credential_sha256 TEXT)",
@@ -67,9 +69,16 @@ func TestPollWithRealModelRegistry(t *testing.T) {
 	require.NoError(t, e)
 	require.Equal(t, 1, r.Recorded)
 	require.Equal(t, 3, r.Healthy)
+	// A later visible row with the same immutable debit identity can add
+	// verified quantities even though the older poll had no complete usage.
+	body = envelope(fmt.Sprintf(`{"id":99,"type":2,"request_id":"wire-1","model_name":"gpt-6.1-terra","group":"gpt-plus","created_at":20,"quota":41,"prompt_tokens":40,"completion_tokens":1,"other":{"usage_semantic":"openai","cache_tokens":0,"cache_creation_tokens":0,"billing_mode":"tiered_expr","billing_source":"wallet","billing_unit":"token","matched_tier":"base","group_ratio":1,"user_group_ratio":-1,"expr_b64":%q}}`, base64.StdEncoding.EncodeToString([]byte(`tier("base", p * 2 + c * 2)`))))
 	r, e = poll(26)
 	require.NoError(t, e)
 	require.Equal(t, 3, r.Healthy)
+	var receipt model.XcloudCollectedUsageReceipt
+	require.NoError(t, db.Where("settlement_id = ?", 8).Take(&receipt).Error)
+	require.Len(t, receipt.UsageSHA256, 64)
+	require.Contains(t, receipt.UsageJSON, `"input_tokens":40`)
 	// Registry ambiguity is not a debit and must not quarantine unrelated routes.
 	require.NoError(t, db.Exec("INSERT INTO ztapi_xcloud_sample_requests SELECT 9,source_model,channel_id,status,created_at,0,0,0,0,wire_id,credential_sha256 FROM ztapi_xcloud_sample_requests WHERE settlement_id=8").Error)
 	testDir := dir

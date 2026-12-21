@@ -137,6 +137,15 @@ func runZTAPICommercialMaintenance(ctx context.Context) {
 	if _, err := reconcileZTAPIPendingReleases(time.Now()); err != nil {
 		logger.LogWarn(ctx, "ZTAPI pending reconciliation deferred by a storage error")
 	}
+	if common.IsMasterNode {
+		resolved, err := model.ReconcileZTAPICollectedXcloudPending(ctx, time.Now(), billingRefundRetryBatch, PriceZTAPIAttemptBilling)
+		if resolved > 0 {
+			logger.LogInfo(ctx, fmt.Sprintf("ZTAPI collected Xcloud reconciled %d pending settlements", resolved))
+		}
+		if err != nil {
+			logger.LogWarn(ctx, "ZTAPI collected Xcloud reconciliation deferred")
+		}
+	}
 	runZTAPIQianxingAutoReconcileIfDue(ctx)
 	if err := model.SweepExpiredZTAPIClientTrials(time.Now().UTC(), billingRefundRetryBatch); err != nil {
 		logger.LogWarn(ctx, "ZTAPI desktop trial expiry or cache synchronization deferred")

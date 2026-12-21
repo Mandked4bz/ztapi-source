@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/QuantumNous/new-api/common"
+	"github.com/QuantumNous/new-api/model"
 )
 
 const (
@@ -60,7 +61,13 @@ type debit struct {
 	bill, request, source, group, evidence, credential string
 	channel                                            int
 	cash, occurred                                     int64
+	usage                                              *model.XcloudCollectedUsage
 }
+
+func (f debit) sampleDebit() model.XcloudSampleDebit {
+	return model.XcloudSampleDebit{BillID: f.bill, CredentialSHA256: f.credential, UpstreamRequestID: f.request, SourceModel: f.source, Group: f.group, CashMicroU: f.cash, EvidenceSHA256: f.evidence}
+}
+
 type report struct {
 	Recorded, Unresolved, Healthy int
 	Blocked                       []string

@@ -82,7 +82,7 @@ type xcloudSampleBill struct {
 
 func (xcloudSampleBill) TableName() string { return "ztapi_xcloud_sample_bills" }
 func MigrateZTAPIXcloudSampleMargin(db *gorm.DB) error {
-	return db.AutoMigrate(&xcloudSampleRoute{}, &xcloudSampleRequest{}, &xcloudSampleBill{}, &xcloudSampleWireClaim{}, &xcloudSampleNoChargeReview{})
+	return db.AutoMigrate(&xcloudSampleRoute{}, &xcloudSampleRequest{}, &xcloudSampleBill{}, &xcloudSampleWireClaim{}, &xcloudSampleNoChargeReview{}, &XcloudCollectedUsageReceipt{})
 }
 
 func xcloudSampleFloor(q, c int64) bool {
@@ -460,6 +460,16 @@ func evaluateSampleRequest(tx *gorm.DB, r *xcloudSampleRoute, w *xcloudSampleReq
 }
 
 func RecordXcloudSampleDebit(db *gorm.DB, f XcloudSampleDebit) error {
+	return recordXcloudSampleDebit(db, f, nil, false)
+}
+
+// The collector has no wallet permissions. It only seals numeric usage beside
+// the independent cost record for the single financial worker to consume.
+func RecordXcloudSampleDebitWithUsage(db *gorm.DB, f XcloudSampleDebit, usage *XcloudCollectedUsage) error {
+	return recordXcloudSampleDebit(db, f, usage, true)
+}
+
+func recordXcloudSampleDebit(db *gorm.DB, f XcloudSampleDebit, usage *XcloudCollectedUsage, observedUsage bool) error {
 	ch := sampleRouteChannel(f.SourceModel)
 	group, _ := ZTAPIXcloudChannelGroup20261128(ch)
 	if db == nil || ch == 0 || f.Group != group || f.CashMicroU < 0 || !ztapiSupplierCodePattern.MatchString(f.BillID) ||
@@ -496,6 +506,11 @@ func RecordXcloudSampleDebit(db *gorm.DB, f XcloudSampleDebit) error {
 			}
 			w.CashMicroU += f.CashMicroU
 			w.BillCount++
+		}
+		if observedUsage {
+			if err := recordXcloudCollectedUsageTx(tx, f, w.SettlementID, usage); err != nil {
+				return err
+			}
 		}
 		return evaluateSampleRequest(tx, &r, w)
 	})

@@ -1128,6 +1128,7 @@ func TestZTAPICommercialMySQLIntegration(t *testing.T) {
 	t.Run("attempt_concurrent_approve_apply_and_independent_refund_caps", commercialMySQLAttemptCharges)
 	t.Run("approved_nocharge_concurrent_release_and_recovery", commercialMySQLApprovedNoChargeConcurrentRelease)
 	t.Run("sampled_manual_release_and_observation_lock_order", commercialMySQLSampledZeroRelease)
+	t.Run("sampled_collected_usage_disconnect_and_alert_grace", testCollectedXcloudLifecycle)
 	t.Run("approved_nocharge_pre_release_crash_reconnect", func(t *testing.T) { commercialMySQLApprovedNoChargePreReleaseReconnect(t, open) })
 	t.Run("concurrent_supplier_batches_claim_charge_once", commercialMySQLConcurrentSupplierChargeClaim)
 	t.Run("approved_pending_final_crash_reconnect_intent", func(t *testing.T) { commercialMySQLApprovedFinalReconnect(t, open) })

@@ -135,7 +135,9 @@ ORDER BY source_updated_at ASC, source_kind ASC, source_record_id ASC LIMIT ?`
 		reason := ztapiFinanceSourceReason(source.SourceKind, source.ReasonRaw)
 		key := fmt.Sprintf("%s:%d:%s", source.SourceKind, source.SourceRecordID, reason)
 		nextAttempt := now.Unix()
-		if os.Getenv("ZTAPI_ENV") == "production" && source.SourceKind != "refund" && reason != "stale_reserved_hold" {
+		if deadline, ok := xcloudFinanceAlertGrace(db, source.SourceKind, source.SourceRecordID, source.SourceSettlementID, source.SourceUpdatedAt); ok {
+			nextAttempt = max(now.Unix(), deadline.Unix())
+		} else if os.Getenv("ZTAPI_ENV") == "production" && source.SourceKind != "refund" && reason != "stale_reserved_hold" {
 			// Allow the 3-minute automated reconciler to resolve transient holds before alerting.
 			nextAttempt = now.Add(4 * time.Minute).Unix()
 		}
@@ -210,6 +212,15 @@ func ClaimZTAPIFinanceAlerts(ctx context.Context, db *gorm.DB, now time.Time, li
 					"status": "cancelled", "last_reason": reason, "lease_token": "", "lease_until": 0,
 				}).Error
 			}
+			if deadline, ok := xcloudFinanceAlertGrace(tx, job.SourceKind, job.SourceRecordID, job.SourceSettlementID, job.SourceUpdatedAt); ok {
+				capAt := time.Unix(job.CreatedAt, 0).Add(ztapiXcloudFinanceAlertGrace)
+				if deadline.After(capAt) {
+					deadline = capAt
+				}
+				if now.Before(deadline) {
+					return tx.Model(&job).Updates(map[string]any{"status": "pending", "lease_token": "", "lease_until": 0, "next_attempt_at": deadline.Unix()}).Error
+				}
+			}
 			if deferred, err := deferZTAPITieredFinanceAlert(tx, job, now); err != nil {
 				return err
 			} else if deferred {
@@ -251,6 +262,47 @@ func ClaimZTAPIFinanceAlerts(ctx context.Context, db *gorm.DB, now time.Time, li
 		}
 	}
 	return claimed, errors.Join(failures...)
+}
+
+const ztapiXcloudFinanceAlertGrace = 4 * time.Minute
+
+// A bound, single-attempt sampled disconnect is eligible for a short grace
+// interval anchored to the original pending time, not the polling time. A
+// missing or conflicting receipt remains alertable at the same deadline.
+func xcloudFinanceAlertGrace(db *gorm.DB, kind string, record, settlement uint, sourceAt time.Time) (time.Time, bool) {
+	if kind == "settlement" {
+		settlement = record
+	} else if kind != "attempt_review" {
+		return time.Time{}, false
+	}
+	if settlement == 0 || sourceAt.IsZero() {
+		return time.Time{}, false
+	}
+	var row ZTAPIRequestSettlement
+	if db.Take(&row, settlement).Error != nil || row.Status != ZTAPISettlementPending || !row.Dispatched || !xcloudCollectedMissingReason(row.MissingDimensionsJSON) || row.UpdatedAt.IsZero() {
+		return time.Time{}, false
+	}
+	e := ztapiPendingMetering(row.UsageJSON)
+	if e == nil || e.DownstreamWriteState != "disconnected" {
+		return time.Time{}, false
+	}
+	var attempts []ZTAPIRequestAttempt
+	if db.Where("settlement_id = ?", row.ID).Limit(2).Find(&attempts).Error != nil || len(attempts) != 1 {
+		return time.Time{}, false
+	}
+	a := attempts[0]
+	if a.SafetyOutcome || a.UpstreamRequestID == "" || !XcloudSampleRouteMatches(row.PublicModel, a.ChannelID) {
+		return time.Time{}, false
+	}
+	var sample xcloudSampleRequest
+	if db.Take(&sample, row.ID).Error != nil || sample.WireID != a.UpstreamRequestID || sample.CredentialSHA256 != a.CredentialVersion || sample.ChannelID != a.ChannelID {
+		return time.Time{}, false
+	}
+	at := row.UpdatedAt
+	if sourceAt.Before(at) {
+		at = sourceAt
+	}
+	return at.Add(ztapiXcloudFinanceAlertGrace), true
 }
 
 func deferZTAPITieredFinanceAlert(tx *gorm.DB, job ZTAPIFinanceAlertOutbox, now time.Time) (bool, error) {

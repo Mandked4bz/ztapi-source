@@ -266,6 +266,9 @@ func validZTAPICanonicalRawUsage(raw string) bool {
 }
 
 func SubmitZTAPIAttemptBilling(input ZTAPIAttemptBillingSubmission) (*ZTAPIAttemptBillingProof, error) {
+	if input.Source == xcloudCollectedAutoSource {
+		return nil, ErrZTAPIAttemptBillingInvalid
+	}
 	if err := normalizeZTAPIAttemptBillingSubmission(&input); err != nil {
 		return nil, err
 	}
@@ -705,7 +708,7 @@ func ztapiAttemptBillingApprovalTx(tx *gorm.DB, row *ZTAPIRequestSettlement, p Z
 	if err := tx.Where("proof_id = ?", p.ID).Take(&approval).Error; err != nil {
 		return approval, priced, err
 	}
-	if approval.OperatorID <= 0 || strings.TrimSpace(approval.VerificationReference) == "" || approval.PayloadHash != p.PayloadHash || approval.PriceSnapshotHash != ztapiSupplierRefundHash(row.PriceSnapshotJSON) || approval.PricedHash != ztapiAttemptBillingApprovalDigest(approval) || common.UnmarshalJsonStr(approval.PricedJSON, &priced) != nil {
+	if (approval.OperatorID <= 0 && !xcloudCollectedApprovalMatches(tx, row, p, approval)) || strings.TrimSpace(approval.VerificationReference) == "" || approval.PayloadHash != p.PayloadHash || approval.PriceSnapshotHash != ztapiSupplierRefundHash(row.PriceSnapshotJSON) || approval.PricedHash != ztapiAttemptBillingApprovalDigest(approval) || common.UnmarshalJsonStr(approval.PricedJSON, &priced) != nil {
 		return approval, priced, ErrZTAPIAttemptBillingConflict
 	}
 	return approval, priced, nil

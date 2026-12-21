@@ -23,9 +23,7 @@ func monitorOps(ctx context.Context, db *gorm.DB) pollOps {
 			return model.XcloudSampleZeroErrorState(tx, src, ch, cred, id)
 		},
 		record: func(f debit) error {
-			return model.RecordXcloudSampleDebit(tx, model.XcloudSampleDebit{
-				BillID: f.bill, CredentialSHA256: f.credential, UpstreamRequestID: f.request, SourceModel: f.source, Group: f.group, CashMicroU: f.cash, EvidenceSHA256: f.evidence,
-			})
+			return model.RecordXcloudSampleDebitWithUsage(tx, f.sampleDebit(), f.usage)
 		},
 		observe: func(src string, ch int, cred string, at time.Time) error {
 			return model.ObserveXcloudSamplePoll(tx, src, ch, cred, at)
