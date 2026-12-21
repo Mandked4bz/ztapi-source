@@ -146,6 +146,12 @@ export function HomePage() {
             <DashboardPreview />
           </div>
         </section>
+        <div className="public-shell gateway-showcase-link">
+          <Link to="/showcase">
+            <span><b>{t('实战案例')}</b> · {t('不知道 AI 能帮你做什么？探索六个可体验的实战案例')}</span>
+            <ArrowRight aria-hidden="true" size={18} />
+          </Link>
+        </div>
         <GatewayStatusRail />
         <section className="topup-promotion" aria-label={t('充值福利')}>
           <div className="topup-promotion__inner public-shell">

@@ -23,10 +23,10 @@ function renderPublicHeader() {
 }
 
 describe('PublicHeader', () => {
-  it('keeps four main links in visual and keyboard order with auth last', () => {
+  it('keeps five main links in visual and keyboard order with auth last', () => {
     renderPublicHeader();
     const nav = within(screen.getByRole('navigation', { name: '公共导航' }));
-    expect(nav.getAllByRole('link').map((link) => link.getAttribute('href'))).toEqual(['/models', '/docs/integration', '/client', '/console/referrals']);
+    expect(nav.getAllByRole('link').map((link) => link.getAttribute('href'))).toEqual(['/models', '/docs/integration', '/client', '/showcase', '/console/referrals']);
     expect(screen.getByRole('link', { name: '登录' })).toHaveAttribute('href', '/login');
     expect(screen.getByRole('link', { name: '开始使用' })).toHaveAttribute('href', '/register');
     expect(screen.queryByRole('link', { name: '工单客服' })).toBeNull();

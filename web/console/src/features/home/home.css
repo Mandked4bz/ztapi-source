@@ -1517,3 +1517,7 @@
     transition: none;
   }
 }
+.gateway-showcase-link { padding-block: 12px 18px; }
+.gateway-showcase-link a { display:flex; align-items:center; justify-content:space-between; gap:12px; padding:17px 20px; border:1px solid var(--border-2); border-radius:8px; color:var(--text); background:var(--surface); }
+.gateway-showcase-link a:hover { border-color:var(--brand); color:var(--brand); }
+.gateway-showcase-link svg { flex-shrink:0; }

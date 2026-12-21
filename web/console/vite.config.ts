@@ -18,6 +18,7 @@ export default defineConfig(({ mode }) => {
 
   return {
     plugins: [react()],
+    build: { rollupOptions: { input: { main: 'index.html', showcase: 'showcase/index.html' } } },
     server: { proxy },
     test: {
       environment: 'jsdom',

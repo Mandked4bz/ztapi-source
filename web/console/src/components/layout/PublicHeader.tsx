@@ -11,6 +11,7 @@ const links = [
   { label: '模型与价格', to: '/models' },
   { label: 'API 文档', to: '/docs/integration' },
   { label: '客户端', to: '/client', reloadDocument: true },
+  { label: '实战案例', to: '/showcase' },
   { label: '推广返利', to: '/console/referrals' },
 ];
 
