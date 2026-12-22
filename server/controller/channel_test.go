@@ -9,10 +9,10 @@ import (
 	"time"
 
 	"github.com/QuantumNous/new-api/common"
+	"github.com/QuantumNous/new-api/controller"
 	"github.com/QuantumNous/new-api/middleware"
 	"github.com/QuantumNous/new-api/model"
 	"github.com/QuantumNous/new-api/router"
-	"github.com/bytedance/gopkg/util/gopool"
 	"github.com/gin-contrib/sessions"
 	"github.com/gin-contrib/sessions/cookie"
 	"github.com/gin-gonic/gin"
@@ -378,13 +378,7 @@ func setupChannelControllerTest(t *testing.T) (*gorm.DB, *gin.Engine) {
 	})
 	router.SetApiRouter(engine)
 	t.Cleanup(func() {
-		deadline := time.Now().Add(2 * time.Second)
-		for gopool.WorkerCount() != 0 && time.Now().Before(deadline) {
-			time.Sleep(time.Millisecond)
-		}
-		if workers := gopool.WorkerCount(); workers != 0 {
-			t.Errorf("audit workers still running during cleanup: %d", workers)
-		}
+		controller.WaitForControllerWorkers(t)
 		_ = sqlDB.Close()
 		model.DB = originalDB
 		model.LOG_DB = originalLogDB

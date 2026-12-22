@@ -64,6 +64,61 @@ func maybeMarkClaudeRefusal(c *gin.Context, stopReason string) {
 	}
 }
 
+// Responses carries unsigned tool history. Do not pass a V2 effort through
+// the Chat adapter's legacy budget_tokens translation.
+func ResponsesToMessages(c *gin.Context, chat dto.GeneralOpenAIRequest) (*dto.ClaudeRequest, error) {
+	effort := strings.ToLower(strings.TrimSpace(chat.ReasoningEffort))
+	summary := claudeRejectsCustomSampling(chat.Model)
+	adaptive := summary || strings.HasPrefix(chat.Model, "claude-opus-4-6") || strings.HasPrefix(chat.Model, "claude-sonnet-4-6")
+	if adaptive {
+		chat.ReasoningEffort = ""
+	}
+	for n := range chat.Tools {
+		f := &chat.Tools[n].Function
+		if f.Parameters == nil {
+			f.Parameters = map[string]any{"type": "object", "properties": map[string]any{}}
+		}
+		schema, ok := f.Parameters.(map[string]any)
+		if !ok || (schema["type"] != nil && schema["type"] != "object") {
+			return nil, fmt.Errorf("expected object tool schema")
+		}
+	}
+	wire, err := RequestOpenAI2ClaudeMessage(c, chat)
+	if err != nil {
+		return nil, err
+	}
+	wire.Stream = common.GetPointer(true)
+	if !adaptive {
+		if wire.Thinking != nil && wire.Thinking.Type == "enabled" {
+			for _, msg := range chat.Messages {
+				if msg.Role == "assistant" && len(msg.ToolCalls) != 0 {
+					wire.Thinking = nil
+					break
+				}
+			}
+		}
+		return wire, nil
+	}
+	switch effort {
+	case "none":
+		wire.Thinking = &dto.Thinking{Type: "disabled"}
+		wire.OutputConfig = nil
+	case "minimal", "low", "medium", "high", "xhigh", "max":
+		if effort == "minimal" {
+			effort = "low"
+		} else if effort == "xhigh" {
+			effort = "max"
+		}
+		wire.Thinking = &dto.Thinking{Type: "adaptive"}
+		if summary {
+			wire.Thinking.Display = "summarized"
+		}
+		wire.OutputConfig, err = common.Marshal(map[string]string{"effort": effort})
+		wire.Temperature, wire.TopP, wire.TopK = nil, nil, nil
+	}
+	return wire, err
+}
+
 func RequestOpenAI2ClaudeMessage(c *gin.Context, textRequest dto.GeneralOpenAIRequest) (*dto.ClaudeRequest, error) {
 	if err := ValidateRemoteImageURLCount(textRequest.Messages); err != nil {
 		return nil, err

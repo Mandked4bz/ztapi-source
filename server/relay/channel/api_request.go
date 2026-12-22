@@ -571,8 +571,9 @@ func doRequest(c *gin.Context, req *http.Request, info *common.RelayInfo) (*http
 	if info != nil {
 		info.UpstreamRequestPath = req.URL.EscapedPath()
 		info.ZTAPIResponsesReceiptDrain = nil
-		if info.IsStream && info.RelayMode == constant.RelayModeResponses &&
-			strings.HasSuffix(req.URL.Path, "/responses") &&
+		if info.RelayMode == constant.RelayModeResponses &&
+			((info.IsStream && strings.HasSuffix(req.URL.Path, "/responses")) ||
+				(info.ResponsesViaClaudeMessages() && req.URL.Path == "/v1/messages")) &&
 			common2.GetEnvOrDefaultBool("ZTAPI_YUNXIN_RESPONSES_RECEIPT_DRAIN", true) {
 			info.ZTAPIResponsesReceiptDrain = &common.ZTAPIResponsesReceiptDrain{}
 		}
@@ -605,7 +606,7 @@ func doRequest(c *gin.Context, req *http.Request, info *common.RelayInfo) (*http
 	}
 
 	var stopPinger context.CancelFunc
-	if info.IsStream {
+	if info.IsStream && !info.ResponsesViaClaudeMessages() {
 		helper.SetEventStreamHeaders(c)
 		// 处理流式请求的 ping 保活
 		generalSettings := operation_setting.GetGeneralSetting()

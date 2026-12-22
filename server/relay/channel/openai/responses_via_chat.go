@@ -258,7 +258,7 @@ type responsesViaChatStream struct {
 }
 
 func (s *responsesViaChatStream) emit(eventType string, fields map[string]any) {
-	if s.silent {
+	if s.silent || s.c.Request.Context().Err() != nil {
 		return
 	}
 	fields["type"] = eventType

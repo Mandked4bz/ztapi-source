@@ -882,6 +882,13 @@ func (info *RelayInfo) AppendRequestConversion(format types.RelayFormat) {
 	info.RequestConversionChain = append(info.RequestConversionChain, format)
 }
 
+// ResponsesViaClaudeMessages keeps the downstream stream flag independent of
+// the always-streaming native upstream.
+func (info *RelayInfo) ResponsesViaClaudeMessages() bool {
+	return info != nil && info.ZTAPIPublicationSnapshot != nil &&
+		info.RelayFormat == types.RelayFormatOpenAIResponses && info.FinalRequestRelayFormat == types.RelayFormatClaude
+}
+
 func (info *RelayInfo) GetFinalRequestRelayFormat() types.RelayFormat {
 	if info == nil {
 		return ""

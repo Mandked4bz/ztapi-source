@@ -71,6 +71,15 @@ func ResponsesHelper(c *gin.Context, info *relaycommon.RelayInfo) (newAPIError *
 		return types.NewErrorWithStatusCode(err, types.ErrorCode(helper.ZTAPIInvalidReasoningEffortCode), http.StatusBadRequest, types.ErrOptionWithSkipRetry())
 	}
 
+	if info.RelayMode == relayconstant.RelayModeResponses && selectXcloudNativeClaudeMessages(info) {
+		usage, apiErr := responsesViaClaudeMessages(c, info, request)
+		if usage != nil {
+			// A receipt can be complete even when delivery failed.
+			service.PostTextConsumeQuota(c, info, usage, nil)
+		}
+		return apiErr
+	}
+
 	adaptor := GetAdaptor(info.ApiType)
 	if adaptor == nil {
 		return types.NewError(fmt.Errorf("invalid api type: %d", info.ApiType), types.ErrorCodeInvalidApiType, types.ErrOptionWithSkipRetry())

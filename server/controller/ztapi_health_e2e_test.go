@@ -23,6 +23,7 @@ import (
 	"github.com/QuantumNous/new-api/setting/model_setting"
 	"github.com/QuantumNous/new-api/setting/operation_setting"
 	"github.com/QuantumNous/new-api/types"
+	"github.com/bytedance/gopkg/util/gopool"
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -63,6 +64,19 @@ func newZTAPIHealthE2EFixture(t *testing.T) *ztapiE2EFixture {
 	return newZTAPIHealthE2EFixtureForModel(t, "zt-gpt-5.5", "gpt-5.5")
 }
 
+// Wait for request-scoped audit and metrics work before replacing the shared
+// database and Redis fixtures used by those callbacks.
+func WaitForControllerWorkers(t *testing.T) {
+	t.Helper()
+	deadline := time.Now().Add(2 * time.Second)
+	for gopool.WorkerCount() != 0 && time.Now().Before(deadline) {
+		time.Sleep(time.Millisecond)
+	}
+	if workers := gopool.WorkerCount(); workers != 0 {
+		t.Errorf("controller workers still running during cleanup: %d", workers)
+	}
+}
+
 func newZTAPIHealthE2EFixtureForModel(t *testing.T, publicName, sourceModel string) *ztapiE2EFixture {
 	t.Helper()
 	t.Setenv("ZTAPI_HEALTH_ENABLED", "true")
@@ -75,6 +89,7 @@ func newZTAPIHealthE2EFixtureForModel(t *testing.T, publicName, sourceModel stri
 	settings := operation_setting.GetGeneralSetting()
 	oldPing := settings.PingIntervalEnabled
 	t.Cleanup(func() {
+		WaitForControllerWorkers(t)
 		model.DB, model.LOG_DB = oldDB, oldLogDB
 		common.UsingSQLite, common.UsingMySQL, common.UsingPostgreSQL = oldSQLite, oldMySQL, oldPostgres
 		common.RedisEnabled, common.MemoryCacheEnabled, common.BatchUpdateEnabled = oldRedis, oldMemory, oldBatch

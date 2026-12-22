@@ -18,14 +18,29 @@ import (
 	"github.com/QuantumNous/new-api/types"
 )
 
+func nativeClaudeEntry(info *rc.RelayInfo, id int) bool {
+	switch info.RelayFormat {
+	case types.RelayFormatClaude:
+		return true
+	case types.RelayFormatOpenAI:
+		return info.RelayMode == relayconstant.RelayModeChatCompletions
+	case types.RelayFormatOpenAIResponses:
+		s := info.ZTAPIPublicationSnapshot
+		r, ok := info.Request.(*dto.OpenAIResponsesRequest)
+		return info.RelayMode == relayconstant.RelayModeResponses && ok && r != nil && r.PreviousResponseID == "" &&
+			s != nil && s.PublicationID > 0 && s.Version > 0 && s.PriceSourceVersion > 0 &&
+			info.OriginModelName == s.PublicName && (id == 4 || id == 14)
+	}
+	return false
+}
+
 // At admission the physical model is pinned by the publication. Dispatch checks
 // the same predicate again with the actual result of ModelMappedHelper.
 func IsXcloudNativeClaudeRoute(info *rc.RelayInfo, channelType, id int, baseURL, physical string) bool {
 	if info == nil || channelType != constant.ChannelTypeOpenAI {
 		return false
 	}
-	if info.RelayFormat != types.RelayFormatClaude &&
-		!(info.RelayFormat == types.RelayFormatOpenAI && info.RelayMode == relayconstant.RelayModeChatCompletions) {
+	if !nativeClaudeEntry(info, id) {
 		return false
 	}
 	s := info.ZTAPIPublicationSnapshot
@@ -42,12 +57,11 @@ func IsZTAPINativeClaudeMessagesRoute(info *rc.RelayInfo, channelType, id int, b
 	if IsXcloudNativeClaudeRoute(info, channelType, id, baseURL, physical) {
 		return true
 	}
-	if info == nil || channelType != constant.ChannelTypeOpenAI || (info.RelayFormat != types.RelayFormatClaude &&
-		!(info.RelayFormat == types.RelayFormatOpenAI && info.RelayMode == relayconstant.RelayModeChatCompletions)) {
+	if info == nil || channelType != constant.ChannelTypeOpenAI || !nativeClaudeEntry(info, id) {
 		return false
 	}
 	s := info.ZTAPIPublicationSnapshot
-	if s != nil && info.RelayFormat == types.RelayFormatClaude && s.PublicationID > 0 && s.Version > 0 &&
+	if s != nil && (info.RelayFormat == types.RelayFormatClaude || info.RelayFormat == types.RelayFormatOpenAIResponses) && s.PublicationID > 0 && s.Version > 0 &&
 		s.PriceSourceID > 0 && s.PriceSourceVersion > 0 && s.XcloudCostSourceID > 0 &&
 		s.Modality == "text" && s.PricePolicy == types.ZTAPIYunxinBTierPolicy20261210 &&
 		s.PublicName == "zt-claude-haiku-5.5" && s.SourceModel == "claude-haiku-5-5" && physical == s.SourceModel &&
@@ -192,8 +206,8 @@ func nativeGuardDispatchPrompt(info *rc.RelayInfo, beforeWire *dto.ClaudeRequest
 	if !reflect.DeepEqual(before.Files, after.Files) {
 		return 0, errors.New("native guard cannot bound rewritten media before dispatch")
 	}
-	// Chat admission counted the client text, not the converted Messages text.
-	if info.RelayFormat == types.RelayFormatOpenAI {
+	// Admission counted the client text, not the converted Messages text.
+	if info.RelayFormat == types.RelayFormatOpenAI || info.RelayFormat == types.RelayFormatOpenAIResponses {
 		before = info.Request.GetTokenCountMeta()
 	}
 	if before.CombineText != after.CombineText {

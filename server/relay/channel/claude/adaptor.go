@@ -82,6 +82,9 @@ func CommonClaudeHeadersOperation(c *gin.Context, req *http.Header, info *relayc
 
 func (a *Adaptor) SetupRequestHeader(c *gin.Context, req *http.Header, info *relaycommon.RelayInfo) error {
 	channel.SetupApiRequestHeader(info, c, req)
+	if info.ResponsesViaClaudeMessages() {
+		req.Set("Accept", "text/event-stream")
+	}
 	req.Set("x-api-key", info.ApiKey)
 	if info.ZTAPIPublicationSnapshot != nil && info.ZTAPIPublicationSnapshot.QianxingCostSourceID > 0 &&
 		strings.TrimRight(info.ChannelBaseUrl, "/") == "https://fast.qianxing.pro" {

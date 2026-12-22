@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/QuantumNous/new-api/common"
+	"github.com/QuantumNous/new-api/controller"
 	"github.com/QuantumNous/new-api/middleware"
 	"github.com/QuantumNous/new-api/model"
 	"github.com/QuantumNous/new-api/router"
@@ -117,6 +118,7 @@ func TestBalanceAdjustmentCacheFailureIsRetrySafeAndAudited(t *testing.T) {
 	common.RDB = failingRedis
 	common.RedisEnabled = true
 	t.Cleanup(func() {
+		controller.WaitForControllerWorkers(t)
 		_ = failingRedis.Close()
 		common.RDB = originalRedisClient
 	})
@@ -221,6 +223,7 @@ func setupBalanceLedgerControllerTest(t *testing.T) (*gorm.DB, *gin.Engine) {
 	engine.Use(middleware.RequestId())
 	router.SetApiRouter(engine)
 	t.Cleanup(func() {
+		controller.WaitForControllerWorkers(t)
 		_ = sqlDB.Close()
 		model.DB = originalDB
 		model.LOG_DB = originalLogDB

@@ -88,6 +88,10 @@ func StreamScannerHandler(c *gin.Context, resp *http.Response, info *relaycommon
 		pingInterval = DefaultPingInterval
 	}
 
+	if info.ResponsesViaClaudeMessages() {
+		pingEnabled = info.IsStream
+		pingInterval = min(pingInterval, 15*time.Second)
+	}
 	if pingEnabled {
 		pingTicker = time.NewTicker(pingInterval)
 	}
@@ -132,7 +136,9 @@ func StreamScannerHandler(c *gin.Context, resp *http.Response, info *relaycommon
 	}()
 
 	scanner.Split(bufio.ScanLines)
-	SetEventStreamHeaders(c)
+	if !info.ResponsesViaClaudeMessages() || info.IsStream {
+		SetEventStreamHeaders(c)
+	}
 
 	// Handle ping data sending with improved error handling
 	if pingEnabled && pingTicker != nil {
