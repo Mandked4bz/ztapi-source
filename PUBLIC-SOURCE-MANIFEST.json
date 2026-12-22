@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
-  "release_commit": "621bc7f0376056bb4c94c79c07a965c000271054",
+  "release_commit": "0ffc94c26836ef0aa15d8b63513fa26cdee6aa27",
   "source_repository": "https://github.com/Mandked4bz/ztapi-source",
-  "source_tag": "production-621bc7f0376056bb4c94c79c07a965c000271054",
+  "source_tag": "production-0ffc94c26836ef0aa15d8b63513fa26cdee6aa27",
   "files": [
     {
       "path": ".dockerignore",
@@ -51,7 +51,7 @@
     },
     {
       "path": "MODIFICATIONS.md",
-      "sha256": "a364326e92196f07f612112b6f6957f3653cd7c715e6df0add04b2a376db231c",
+      "sha256": "1e69c94f904298d0ddbb48798c15dfa7f0d8f9c3564e6175253e12db617d5012",
       "size": 695
     },
     {
@@ -66,7 +66,7 @@
     },
     {
       "path": "SOURCE-OFFER.md",
-      "sha256": "1d544c4e69158c1fa773ddd9efc2d5d45837952d6bed2990cb6b16d2d8ca1bf5",
+      "sha256": "061f103ebf2b6568f86f17105e5853c95c16ae7979c7429406577389c43fdb88",
       "size": 945
     },
     {
@@ -14926,8 +14926,8 @@
     },
     {
       "path": "web/console/src/brand/theme.css",
-      "sha256": "61f2c1d799066ad83aec5143a0599c938ce479a3843efb717a85b4baf33fd202",
-      "size": 76357
+      "sha256": "72b8b1fea9b2e713f7a1a78c59675d229f99860c35d9853e9fa08f0fe5e06ff3",
+      "size": 77258
     },
     {
       "path": "web/console/src/brand/tokens.css",
@@ -15781,18 +15781,18 @@
     },
     {
       "path": "web/console/src/features/wallet/PendingSettlements.browser.mjs",
-      "sha256": "24a560badf23040f37e94d62f39d0b75d44e39a34b2a29b2f1eb5f25d9135feb",
-      "size": 12213
+      "sha256": "33975908bd32b9f18c6551c4f0ca343e03904b9a01d3bb1e96ac6f50dcf583e5",
+      "size": 13329
     },
     {
       "path": "web/console/src/features/wallet/PendingSettlements.test.tsx",
-      "sha256": "9ceb5d1db59ab2bf9d3d5063e0f25ab24317ae5058a241666fd5aeeacc7014e4",
-      "size": 8288
+      "sha256": "ef3ae126e3217524bedb0e5084bfab55615993bd8ce8ae9f679f4eba53ebd8d8",
+      "size": 9845
     },
     {
       "path": "web/console/src/features/wallet/PendingSettlements.tsx",
-      "sha256": "c6bbb951e2268fea31bd10fc107a2f91fbbbe1ceb8d3c5fa0fa75f7d4993239e",
-      "size": 6639
+      "sha256": "204d7de72b016ae61a4de9e1b32249bf1f60c4b7b5bef5acd6b58daeb17f2582",
+      "size": 8133
     },
     {
       "path": "web/console/src/features/wallet/TopUpHistory.test.tsx",
@@ -15811,13 +15811,13 @@
     },
     {
       "path": "web/console/src/features/wallet/WalletPage.test.tsx",
-      "sha256": "389f3643458daf11a4e1fea0ec845f84e22bcb68764cf1083599e3011920a742",
-      "size": 15517
+      "sha256": "003d6145c37d456107cf359bf6405a7e280e1ee7721a317a7e176004a3cdebb5",
+      "size": 17396
     },
     {
       "path": "web/console/src/features/wallet/WalletPage.tsx",
-      "sha256": "729505ea830cb8e98579e70d6ececb83dd7677ae0080e7aa0abed5f7d12120c6",
-      "size": 19225
+      "sha256": "d30c74b616908433b45fc8db1dc69f1c0d2ed7f24c484aeb5a39eefff8b9a6db",
+      "size": 19249
     },
     {
       "path": "web/console/src/features/wallet/cny-topup.css",
@@ -15841,8 +15841,8 @@
     },
     {
       "path": "web/console/src/i18n/locale.tsx",
-      "sha256": "3d0279caf9e1b032452dc78eefcb4d76e785cb1084b80370dbc29b99516c19c4",
-      "size": 121238
+      "sha256": "2b1d330058ae4dc403d12d5f1c78b5c07a57b6611493cee0c8bb29dbb786af58",
+      "size": 121541
     },
     {
       "path": "web/console/src/main.tsx",

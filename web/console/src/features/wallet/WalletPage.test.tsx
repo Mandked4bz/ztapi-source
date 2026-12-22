@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { clearAuthSession, setAuthSession } from '../../api/client';
 import { WalletPage } from './WalletPage';
@@ -78,6 +78,27 @@ describe('WalletPage', () => {
     vi.unstubAllGlobals();
   });
 
+  it('reserves checkout height before configuration loads and keeps history above holds', async () => {
+    let finishConfig!: (value: Response) => void;
+    vi.stubGlobal('fetch', vi.fn((input: RequestInfo | URL) => {
+      const path = requestPath(input);
+      if (path.endsWith('/api/user/topup/info')) return new Promise<Response>((resolve) => { finishConfig = resolve; });
+      if (path.includes('/api/user/self/pending-settlements?')) return Promise.resolve(success({
+        items: [{ id: 1, request_id: 'hold-1', model: 'zt-model', status: 'reserved',
+          reserved_quota: 500_000, created_at: '2026-12-22T00:00:00Z' }], next_after_id: 1,
+      }));
+      return accountRead(path);
+    }));
+    render(<WalletPage />);
+    const loading = screen.getByText('正在加载充值配置...');
+    expect(loading).toHaveClass('wallet-recharge-loading');
+    const pending = await screen.findByRole('region', { name: '待核账预留' });
+    expect(loading.compareDocumentPosition(pending) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(screen.getByRole('region', { name: '充值记录' }).compareDocumentPosition(pending) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    await act(async () => finishConfig(success(configuration())));
+    expect(screen.getByLabelText('充值数量').compareDocumentPosition(pending) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
   it.each([
     [{ enabled: false }, false],
     [{ enabled: true, min_cny: '10.00', max_cny: '2000.00', cny_per_u: '7.30', methods: ['alipay'] }, true],
@@ -87,6 +108,10 @@ describe('WalletPage', () => {
       if (path.endsWith('/api/user/topup/info')) return Promise.resolve(success(configuration()));
       if (path.endsWith('/api/user/topup/cny/info')) return Promise.resolve(success(cny));
       if (path.endsWith('/api/user/topup/cny/orders')) return Promise.resolve(success([]));
+      if (path.includes('/api/user/self/pending-settlements?')) return Promise.resolve(success({
+        items: [{ id: 1, request_id: 'hold-1', model: 'zt-model', status: 'pending',
+          reserved_quota: 500_000, created_at: '2026-12-22T00:00:00Z' }], next_after_id: 1,
+      }));
       return accountRead(path);
     });
     vi.stubGlobal('fetch', fetchMock);
@@ -99,6 +124,8 @@ describe('WalletPage', () => {
     comesBefore(screen.getByRole('region', { name: '账户余额' }), screen.getByRole('group', { name: '充值方式' }));
     comesBefore(screen.getByLabelText('充值数量'), pending);
     comesBefore(screen.getByRole('region', { name: '充值记录' }), pending);
+    expect(within(pending).getByRole('button', { name: /点击展开明细/ })).toHaveAttribute('aria-expanded', 'false');
+    expect(within(pending).queryByRole('table')).toBeNull();
     expect(screen.queryByRole('radio', { name: '微信支付' })).not.toBeInTheDocument();
     if (enabled) {
       fireEvent.click(await screen.findByRole('radio', { name: '支付宝' }));

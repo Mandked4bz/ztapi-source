@@ -1623,6 +1623,59 @@
   display: none;
 }
 
+.wallet-recharge-loading {
+  min-block-size: 360px;
+}
+
+.wallet-holds-disclosure > h2 {
+  margin: 0;
+  font-size: var(--fs-sm);
+}
+
+.wallet-holds-toggle {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  width: 100%;
+  min-height: 44px;
+  padding: 8px 0;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  text-align: start;
+  font: inherit;
+  cursor: pointer;
+}
+
+.wallet-holds-toggle:focus-visible {
+  outline: 2px solid var(--border-focus);
+  outline-offset: 2px;
+}
+
+.wallet-holds-toggle__hint {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--text-2);
+  font-weight: 400;
+}
+
+.wallet-holds-toggle[aria-expanded="true"] svg {
+  transform: rotate(180deg);
+}
+
+.wallet-holds-disclosure [hidden] {
+  display: none;
+}
+
+@media (max-width: 760px) {
+  .wallet-recharge-loading {
+    min-block-size: 540px;
+  }
+}
+
 .wallet-workbench {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));

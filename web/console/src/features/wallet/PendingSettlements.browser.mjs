@@ -30,6 +30,8 @@ try {
     let cnyEnabled = false;
     let cnyOrder = null;
     let cnyPaidReads = 0;
+    let releaseConfig;
+    const configGate = new Promise((resolve) => { releaseConfig = resolve; });
     await context.route('**/*', async (route) => {
       const url = new URL(route.request().url());
       const respond = (data) => route.fulfill({ json: { success: true, data } });
@@ -43,7 +45,7 @@ try {
         case '/api/user/self': return respond({ quota: 1_000_000 });
         case '/api/status': return respond({ quota_per_unit: 100_000 });
         case '/api/spending/alerts': return respond({ items: [], unread_count: 0 });
-        case '/api/user/topup/info': return respond({ enable_usdt_trc20_topup: true,
+        case '/api/user/topup/info': await configGate; return respond({ enable_usdt_trc20_topup: true,
           usdt_trc20_network: 'tron-mainnet', usdt_trc20_asset: 'USDT', usdt_trc20_min_topup: 10, usdt_trc20_order_ttl_seconds: 600 });
         case '/api/user/topup/self': return respond({ page: 1, page_size: 5, total: 0, items: [] });
         case '/api/user/topup/cny/info': return respond(cnyEnabled ? { enabled: true, min_cny: '10.00', max_cny: '2000.00', cny_per_u: '7', methods: ['alipay'], bonus_divisor: 20 } : { enabled: false });
@@ -82,6 +84,24 @@ try {
     page.on('pageerror', (error) => errors.push(error.message));
     await page.goto(`${origin}/console/wallet`);
     const holds = page.getByRole('region', { name: '待核账预留' });
+    const skeleton = page.getByText('正在加载充值配置...');
+    try {
+      await expect(skeleton).toBeVisible();
+      await expect(holds.getByRole('button', { name: /点击展开明细/ })).toBeVisible();
+      const [loadingBox, holdBox] = await Promise.all([skeleton.boundingBox(), holds.boundingBox()]);
+      assert.ok(loadingBox && holdBox && loadingBox.height >= (viewport.width <= 760 ? 540 : 360));
+      assert.ok(holdBox.y >= loadingBox.y + loadingBox.height, 'holds must follow the loading panel');
+      await expect(holds.getByRole('table')).toHaveCount(0);
+    } finally {
+      releaseConfig();
+    }
+    const expand = async () => {
+      const toggle = holds.getByRole('button', { name: /点击展开明细/ });
+      await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+      await expect(holds.getByRole('table')).toHaveCount(0);
+      await toggle.click();
+    };
+    await expand();
     await expect(holds.getByText('预留中', { exact: true })).toBeVisible();
     await expect(holds.getByText('待核账', { exact: true })).toBeVisible();
     await expect(holds.getByText('2.50 U', { exact: true })).toHaveCount(2);
@@ -96,7 +116,7 @@ try {
     const layout = await page.evaluate(() => {
       const issues = [];
       if (document.documentElement.scrollWidth > window.innerWidth + 1) issues.push('page overflow');
-      for (const cell of document.querySelectorAll('#pending-settlements-heading ~ *, .wallet-history td')) {
+      for (const cell of document.querySelectorAll('.wallet-history td')) {
         if (cell.scrollWidth > cell.clientWidth + 1) issues.push(`cell overflow: ${cell.tagName} ${cell.textContent.slice(0, 40)} ${cell.scrollWidth}/${cell.clientWidth}`);
       }
       const overlaps = (elements) => {
@@ -127,7 +147,7 @@ try {
     invalid = false;
     items = [];
     await holds.getByRole('button', { name: '刷新预留记录' }).click();
-    await expect(holds.getByText('暂无待核账预留。')).toBeVisible();
+    await expect(holds).toHaveCount(0);
     const methods = page.getByRole('group', { name: '充值方式' });
     const alipay = methods.getByRole('radio', { name: '支付宝' });
     const wechat = methods.getByRole('radio', { name: '微信支付' });
@@ -137,6 +157,7 @@ try {
     await expect(alipay).toHaveCount(0);
     await expect(wechat).toHaveCount(0);
     cnyEnabled = true;
+    items = [item(2)];
     await page.reload();
     await expect(page.getByRole('radio', { name: 'USDT' })).toBeChecked();
     await expect(methods.getByRole('radio')).toHaveCount(2);
@@ -144,6 +165,7 @@ try {
     await page.getByLabel('充值数量').fill('25');
     await alipay.check();
     await assertPendingBelow(page.getByRole('region', { name: '支付宝', exact: true }));
+    await expect(holds.getByRole('button', { name: /点击展开明细/ })).toHaveAttribute('aria-expanded', 'false');
     const cny = page.getByRole('region', { name: '支付宝', exact: true });
     await cny.getByRole('button', { name: '¥70 (10 U)' }).click();
     await expect(cny.getByText('支付宝充值额外赠送 5%')).toBeVisible();

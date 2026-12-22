@@ -255,7 +255,7 @@ export function WalletPage() {
       </section>
 
       {pageState === 'loading' && (
-        <div className="console-state" aria-live="polite" aria-busy="true">
+        <div className="console-state wallet-recharge-loading" aria-live="polite" aria-busy="true">
           {t('正在加载充值配置...')}
         </div>
       )}
