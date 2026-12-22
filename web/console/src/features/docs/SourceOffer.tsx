@@ -2,7 +2,7 @@ import { ExternalLink, RotateCw } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { useLocale } from '../../i18n/locale';
 
-const sourceRepository = 'https://github.com/ffff582/ztapi-source';
+const sourceRepository = 'https://github.com/Mandked4bz/ztapi-source';
 
 type SourceState =
   | { status: 'loading' | 'error' }

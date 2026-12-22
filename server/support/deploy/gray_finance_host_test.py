@@ -286,7 +286,7 @@ class DedicatedArtifactTests(unittest.TestCase):
                 run_sha256="6"*64,jobs_sha256="7"*64)
         d=dict(schema="finance-support-reader-v1",revision=p["revision"],image_id=p["candidate_image"],
                source_json_sha256="1"*64,exe_sha256="2"*64,server_sha256=source["server_sha256"],
-               ci_run_ids=[11,22],private_ci=ci,public_ci={**ci,"run_id":22,"head_sha":"c"*40,"repository":"ffff582/ztapi-source"})
+               ci_run_ids=[11,22],private_ci=ci,public_ci={**ci,"run_id":22,"head_sha":"c"*40,"repository":"Mandked4bz/ztapi-source"})
         f.check_scope(d,p,source)
         for bad in [sorted(paths+[extra]) for extra in ("server/finance/xcloud_pricing.go","server/finance/http.go",
                     "server/finance/types.go","server/support/store.go",paths[0])]+[paths[::-1]]+[

@@ -356,7 +356,7 @@ test('production edge enforces TLS and keeps stateful ports private', { timeout:
     );
     assert.equal(
       secure.headers['x-ztapi-source'] ?? '',
-      `https://github.com/ffff582/ztapi-source/tree/${baseEnvironment.ZTAPI_SOURCE_COMMIT}`,
+      `https://github.com/Mandked4bz/ztapi-source/tree/${baseEnvironment.ZTAPI_SOURCE_COMMIT}`,
     );
     assert.equal(
       secure.headers.link,
@@ -373,7 +373,7 @@ test('production edge enforces TLS and keeps stateful ports private', { timeout:
     assert.equal(sourcePayload.success, true);
     assert.equal(
       sourcePayload.data.source_repository,
-      'https://github.com/ffff582/ztapi-source',
+      'https://github.com/Mandked4bz/ztapi-source',
     );
     assert.match(sourcePayload.data.production_commit, /^[0-9a-f]{40}$/);
     assert.equal(

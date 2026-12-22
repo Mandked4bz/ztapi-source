@@ -71,6 +71,10 @@ afterEach(() => {
 });
 
 describe('ZTAPI public homepage', () => {
+  it('links to the hands-on showcase from the public homepage', () => {
+    renderHomePage();
+    expect(screen.getByRole('link', { name: /探索七个可体验的实战案例/ })).toHaveAttribute('href', '/showcase');
+  });
   it('shows the global source disclosure beside the pricing proof section after the hero with a public explanation link', () => {
     renderHomePage();
     const hero = screen.getByRole('region', { name: 'ZTAPI' });

@@ -450,7 +450,7 @@ def handoff_config(original, target, commit):
     require(b'http://server:3000' in original, 'main_upstream_missing')
     result = original.replace(b'http://server:3000', ('http://' + target + ':3000').encode())
     for header in [b'X-ZTAPI-Source', b'X-ZTAPI-UI-Source']:
-        pattern = rb'(add_header ' + header + rb' "https://github.com/ffff582/ztapi-source/tree/)[a-f0-9]{40}'
+        pattern = rb'(add_header ' + header + rb' "https://github.com/Mandked4bz/ztapi-source/tree/)[a-f0-9]{40}'
         result = re.sub(pattern, lambda m: m.group(1) + commit.encode(), result)
     return result
 

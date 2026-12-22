@@ -43,6 +43,14 @@ const routes: RouteObject[] = [
     element: <ModelsPage />,
   },
   {
+    path: '/showcase',
+    HydrateFallback: () => null,
+    lazy: async () => {
+      const { ShowcasePage } = await import('../features/showcase/ShowcasePage');
+      return { Component: ShowcasePage };
+    },
+  },
+  {
     path: '/docs',
     element: <Navigate replace to="/docs/integration" />,
   },

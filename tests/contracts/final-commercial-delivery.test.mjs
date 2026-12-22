@@ -298,8 +298,8 @@ test('runtime source metadata keeps the immutable URL off the marketing homepage
   assert.match(backendTest, /source_url/);
   assert.doesNotMatch(home, /VITE_ZTAPI_SOURCE_URL/);
   assert.match(admin, /VITE_ZTAPI_SOURCE_URL/);
-  assert.doesNotMatch(home, /href="https:\/\/github\.com\/ffff582\/ztapi-source"/);
-  assert.doesNotMatch(admin, /href='https:\/\/github\.com\/ffff582\/ztapi-source'/);
+  assert.doesNotMatch(home, /href="https:\/\/github\.com\/Mandked4bz\/ztapi-source"/);
+  assert.doesNotMatch(admin, /href='https:\/\/github\.com\/Mandked4bz\/ztapi-source'/);
   assert.match(nginx, /tree\/__ZTAPI_SOURCE_COMMIT__/);
   assert.match(dockerfile, /ARG ZTAPI_SOURCE_COMMIT/);
   assert.match(offer, /resolved target/i);
@@ -956,7 +956,7 @@ test('anonymous history evidence records parents, tag target, and private SHA ab
   const gate = source.slice(gateStart, sshStart);
   assert.match(gate, /public-parent-shas/);
   assert.match(gate, /parent_count/);
-  assert.match(gate, /git(?: -c http\.version=HTTP\/1\.1)? clone[\s\S]*?https:\/\/github\.com\/ffff582\/ztapi-source\.git/);
+  assert.match(gate, /git(?: -c http\.version=HTTP\/1\.1)? clone[\s\S]*?https:\/\/github\.com\/Mandked4bz\/ztapi-source\.git/);
   assert.match(gate, /git -C[^\n]*rev-parse "refs\/tags\/\$source_tag\^\{commit\}"/);
   assert.match(gate, /git -C[^\n]*cat-file -e "\$ZTAPI_RELEASE_VERSION\^\{commit\}"/);
 });

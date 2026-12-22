@@ -86,6 +86,12 @@ it('renders the models route', async () => {
   expect(screen.getAllByRole('main')).toHaveLength(1);
 });
 
+it('renders the public showcase route without authentication', async () => {
+  await renderWithProviders('/showcase', false);
+  expect(await screen.findByRole('heading', { name: '精品实战案例馆' })).toBeInTheDocument();
+  expect(screen.getAllByRole('button', { name: /^查看案例/ })).toHaveLength(7);
+});
+
 it('renders a friendly 404 with home and console links', async () => {
   render(<RouterProvider router={createZTAPIRouter(['/unrecognized/page'])} />);
   expect(await screen.findByRole('heading', { name: '找不到此页面' })).toBeVisible();

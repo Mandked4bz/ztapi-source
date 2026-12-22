@@ -126,7 +126,7 @@ test('exports a buildable public snapshot from an exact commit', privateHistoryO
     const offer = readFileSync(path.join(output, 'SOURCE-OFFER.md'), 'utf8');
     assert.match(offer, new RegExp(commit));
     assert.match(offer, new RegExp(`production-${commit}`));
-    assert.match(offer, /github\.com\/ffff582\/ztapi-source/);
+    assert.match(offer, /github\.com\/Mandked4bz\/ztapi-source/);
 
     assert.equal(
       readFileSync(path.join(output, '.gitattributes'), 'utf8'),
@@ -163,7 +163,7 @@ test('exports a buildable public snapshot from an exact commit', privateHistoryO
     );
     assert.equal(manifest.schema_version, 1);
     assert.equal(manifest.release_commit, commit);
-    assert.equal(manifest.source_repository, 'https://github.com/ffff582/ztapi-source');
+    assert.equal(manifest.source_repository, 'https://github.com/Mandked4bz/ztapi-source');
     assert.equal(manifest.source_tag, `production-${commit}`);
     assert.ok(manifest.files.length > 100);
     assert.deepEqual(
@@ -245,7 +245,7 @@ test('renders publication templates from the requested release commit', privateH
   const commit = commits.at(-1);
   const releaseDate = git('show', '-s', '--format=%cI', commit).slice(0, 10);
   const sourceTag = `production-${commit}`;
-  const sourceRepository = 'https://github.com/ffff582/ztapi-source';
+  const sourceRepository = 'https://github.com/Mandked4bz/ztapi-source';
   const releaseTemplate = execFileSync(
     'git',
     ['show', `${commit}:tools/public-source/templates/README.md`],

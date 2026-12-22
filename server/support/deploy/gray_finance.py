@@ -142,7 +142,7 @@ def check_scope(d,p,source):
              all(re.fullmatch(HEX,c[k]) for k in ("run_sha256","jobs_sha256")) for c in ci) and
          d["ci_run_ids"]==[c["run_id"] for c in ci] and ci[0]["run_id"]!=ci[1]["run_id"] and
          ci[0]["head_sha"]==d["revision"]!=ci[1]["head_sha"] and ci[0]["repository"]!=ci[1]["repository"] and
-         ci[1]["repository"]=="ffff582/ztapi-source","finance_ci_binding")
+         ci[1]["repository"]=="Mandked4bz/ztapi-source","finance_ci_binding")
 
 
 def check_ci(run,jobs,c):

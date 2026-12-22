@@ -20,7 +20,7 @@ test('public tag resolution uses authenticated metadata without weakening anonym
   assert.match(resolver.run, /Authorization: Bearer \$GH_TOKEN/);
   assert.match(resolver.run, /\.private == false/);
   assert.match(resolver.run, /\.visibility == "public"/);
-  assert.match(resolver.run, /\.full_name == "ffff582\/ztapi-source"/);
+  assert.match(resolver.run, /\.full_name == "Mandked4bz\/ztapi-source"/);
   assert.match(resolver.run, /git\/ref\/tags\/production-\$ZTAPI_RELEASE_VERSION/);
   assert.match(resolver.run, /git\/tags\/\$public_source_tag_object/);
   assert.match(resolver.run, /public_source_tag_type.*= tag/);
@@ -85,8 +85,8 @@ test('ZTAPI verifies exact anonymous corresponding source before SSH or mutation
   assert.ok(gateStart >= 0, 'public source verification step must exist');
   assert.ok(gateStart < sshStart && sshStart < deployStart);
   const gate = source.slice(gateStart, sshStart);
-  assert.match(source, /https:\/\/api\.github\.com\/repos\/ffff582\/ztapi-source\/git\/ref\/tags\/production-\$ZTAPI_RELEASE_VERSION/);
-  assert.match(gate, /https:\/\/github\.com\/ffff582\/ztapi-source\.git/);
+  assert.match(source, /https:\/\/api\.github\.com\/repos\/Mandked4bz\/ztapi-source\/git\/ref\/tags\/production-\$ZTAPI_RELEASE_VERSION/);
+  assert.match(gate, /https:\/\/github\.com\/Mandked4bz\/ztapi-source\.git/);
   assert.match(gate, /git -c http\.version=HTTP\/1\.1 clone --quiet --no-checkout/);
   assert.match(gate, /public_archive="\$verification_root\/public-source\.tar"/);
   assert.match(gate, /git -C "\$verification_root\/public-history" archive --format=tar/);

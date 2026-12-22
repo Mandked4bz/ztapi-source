@@ -13,7 +13,7 @@ import (
 
 func TestZTAPISourceMetadataIsAnonymousAndImmutable(t *testing.T) {
 	gin.SetMode(gin.TestMode)
-	t.Setenv("ZTAPI_SOURCE_REPOSITORY", "https://github.com/ffff582/ztapi-source")
+	t.Setenv("ZTAPI_SOURCE_REPOSITORY", "https://github.com/Mandked4bz/ztapi-source")
 	t.Setenv("ZTAPI_SOURCE_TAG", "production-0123456789abcdef0123456789abcdef01234567")
 	t.Setenv("ZTAPI_SOURCE_COMMIT", "abcdef0123456789abcdef0123456789abcdef01")
 	previousVersion := common.Version
@@ -51,7 +51,7 @@ func TestZTAPISourceMetadataIsAnonymousAndImmutable(t *testing.T) {
 	if response.Data.License != "AGPL-3.0-or-later" {
 		t.Fatalf("unexpected license: %q", response.Data.License)
 	}
-	if response.Data.SourceRepository != "https://github.com/ffff582/ztapi-source" {
+	if response.Data.SourceRepository != "https://github.com/Mandked4bz/ztapi-source" {
 		t.Fatalf("unexpected source repository: %q", response.Data.SourceRepository)
 	}
 	if response.Data.ProductionCommit != common.Version {
@@ -63,7 +63,7 @@ func TestZTAPISourceMetadataIsAnonymousAndImmutable(t *testing.T) {
 	if response.Data.SourceCommit != "abcdef0123456789abcdef0123456789abcdef01" {
 		t.Fatalf("unexpected source commit: %q", response.Data.SourceCommit)
 	}
-	if response.Data.SourceURL != "https://github.com/ffff582/ztapi-source/tree/abcdef0123456789abcdef0123456789abcdef01" {
+	if response.Data.SourceURL != "https://github.com/Mandked4bz/ztapi-source/tree/abcdef0123456789abcdef0123456789abcdef01" {
 		t.Fatalf("unexpected source URL: %q", response.Data.SourceURL)
 	}
 	if response.Data.UpstreamRepository != "https://github.com/QuantumNous/new-api" {

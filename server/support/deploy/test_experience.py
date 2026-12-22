@@ -32,12 +32,12 @@ class ExperienceReleaseTest(unittest.TestCase):
 
     def test_routes_replace_only_support_and_keep_finance_and_models(self):
         original='''server { server_name ztapi.vip www.ztapi.vip;
-add_header X-ZTAPI-UI-Source "https://github.com/ffff582/ztapi-source/tree/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" always;
+add_header X-ZTAPI-UI-Source "https://github.com/Mandked4bz/ztapi-source/tree/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" always;
 set $ztapi_support http://ztapi-support-20261102:3012;
 location /v1/ { proxy_pass http://server:3000; }
 }
 server { server_name admin.ztapi.vip;
-add_header X-ZTAPI-UI-Source "https://github.com/ffff582/ztapi-source/tree/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" always;
+add_header X-ZTAPI-UI-Source "https://github.com/Mandked4bz/ztapi-source/tree/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" always;
 set $ztapi_support http://ztapi-support-20261102:3012;
 set $ztapi_support http://ztapi-support-20261102:3012;
 set $ztapi_finance http://ztapi-finance-support-20261102-live:3011;

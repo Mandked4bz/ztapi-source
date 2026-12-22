@@ -11,7 +11,7 @@ RUN pnpm install --frozen-lockfile --filter @ztapi/console...
 
 COPY web/console web/console
 RUN test "${#ZTAPI_SOURCE_COMMIT}" -eq 40 \
-    && VITE_ZTAPI_SOURCE_URL="https://github.com/ffff582/ztapi-source/tree/${ZTAPI_SOURCE_COMMIT}" \
+    && VITE_ZTAPI_SOURCE_URL="https://github.com/Mandked4bz/ztapi-source/tree/${ZTAPI_SOURCE_COMMIT}" \
        pnpm --filter @ztapi/console build
 
 FROM oven/bun:1.3.14-alpine AS admin-build
@@ -30,7 +30,7 @@ ARG VITE_REACT_APP_VERSION
 ARG ZTAPI_SOURCE_COMMIT
 RUN VITE_ZTAPI_ADMIN_APP=true \
     VITE_REACT_APP_VERSION="${VITE_REACT_APP_VERSION:-ztapi}" \
-    VITE_ZTAPI_SOURCE_URL="https://github.com/ffff582/ztapi-source/tree/${ZTAPI_SOURCE_COMMIT}" \
+    VITE_ZTAPI_SOURCE_URL="https://github.com/Mandked4bz/ztapi-source/tree/${ZTAPI_SOURCE_COMMIT}" \
     bun run build \
     && grep -Fq 'ZTAPI 管理后台' dist/index.html
 

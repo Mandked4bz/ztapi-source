@@ -40,7 +40,7 @@ def nginx_candidate(original,commit):
     old='http://'+OLD_SITE+':3012'
     r.require(original.count(old)==3 and original.count('server_name ztapi.vip www.ztapi.vip;')==1 and original.count('server_name admin.ztapi.vip;')==1,'unknown_support_route_baseline')
     result=original.replace(old,'http://'+NEW_SITE+':3012')
-    result=re.sub(r'(add_header X-ZTAPI-UI-Source "https://github.com/ffff582/ztapi-source/tree/)[a-f0-9]{40}',lambda m:m.group(1)+commit,result)
+    result=re.sub(r'(add_header X-ZTAPI-UI-Source "https://github.com/Mandked4bz/ztapi-source/tree/)[a-f0-9]{40}',lambda m:m.group(1)+commit,result)
     for server in ['server_name ztapi.vip www.ztapi.vip;','server_name admin.ztapi.vip;']:
         result=result.replace(server,server+'\n    location ^~ /internal/ { return 404; }')
     return result
@@ -125,7 +125,7 @@ def build_image(kind,commit):
     shutil.copyfile(STAGE/binary,directory/binary);os.chmod(directory/binary,0o755)
     cert='COPY ca-certificates.crt /etc/ssl/certs/ca-certificates.crt\n' if kind!='support-receipt-import' else ''
     if cert:r.copy_public_ca('/etc/ssl/certs/ca-certificates.crt',directory/'ca-certificates.crt')
-    (directory/'Dockerfile').write_text('FROM scratch\n'+cert+'COPY '+binary+' /'+binary+'\nUSER 10001:10001\nLABEL org.opencontainers.image.revision="'+commit+'" org.opencontainers.image.source="https://github.com/ffff582/ztapi-source" org.opencontainers.image.licenses="AGPL-3.0-or-later"\nENTRYPOINT ["/'+binary+'"]\n')
+    (directory/'Dockerfile').write_text('FROM scratch\n'+cert+'COPY '+binary+' /'+binary+'\nUSER 10001:10001\nLABEL org.opencontainers.image.revision="'+commit+'" org.opencontainers.image.source="https://github.com/Mandked4bz/ztapi-source" org.opencontainers.image.licenses="AGPL-3.0-or-later"\nENTRYPOINT ["/'+binary+'"]\n')
     r.docker('build','-q','-t',image_tag(kind,commit),str(directory),timeout=180)
 
 

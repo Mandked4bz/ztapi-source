@@ -251,7 +251,7 @@ def nginx_candidate(original, commit):
         client_max_body_size 5m;
     }
 '''
-    source = '\n    add_header X-ZTAPI-UI-Source "https://github.com/ffff582/ztapi-source/tree/' + commit + '" always;\n'
+    source = '\n    add_header X-ZTAPI-UI-Source "https://github.com/Mandked4bz/ztapi-source/tree/' + commit + '" always;\n'
     result = original.replace(public, public + source + route('/api/support/'))
     result = result.replace(admin, admin + source + route('/api/support/') + route('/api/admin/support/'))
     return result.replace('http://ztapi-finance:3011', 'http://' + FINANCE_LIVE + ':3011')
@@ -280,7 +280,7 @@ def prepare():
         cert = 'COPY ca-certificates.crt /etc/ssl/certs/ca-certificates.crt\n' if kind != 'finance' else ''
         if cert:
             copy_public_ca('/etc/ssl/certs/ca-certificates.crt', directory / 'ca-certificates.crt')
-        (directory / 'Dockerfile').write_text('FROM scratch\n' + cert + 'COPY ztapi-' + kind + ' /ztapi-' + kind + '\nUSER 10001:10001\nLABEL org.opencontainers.image.revision="' + build['commit'] + '" org.opencontainers.image.source="https://github.com/ffff582/ztapi-source" org.opencontainers.image.licenses="AGPL-3.0-or-later"\nENTRYPOINT ["/ztapi-' + kind + '"]\n')
+        (directory / 'Dockerfile').write_text('FROM scratch\n' + cert + 'COPY ztapi-' + kind + ' /ztapi-' + kind + '\nUSER 10001:10001\nLABEL org.opencontainers.image.revision="' + build['commit'] + '" org.opencontainers.image.source="https://github.com/Mandked4bz/ztapi-source" org.opencontainers.image.licenses="AGPL-3.0-or-later"\nENTRYPOINT ["/ztapi-' + kind + '"]\n')
         docker('build', '-q', '-t', 'ztapi-' + kind + ':support-' + build['commit'][:12], str(directory), timeout=180)
     create_support('ztapi-support:support-' + build['commit'][:12], True)
     create_telegram('ztapi-telegram-support:support-' + build['commit'][:12], False)

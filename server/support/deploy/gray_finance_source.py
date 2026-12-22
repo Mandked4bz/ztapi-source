@@ -20,7 +20,7 @@ PUBLIC = "a2a340f2802c62376d89d73c5e20427e87e43091"
 LEGACY = "37b8091993a140209dc272b1e40b95082670d00c"
 SERVER_TREE = "6fd8f2fd4638a03641d77e437fb8dffd7259fa38"
 MANIFEST = "86e6a6713133898f1180014694a007f3d795e670395b4c78c0e21ba439e504db"
-REPOSITORY = "https://github.com/ffff582/ztapi-source"
+REPOSITORY = "https://github.com/Mandked4bz/ztapi-source"
 OVERLAY = {
     "server/finance/support_usage.go": "2445a53a9c5d56de38525edbfde828f2cd2bdbeb186d614bd1c76151e057c064",
     "server/finance/support_usage_test.go": "5184e212753d2b55307e1144f05aae5a734356cdad092293f74a6353b51603d4",

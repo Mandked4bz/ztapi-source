@@ -17,7 +17,7 @@ import gray_finance_source as source
 ROOT = Path(__file__).resolve().parents[3]
 BASE = Path(os.environ.get("GRAY_FINANCE_BASELINE_REPO", ROOT))
 STEP = "Verify public baseline and isolated gray finance reader"
-PUBLIC_REPO = "ffff582/ztapi-source"
+PUBLIC_REPO = "Mandked4bz/ztapi-source"
 
 # Test-only overlay: neither exported source tree nor release executable contains this probe.
 GLM = r'''package finance
@@ -113,7 +113,7 @@ class FinanceSourceTest(unittest.TestCase):
                 ("commercial-finance", "media-commercial-gates", "financial-integrity",
                  "usdt-settled-replay", "health-integrity")]
         run = {**ok, "workflowName": "ZTAPI financial integrity", "headSha": sha, "jobs": jobs,
-               "url": "https://github.com/ffff582/ztapi-source/actions/runs/1"}
+               "url": "https://github.com/Mandked4bz/ztapi-source/actions/runs/1"}
         for steps in ([], [{**step, "conclusion": "skipped"}], [step, step]):
             jobs[0]["steps"] = steps
             with self.assertRaises(ValueError):

@@ -147,7 +147,7 @@ def main():
     os.chmod(data, 0o700)
     os.chmod(binary, 0o555)
     (release / '.dockerignore').write_text('*\n!Dockerfile\n!ztapi-finance\n')
-    (release / 'Dockerfile').write_text('FROM scratch\nCOPY ztapi-finance /ztapi-finance\nUSER 10001:10001\nLABEL org.opencontainers.image.revision="' + commit + '" org.opencontainers.image.source="https://github.com/ffff582/ztapi-source" org.opencontainers.image.licenses="AGPL-3.0-or-later"\nENTRYPOINT ["/ztapi-finance"]\n')
+    (release / 'Dockerfile').write_text('FROM scratch\nCOPY ztapi-finance /ztapi-finance\nUSER 10001:10001\nLABEL org.opencontainers.image.revision="' + commit + '" org.opencontainers.image.source="https://github.com/Mandked4bz/ztapi-source" org.opencontainers.image.licenses="AGPL-3.0-or-later"\nENTRYPOINT ["/ztapi-finance"]\n')
     image = 'ztapi-finance:' + commit[:12]
     run(['docker', 'build', '--network=none', '-t', image, str(release)])
     run(['docker', 'create', '--name', 'ztapi-finance', '--network', 'ztapi_app', '--restart', 'unless-stopped', '--read-only', '--cap-drop=ALL', '--security-opt', 'no-new-privileges', '--memory', '256m', '--cpus', '0.5', '--pids-limit', '64', '--tmpfs', '/tmp:rw,noexec,nosuid,size=16m', '--env-file', str(ROOT / 'finance.env'), '--mount', 'type=bind,src=' + str(data) + ',dst=/data', image])
