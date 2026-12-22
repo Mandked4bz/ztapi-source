@@ -382,6 +382,15 @@ func xcloudCollectedMissingReason(raw string) bool {
 	return raw == ZTAPIMissingUpstreamBillingUnconfirmed || raw == `["upstream_usage_missing"]`
 }
 
+// For an interrupted native Messages stream only, the collector's independently
+// claimed, immutable wire can supply the missing attempt identity. The caller
+// must revalidate and bind it inside the finalization transaction.
+func collectedMessagesWire(a ZTAPIRequestAttempt, bill xcloudSampleBill) bool {
+	return a.Attempt == 1 && a.ChannelID == 4 && a.Protocol == "/v1/messages" && a.HTTPStatus == 200 &&
+		!a.SafetyOutcome && a.UpstreamRequestID == "" && a.CredentialVersion == bill.CredentialSHA256 &&
+		bill.UpstreamRequestID != "" && ztapiSupplierCodePattern.MatchString(bill.UpstreamRequestID)
+}
+
 func xcloudCollectedSubmission(row ZTAPIRequestSettlement, a ZTAPIRequestAttempt, receipt XcloudCollectedUsageReceipt, bill xcloudSampleBill, u XcloudCollectedUsage) ZTAPIAttemptBillingSubmission {
 	ref := fmt.Sprintf("xcloud:%s:sha256:%s:usage:%s", bill.UpstreamRequestID, bill.EvidenceSHA256, receipt.UsageSHA256)
 	return ZTAPIAttemptBillingSubmission{Source: xcloudCollectedAutoSource, ProofID: bill.BillID, RequestID: row.RequestID, UserID: row.UserID, Attempt: a.Attempt, ChannelID: a.ChannelID, CredentialVersion: a.CredentialVersion, UpstreamRequestID: a.UpstreamRequestID, UpstreamBillID: bill.BillID, Kind: "billed", UsageSemantic: u.Semantic, Usage: u.quantities(), EvidenceReference: ref, DistinctUsageReference: ref}
@@ -481,6 +490,11 @@ func FinalizeZTAPICollectedXcloudBilling(ctx context.Context, settlement uint, b
 	if err = DB.WithContext(ctx).Where("settlement_id = ? AND attempt = ?", settlement, 1).Take(&attempt).Error; err != nil {
 		return nil, err
 	}
+	bindMessagesWire := collectedMessagesWire(attempt, bill)
+	originalWire := attempt.UpstreamRequestID
+	if bindMessagesWire {
+		attempt.UpstreamRequestID = bill.UpstreamRequestID
+	}
 	sub := xcloudCollectedSubmission(expected, attempt, receipt, bill, u)
 	if err = normalizeZTAPIAttemptBillingSubmission(&sub); err != nil {
 		return nil, err
@@ -525,8 +539,34 @@ func FinalizeZTAPICollectedXcloudBilling(ctx context.Context, settlement uint, b
 			if err != nil {
 				return err
 			}
-			if !t.XcloudSampleVerified || t.XcloudVerifiedBillID != billID || t.CashMicroU != bill.CashMicroU || t.BillCount != 1 || t.Reason == "finalization_intent" || t.xcloudRoute == nil || t.xcloudRoute.PausedSettlementID != 0 || t.xcloudRoute.CredentialSHA256 != attempt.CredentialVersion || len(t.Attempts) != 1 || t.Attempts[0].ID != attempt.ID || t.Attempts[0].SafetyOutcome || t.Attempts[0].Attempt != 1 || t.Attempts[0].UpstreamRequestID == "" || t.Attempts[0].UpstreamRequestID != attempt.UpstreamRequestID || !t.Attempts[0].UpdatedAt.Equal(attempt.UpdatedAt) || (t.Evidence != nil && t.Evidence.UnverifiedUsage != nil) {
+			if t.Reason == "finalization_intent" || t.xcloudRoute == nil || t.xcloudRoute.PausedSettlementID != 0 || t.xcloudRoute.CredentialSHA256 != attempt.CredentialVersion || len(t.Attempts) != 1 || t.Attempts[0].ID != attempt.ID || t.Attempts[0].SafetyOutcome || t.Attempts[0].Attempt != 1 || t.Attempts[0].UpstreamRequestID != originalWire || !t.Attempts[0].UpdatedAt.Equal(attempt.UpdatedAt) || (t.Evidence != nil && t.Evidence.UnverifiedUsage != nil) {
 				return fmt.Errorf("collected sample or attempt mismatch: %w", ErrZTAPISettlementConflict)
+			}
+			if bindMessagesWire {
+				group, known := ZTAPIXcloudChannelGroup20261128(attempt.ChannelID)
+				if !known || bill.Group != group || bill.SourceModel != sampleSourceForPublicModel(row.PublicModel) || !collectedMessagesWire(t.Attempts[0], bill) || t.xcloudSample == nil || !sampleSnapshotMatches(row.PriceSnapshotJSON, t.XcloudSource, attempt.ChannelID) ||
+					t.xcloudSample.Status != "pending" || t.xcloudSample.NetQuota != 0 || t.xcloudSample.BookedNetQuota != 0 ||
+					t.xcloudSample.ChannelID != attempt.ChannelID || t.xcloudSample.CredentialSHA256 != attempt.CredentialVersion || t.WireID != bill.UpstreamRequestID {
+					return ErrZTAPISettlementConflict
+				}
+				// Check the complete bill set and global wire ownership under the
+				// existing settlement -> route -> sample transaction locks.
+				bills, err := xcloudPendingBills(tx, row.ID, t.Attempts, t.xcloudSample, true)
+				if err != nil || len(bills) != 1 || bills[0] != bill || t.xcloudSample.BillCount != 1 || t.xcloudSample.CashMicroU != bill.CashMicroU {
+					return ErrZTAPISettlementConflict
+				}
+				if err := claimXcloudSampleWire(tx, *t.xcloudSample, bill.UpstreamRequestID); err != nil {
+					return err
+				}
+				var count int64
+				if err := tx.Model(&xcloudSampleRequest{}).Where("wire_id = ?", bill.UpstreamRequestID).Count(&count).Error; err != nil || count != 1 {
+					return ErrZTAPISettlementConflict
+				}
+			} else if !t.XcloudSampleVerified || t.XcloudVerifiedBillID != billID || originalWire == "" {
+				return ErrZTAPISettlementConflict
+			}
+			if t.CashMicroU != bill.CashMicroU || t.BillCount != 1 {
+				return ErrZTAPISettlementConflict
 			}
 			fresh, freshBill, freshUsage, err := loadXcloudCollectedUsage(tx, row.ID, billID, true)
 			if err != nil {
@@ -541,6 +581,12 @@ func FinalizeZTAPICollectedXcloudBilling(ctx context.Context, settlement uint, b
 			}
 			if n != 0 {
 				return ErrZTAPISettlementConflict
+			}
+			if bindMessagesWire {
+				result := tx.Model(&ZTAPIRequestAttempt{}).Where("id = ? AND upstream_request_id = ?", attempt.ID, "").UpdateColumn("upstream_request_id", attempt.UpstreamRequestID)
+				if result.Error != nil || result.RowsAffected != 1 {
+					return ErrZTAPISettlementConflict
+				}
 			}
 			if err := xcloudCollectedAutomaticApprovalTx(tx, row, sub, priced); err != nil {
 				return fmt.Errorf("collected automatic approval: %w", err)

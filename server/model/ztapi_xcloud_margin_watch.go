@@ -442,7 +442,7 @@ func evaluateSampleRequest(tx *gorm.DB, r *xcloudSampleRoute, w *xcloudSampleReq
 		w.Status = "unsent"
 	case s.Status != ZTAPISettlementSettled && s.Status != ZTAPISettlementReleased || w.BillCount == 0:
 		w.Status = "pending"
-	case !xcloudSampleFloor(w.NetQuota, w.CashMicroU):
+	case !xcloudSampleFloor(w.NetQuota, w.CashMicroU) && !haikuSampleRoundingPass(tx, *w):
 		w.Status = "below_floor"
 		if r.PausedSettlementID == 0 {
 			r.PausedSettlementID = w.SettlementID
@@ -523,7 +523,8 @@ func ObserveXcloudSamplePoll(db *gorm.DB, src string, ch int, credential string,
 	if db == nil || ch == 0 || sampleRouteChannel(src) != ch || !ztapiSupplierSHA256Pattern.MatchString(credential) || end <= 0 || observed.After(time.Now()) {
 		return errXcloudSampleEvidence
 	}
-	return db.Transaction(func(tx *gorm.DB) error {
+	var recovered uint
+	err := db.Transaction(func(tx *gorm.DB) error {
 		if err := tx.Clauses(clause.OnConflict{DoNothing: true}).Create(&xcloudSampleRoute{SourceModel: src, ChannelID: ch, CredentialSHA256: credential}).Error; err != nil {
 			return err
 		}
@@ -555,6 +556,14 @@ func ObserveXcloudSamplePoll(db *gorm.DB, src string, ch int, credential string,
 				break
 			}
 		}
+		recovered, err = recoverHaikuRoundingPause(tx, &r)
+		if err != nil {
+			return err
+		}
 		return tx.Model(&r).Update("observed_at", end).Error
 	})
+	if err == nil && recovered != 0 {
+		common.SysLog(fmt.Sprintf("Xcloud sample rounding recovery: settlement=%d model=%s channel=%d", recovered, src, ch))
+	}
+	return err
 }

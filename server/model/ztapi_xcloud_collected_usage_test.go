@@ -100,7 +100,7 @@ func testCollectedXcloudLifecycle(t *testing.T) {
 		require.NoError(t, DB.Create(&Channel{Id: 4, Name: "collected-sample-4", Type: 1, Status: 1}).Error)
 		t.Cleanup(func() { _ = DB.Delete(&Channel{}, 4).Error })
 	}
-	for _, scenario := range []string{"settled", "missing", "ambiguous", "conflict", "over_hold", "duplicate_wire"} {
+	for _, scenario := range []string{"settled", "messages_wire_recovered", "messages_wire_conflict", "messages_wire_duplicate", "missing", "ambiguous", "conflict", "over_hold", "duplicate_wire"} {
 		t.Run(scenario, func(t *testing.T) {
 			f := newCommercialMySQLFixture(t, DB, 1000)
 			f.input.PublicModel = "zt-claude-sonnet-5.5"
@@ -125,7 +125,11 @@ func testCollectedXcloudLifecycle(t *testing.T) {
 			})
 			_, err = BeginZTAPIRequestAttempt(row.OperationID, 4, cred, "/v1/messages")
 			require.NoError(t, err)
-			require.NoError(t, RecordZTAPIRequestAttemptResponse(row.OperationID, 1, 4, 200, wire))
+			attemptWire := wire
+			if strings.HasPrefix(scenario, "messages_wire_") {
+				attemptWire = ""
+			}
+			require.NoError(t, RecordZTAPIRequestAttemptResponse(row.OperationID, 1, 4, 200, attemptWire))
 			require.NoError(t, RecordXcloudSampleWireID(DB, row.ID, 4, cred, wire))
 			row, err = PendZTAPIRequestSettlement(row.OperationID, `{"ztapi_metering_evidence":{"version":1,"downstream_write_state":"disconnected","downstream_bytes_written":1067,"usage_observations":0,"needs_supplier_statement":true}}`, ZTAPIMissingUpstreamBillingUnconfirmed)
 			require.NoError(t, err)
@@ -135,11 +139,13 @@ func testCollectedXcloudLifecycle(t *testing.T) {
 			require.NoError(t, err)
 			var alert ZTAPIFinanceAlertOutbox
 			require.NoError(t, DB.Where("source_kind = 'settlement' AND source_record_id = ?", row.ID).Take(&alert).Error)
-			require.Equal(t, start.Add(4*time.Minute).Unix(), alert.NextAttemptAt)
-			claimed, err := ClaimZTAPIFinanceAlerts(context.Background(), DB, start.Add(3*time.Minute), 10, 60)
-			require.NoError(t, err)
-			for _, job := range claimed {
-				require.NotEqual(t, alert.ID, job.ID)
+			if attemptWire != "" {
+				require.Equal(t, start.Add(4*time.Minute).Unix(), alert.NextAttemptAt)
+				claimed, err := ClaimZTAPIFinanceAlerts(context.Background(), DB, start.Add(3*time.Minute), 10, 60)
+				require.NoError(t, err)
+				for _, job := range claimed {
+					require.NotEqual(t, alert.ID, job.ID)
+				}
 			}
 			if scenario != "missing" {
 				log := collectedLog(t, bill, now)
@@ -150,21 +156,24 @@ func testCollectedXcloudLifecycle(t *testing.T) {
 				require.Equal(t, scenario != "ambiguous", ok)
 				require.NoError(t, RecordXcloudSampleDebitWithUsage(DB, bill, u))
 				require.NoError(t, RecordXcloudSampleDebitWithUsage(DB, bill, u))
-				if scenario == "conflict" {
+				if scenario == "conflict" || scenario == "messages_wire_conflict" {
 					require.NoError(t, RecordXcloudSampleDebitWithUsage(DB, bill, nil))
 				}
 			}
-			if scenario == "duplicate_wire" {
+			if scenario == "duplicate_wire" || scenario == "messages_wire_duplicate" {
 				a := ZTAPIRequestAttempt{SettlementID: row.ID + 100000000, Attempt: 1, UpstreamRequestID: wire, ChannelID: 4, CredentialVersion: cred}
 				require.NoError(t, DB.Create(&a).Error)
 				t.Cleanup(func() { _ = DB.Delete(&a).Error })
 			}
-			if scenario == "settled" {
+			if scenario == "settled" || scenario == "messages_wire_recovered" {
 				before := row.ReservedQuota
 				resolved, err := FinalizeZTAPICollectedXcloudBilling(context.Background(), row.ID, bill.BillID, now, collectedTestPricer)
 				require.NoError(t, err)
 				require.EqualValues(t, 614, resolved.ChargedQuota)
 				require.Equal(t, ZTAPISettlementSettled, resolved.Status)
+				var bound ZTAPIRequestAttempt
+				require.NoError(t, DB.Where("settlement_id = ? AND attempt = 1", row.ID).Take(&bound).Error)
+				require.Equal(t, wire, bound.UpstreamRequestID)
 				require.False(t, resolved.CacheSyncPending)
 				assertZTAPISettlementBalances(t, DB, *resolved, 386, 386)
 				var l BalanceLedger
@@ -194,10 +203,10 @@ func testCollectedXcloudLifecycle(t *testing.T) {
 				require.Equal(t, ZTAPISettlementPending, saved.Status)
 				assertZTAPISettlementBalances(t, DB, saved, 1000-int(row.ReservedQuota), 1000-int(row.ReservedQuota))
 			}
-			claimed, err = ClaimZTAPIFinanceAlerts(context.Background(), DB, start.Add(4*time.Minute+time.Second), 10, 60)
+			claimed, err := ClaimZTAPIFinanceAlerts(context.Background(), DB, start.Add(4*time.Minute+time.Second), 10, 60)
 			require.NoError(t, err)
 			require.NoError(t, DB.Take(&alert, alert.ID).Error)
-			if scenario == "settled" {
+			if scenario == "settled" || scenario == "messages_wire_recovered" {
 				require.Equal(t, "cancelled", alert.Status)
 				require.Equal(t, "alert_source_resolved", alert.LastReason)
 			} else {

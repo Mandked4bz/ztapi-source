@@ -1126,6 +1126,7 @@ func TestZTAPICommercialMySQLIntegration(t *testing.T) {
 		}
 	}
 	t.Run("attempt_concurrent_approve_apply_and_independent_refund_caps", commercialMySQLAttemptCharges)
+	t.Run("haiku_exact_rounding_and_pause_recovery", testHaikuRoundingRecovery)
 	t.Run("approved_nocharge_concurrent_release_and_recovery", commercialMySQLApprovedNoChargeConcurrentRelease)
 	t.Run("sampled_manual_release_and_observation_lock_order", commercialMySQLSampledZeroRelease)
 	t.Run("sampled_collected_usage_disconnect_and_alert_grace", testCollectedXcloudLifecycle)

@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
-  "release_commit": "1b9c4f3be3a2370e9711160fb5e8c7209f759f2a",
+  "release_commit": "5808edfaccc8b78a5adad741fd3fc7d1b01c9e20",
   "source_repository": "https://github.com/ffff582/ztapi-source",
-  "source_tag": "production-1b9c4f3be3a2370e9711160fb5e8c7209f759f2a",
+  "source_tag": "production-5808edfaccc8b78a5adad741fd3fc7d1b01c9e20",
   "files": [
     {
       "path": ".dockerignore",
@@ -51,7 +51,7 @@
     },
     {
       "path": "MODIFICATIONS.md",
-      "sha256": "48ed2ae61d7415ea8643710fd4e85b835da15a9aef6a7062be99e6e3a5827f26",
+      "sha256": "53d8610cb0a214a573e7d1191b204d34709cafce4c2b820888294493b8900f31",
       "size": 695
     },
     {
@@ -66,7 +66,7 @@
     },
     {
       "path": "SOURCE-OFFER.md",
-      "sha256": "ab5c650ca29fcb75161e60459098249ed84a6d1303ed3dc62ffd33ed1e8738d6",
+      "sha256": "17f2d82ebf073a53ed97b5aebcf5cf5941aaf0654802169eb2c4113c8912d607",
       "size": 942
     },
     {
@@ -4131,8 +4131,8 @@
     },
     {
       "path": "server/model/ztapi_commercial_finance_mysql_test.go",
-      "sha256": "aaf759c4ad9307a64fc4606619972b7b823f3e5aaaf858f3acfe0df7df15aabd",
-      "size": 77910
+      "sha256": "027f3001f14610cee3a311ec8968a85785b206c5e25fd46297dc1d69b3ff0830",
+      "size": 77987
     },
     {
       "path": "server/model/ztapi_connectivity.go",
@@ -5121,13 +5121,13 @@
     },
     {
       "path": "server/model/ztapi_xcloud_collected_usage.go",
-      "sha256": "f30159273393e81c7871c1aefaf52807b3a7e05a03a91621522eda72e82bf734",
-      "size": 26120
+      "sha256": "73ba2ea8428e7ae5e205f5ba97a084a24d453bc585617e276d0c53e4216d987a",
+      "size": 28677
     },
     {
       "path": "server/model/ztapi_xcloud_collected_usage_test.go",
-      "sha256": "147c216cdfaf6bbc93d435e1981741395bc50e819e9f51bc5b37d94d49fdd6f3",
-      "size": 11984
+      "sha256": "ea02b37c31e2a7b024cb211099672a336d335d1249c027326ddd81c2b167f2d7",
+      "size": 12558
     },
     {
       "path": "server/model/ztapi_xcloud_cost_20261128.go",
@@ -5155,6 +5155,16 @@
       "size": 5248
     },
     {
+      "path": "server/model/ztapi_xcloud_haiku_rounding.go",
+      "sha256": "528ba4069354e3ef45e5e2cd10998255cf15eefb4d5b705b2aa6ccb6c38e1ac5",
+      "size": 5812
+    },
+    {
+      "path": "server/model/ztapi_xcloud_haiku_rounding_test.go",
+      "sha256": "e7acfbdc6902dbfc30a535d3be44775f1ad20f7204dd72b53aa07829d2bc41d8",
+      "size": 6996
+    },
+    {
       "path": "server/model/ztapi_xcloud_identity_20261128.go",
       "sha256": "01e0a958e6a1d75c259d0672766136a249fa60feb75d161ce534395af6ff7474",
       "size": 4516
@@ -5166,8 +5176,8 @@
     },
     {
       "path": "server/model/ztapi_xcloud_margin_watch.go",
-      "sha256": "ac8079e61597f4b19a4a05ed5dbabdd4762e8dae526f5b9b7d50e47fec29e623",
-      "size": 22008
+      "sha256": "f6428a472e54e1ae019881d8607233be6e1d8dcc5e68f4ac05bd90bd12875f1f",
+      "size": 22322
     },
     {
       "path": "server/model/ztapi_xcloud_margin_watch_test.go",
