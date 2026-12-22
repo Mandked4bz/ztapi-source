@@ -7,7 +7,7 @@ test('commercial finance CI runs mandatory isolated MySQL lifecycle coverage', (
   const workflow = YAML.parse(readFileSync('.github/workflows/ztapi-financial-ci.yml', 'utf8'));
   const job = workflow.jobs['commercial-finance'];
   assert.ok(job, 'commercial settlement, attempt billing and supplier refund need a dedicated MySQL job');
-  assert.equal(job['runs-on'], '${{ github.repository == \'ffff582/ztapi-source\' && \'ubuntu-24.04\' || fromJSON(\'["self-hosted","ztapi-local"]\') }}');
+  assert.equal(job['runs-on'], '${{ github.repository == \'Mandked4bz/ztapi-source\' && \'ubuntu-24.04\' || fromJSON(\'["self-hosted","ztapi-local"]\') }}');
   assert.ok(job.steps.some((step) => step.run?.includes('start mysql ztapi_commercial_ci_only ztapi_commercial_test')));
   assert.ok(job.steps.some((step) => step.if === 'always()' && step.run?.includes('stop mysql')));
   assert.notEqual(job['continue-on-error'], true);

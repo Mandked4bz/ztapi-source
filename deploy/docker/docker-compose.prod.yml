@@ -53,7 +53,7 @@ services:
     environment:
       ZTAPI_ENV: production
       ZTAPI_RELEASE_VERSION: ${ZTAPI_RELEASE_VERSION:?set ZTAPI_RELEASE_VERSION}
-      ZTAPI_SOURCE_REPOSITORY: https://github.com/ffff582/ztapi-source
+      ZTAPI_SOURCE_REPOSITORY: https://github.com/Mandked4bz/ztapi-source
       ZTAPI_SOURCE_TAG: production-${ZTAPI_RELEASE_VERSION:?set ZTAPI_RELEASE_VERSION}
       ZTAPI_SOURCE_COMMIT: ${ZTAPI_SOURCE_COMMIT:?set ZTAPI_SOURCE_COMMIT}
       ZTAPI_PUBLIC_ORIGIN: https://ztapi.vip

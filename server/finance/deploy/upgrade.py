@@ -38,7 +38,7 @@ def main():
     m.prepare_environment(m.ROOT, settings, database, commit, True)
     os.chmod(binary, 0o555)
     (release / '.dockerignore').write_text('*\n!Dockerfile\n!ztapi-finance\n')
-    (release / 'Dockerfile').write_text('FROM scratch\nCOPY ztapi-finance /ztapi-finance\nUSER 10001:10001\nLABEL org.opencontainers.image.revision="' + commit + '" org.opencontainers.image.source="https://github.com/ffff582/ztapi-source" org.opencontainers.image.licenses="AGPL-3.0-or-later"\nENTRYPOINT ["/ztapi-finance"]\n')
+    (release / 'Dockerfile').write_text('FROM scratch\nCOPY ztapi-finance /ztapi-finance\nUSER 10001:10001\nLABEL org.opencontainers.image.revision="' + commit + '" org.opencontainers.image.source="https://github.com/Mandked4bz/ztapi-source" org.opencontainers.image.licenses="AGPL-3.0-or-later"\nENTRYPOINT ["/ztapi-finance"]\n')
     image = 'ztapi-finance:' + commit[:12]
     m.run(['docker', 'build', '--network=none', '-t', image, str(release)])
     candidate = 'ztapi-finance-candidate'

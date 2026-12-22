@@ -34,7 +34,7 @@ test('production edge advertises the corresponding source on both hosts', () => 
   ]) {
     assert.match(
       block,
-      /add_header X-ZTAPI-Source "https:\/\/github\.com\/ffff582\/ztapi-source\/tree\/__ZTAPI_SOURCE_COMMIT__" always;/,
+      /add_header X-ZTAPI-Source "https:\/\/github\.com\/Mandked4bz\/ztapi-source\/tree\/__ZTAPI_SOURCE_COMMIT__" always;/,
       `${name} host must advertise its exact corresponding source tag`,
     );
     assert.match(

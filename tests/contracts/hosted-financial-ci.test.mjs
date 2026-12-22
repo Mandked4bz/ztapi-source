@@ -5,17 +5,17 @@ import YAML from 'yaml';
 
 test('public financial CI uses standard hosted runners without paid artifact storage', () => {
   const workflow = YAML.parse(readFileSync('.github/workflows/ztapi-financial-ci.yml', 'utf8'));
-  const selector = '${{ github.repository == \'ffff582/ztapi-source\' && \'ubuntu-24.04\' || fromJSON(\'["self-hosted","ztapi-local"]\') }}';
+  const selector = '${{ github.repository == \'Mandked4bz/ztapi-source\' && \'ubuntu-24.04\' || fromJSON(\'["self-hosted","ztapi-local"]\') }}';
   assert.equal(workflow.permissions.contents, 'read');
   assert.equal(Object.keys(workflow.jobs).length, 5);
   for (const job of Object.values(workflow.jobs)) assert.equal(job['runs-on'], selector);
-  assert.equal(workflow.env.ZTAPI_CI_ALLOW_IMAGE_PULL, '${{ github.repository == \'ffff582/ztapi-source\' }}');
+  assert.equal(workflow.env.ZTAPI_CI_ALLOW_IMAGE_PULL, '${{ github.repository == \'Mandked4bz/ztapi-source\' }}');
   const media = workflow.jobs['media-commercial-gates'];
 	const tools = media.steps.find((step) => step.name === 'Run hosted tool billing and receipt regressions');
 	assert.ok(tools && !tools.if);
 	assert.match(tools.run, /go test \.\/relay\/\.\.\. \.\/controller \.\/service \.\/types \.\/hostedsearch/);
   const upload = media.steps.find((step) => step.uses?.startsWith('actions/upload-artifact@'));
-  assert.equal(upload.if, "failure() && github.repository != 'ffff582/ztapi-source'");
+  assert.equal(upload.if, "failure() && github.repository != 'Mandked4bz/ztapi-source'");
   for (const key of ['Run production runtime configuration tests', 'Run responsive media browser acceptance']) {
     const step = media.steps.find((item) => item.name === key);
     assert.ok(step && !step.if);

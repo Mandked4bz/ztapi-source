@@ -3,7 +3,7 @@ package common
 import "os"
 
 const (
-	defaultZTAPISourceRepository  = "https://github.com/ffff582/ztapi-source"
+	defaultZTAPISourceRepository  = "https://github.com/Mandked4bz/ztapi-source"
 	ztapiSourceLicense            = "AGPL-3.0-or-later"
 	ztapiUpstreamSourceRepository = "https://github.com/QuantumNous/new-api"
 )

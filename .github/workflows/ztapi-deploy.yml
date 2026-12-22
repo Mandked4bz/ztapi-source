@@ -79,14 +79,14 @@ jobs:
             --retry 5 --retry-all-errors --retry-delay 2 \
             --connect-timeout 15 --max-time 90 \
             --header "Authorization: Bearer $GH_TOKEN" \
-            "https://api.github.com/repos/ffff582/ztapi-source")
+            "https://api.github.com/repos/Mandked4bz/ztapi-source")
           echo "$repository" | jq -e \
-            '.full_name == "ffff582/ztapi-source" and .private == false and .visibility == "public"' >/dev/null
+            '.full_name == "Mandked4bz/ztapi-source" and .private == false and .visibility == "public"' >/dev/null
           tag_ref=$(curl --fail --silent --show-error \
             --retry 5 --retry-all-errors --retry-delay 2 \
             --connect-timeout 15 --max-time 90 \
             --header "Authorization: Bearer $GH_TOKEN" \
-            "https://api.github.com/repos/ffff582/ztapi-source/git/ref/tags/production-$ZTAPI_RELEASE_VERSION")
+            "https://api.github.com/repos/Mandked4bz/ztapi-source/git/ref/tags/production-$ZTAPI_RELEASE_VERSION")
           public_source_tag_type=$(echo "$tag_ref" | jq -er '.object.type')
           if [ "$public_source_tag_type" = tag ]; then
             public_source_tag_object=$(echo "$tag_ref" | jq -er '.object.sha')
@@ -95,7 +95,7 @@ jobs:
               --retry 5 --retry-all-errors --retry-delay 2 \
               --connect-timeout 15 --max-time 90 \
               --header "Authorization: Bearer $GH_TOKEN" \
-              "https://api.github.com/repos/ffff582/ztapi-source/git/tags/$public_source_tag_object")
+              "https://api.github.com/repos/Mandked4bz/ztapi-source/git/tags/$public_source_tag_object")
             public_source_commit=$(echo "$tag_object" | jq -er \
               'select(.object.type == "commit") | .object.sha')
           elif [ "$public_source_tag_type" = commit ]; then
@@ -114,7 +114,7 @@ jobs:
         run: |
           set -euo pipefail
           source_tag="production-$ZTAPI_RELEASE_VERSION"
-          source_repository="https://github.com/ffff582/ztapi-source"
+          source_repository="https://github.com/Mandked4bz/ztapi-source"
           public_source_commit="$ZTAPI_SOURCE_RESOLVED_COMMIT"
           [[ "$public_source_commit" =~ ^[0-9a-f]{40}$ ]]
           verification_root=$(mktemp -d)
@@ -130,7 +130,7 @@ jobs:
           for clone_attempt in 1 2 3 4 5; do
             rm -rf "$verification_root/public-history"
             if git -c http.version=HTTP/1.1 clone --quiet --no-checkout \
-                https://github.com/ffff582/ztapi-source.git "$verification_root/public-history"; then
+                https://github.com/Mandked4bz/ztapi-source.git "$verification_root/public-history"; then
               break
             fi
             if [ "$clone_attempt" -eq 5 ]; then
@@ -3936,9 +3936,9 @@ jobs:
               .success == true
               and .data.production_commit == $release_commit
               and .data.source_tag == ("production-" + $release_commit)
-              and .data.source_repository == "https://github.com/ffff582/ztapi-source"
+              and .data.source_repository == "https://github.com/Mandked4bz/ztapi-source"
               and .data.source_commit == $source_commit
-              and .data.source_url == ("https://github.com/ffff582/ztapi-source/tree/" + $source_commit)' >/dev/null
+              and .data.source_url == ("https://github.com/Mandked4bz/ztapi-source/tree/" + $source_commit)' >/dev/null
           public_landing=$(public_curl --fail \
             --resolve ztapi.vip:443:123.254.104.157 \
             https://ztapi.vip/)
@@ -3950,7 +3950,7 @@ jobs:
           public_headers=$(public_curl --fail --head \
             --resolve ztapi.vip:443:123.254.104.157 \
             https://ztapi.vip/)
-          grep -Fqi "X-ZTAPI-Source: https://github.com/ffff582/ztapi-source/tree/$ZTAPI_SOURCE_COMMIT" <<< "$public_headers"
+          grep -Fqi "X-ZTAPI-Source: https://github.com/Mandked4bz/ztapi-source/tree/$ZTAPI_SOURCE_COMMIT" <<< "$public_headers"
           grep -Fqi 'Link: <https://ztapi.vip/.well-known/source>; rel="source"' <<< "$public_headers"
           admin_headers=$(public_curl --fail --head \
             --resolve admin.ztapi.vip:443:123.254.104.157 \

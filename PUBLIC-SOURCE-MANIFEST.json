@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
-  "release_commit": "6167b7a0a36423809bf5326473f452fbb15f67b8",
-  "source_repository": "https://github.com/ffff582/ztapi-source",
-  "source_tag": "production-6167b7a0a36423809bf5326473f452fbb15f67b8",
+  "release_commit": "c4b3f2680690291857fd1215b5335c4d8b97171b",
+  "source_repository": "https://github.com/Mandked4bz/ztapi-source",
+  "source_tag": "production-c4b3f2680690291857fd1215b5335c4d8b97171b",
   "files": [
     {
       "path": ".dockerignore",
@@ -21,8 +21,8 @@
     },
     {
       "path": ".github/workflows/ztapi-deploy.yml",
-      "sha256": "eddb2862571164818c1cd5f1efb82da6a4537bc6b055f62b9e6797b8821c0945",
-      "size": 224712
+      "sha256": "0d21725db181a5c13c0c70f44870b57dee2f46ae41c95f3fd4d963d3ad71ddff",
+      "size": 224739
     },
     {
       "path": ".github/workflows/ztapi-edge-diagnostic.yml",
@@ -31,8 +31,8 @@
     },
     {
       "path": ".github/workflows/ztapi-financial-ci.yml",
-      "sha256": "08d8e6a50f757dcd3b4b83a55b9f3a370f683bbd14b4409aa180627f3d81c5f7",
-      "size": 20078
+      "sha256": "727b03a294450c36189881eee7f51926a0e03db8a919887d78818670e901c940",
+      "size": 20099
     },
     {
       "path": ".github/workflows/ztapi-production-alert-acceptance.yml",
@@ -51,7 +51,7 @@
     },
     {
       "path": "MODIFICATIONS.md",
-      "sha256": "0d385d607973f9be5453c16058dd1adfed632790b5ca781a5fbbbeef7f859a2d",
+      "sha256": "164fb65ac269b5337d8c00b2e9e706026a4319a3c642cfd44fdc7b03f25c846a",
       "size": 695
     },
     {
@@ -66,8 +66,8 @@
     },
     {
       "path": "SOURCE-OFFER.md",
-      "sha256": "fafa4a95957e429a91228414621462701f3bb47f9af8de6d9d68e0889db7d967",
-      "size": 942
+      "sha256": "1ebe90166299896a2d7aff776b88be36d9278773c315fcbdf2bccae6e4d87971",
+      "size": 945
     },
     {
       "path": "THIRD-PARTY-LICENSES.md",
@@ -91,8 +91,8 @@
     },
     {
       "path": "deploy/docker/Dockerfile.runtime",
-      "sha256": "40059499289d24103af6214ab552ba6fd1b41c49adf4e8b9ef9caf817cdd4867",
-      "size": 705
+      "sha256": "b525985b971013acc5ee47eb62a6e0aa96f5ec5dfab05c949a8a31708b91a202",
+      "size": 708
     },
     {
       "path": "deploy/docker/docker-compose.dev.yml",
@@ -101,8 +101,8 @@
     },
     {
       "path": "deploy/docker/docker-compose.prod.yml",
-      "sha256": "3d10dd42d40bd4c48e4352dfe33919f57a05251ad10b112296e6ade6a925fedb",
-      "size": 4749
+      "sha256": "6d5e495ed7b21b755c5b61a1f761a8575bb8ef1254b83b2e4c6875636b3dfc4a",
+      "size": 4752
     },
     {
       "path": "deploy/health/test_ztapi_disk_watchdog.py",
@@ -161,8 +161,8 @@
     },
     {
       "path": "deploy/nginx/Dockerfile",
-      "sha256": "1e586906fefc9cc5950e2252f30bc9f4de1526bfb1c62a52e52e341211805106",
-      "size": 2205
+      "sha256": "4556bcae95c1101a80640de423130deb1d9d6acaba33d898a2a8dbe29f8c768e",
+      "size": 2211
     },
     {
       "path": "deploy/nginx/WORKBENCH-SINGLE-V1.md",
@@ -176,8 +176,8 @@
     },
     {
       "path": "deploy/nginx/ztapi.conf",
-      "sha256": "b857a2e8f3b5babaca03c06eafa11b3e6f1d8993e052bda9e94fadbab7c1339e",
-      "size": 18977
+      "sha256": "9ac5a01582fe081cdeb295073d68ed2467f5c4d00c4ea0bb0f3cc28de319a282",
+      "size": 18983
     },
     {
       "path": "deploy/scripts/ztapi-database-backup.sh",
@@ -1236,8 +1236,8 @@
     },
     {
       "path": "server/common/ztapi_source.go",
-      "sha256": "1b0c016b3cba68cce65ff1915dc52d963c6a5d450f88ed40a431570c81fdef29",
-      "size": 1484
+      "sha256": "fa64059fe1560e6149d40fa805790d1a761a17b0b97afd1b5953f66e379b6db8",
+      "size": 1487
     },
     {
       "path": "server/constant/README.md",
@@ -2206,8 +2206,8 @@
     },
     {
       "path": "server/controller/ztapi_source_test.go",
-      "sha256": "eb965176291cbf2f2edbfabe982b11551967abb5f322508e9f0acd29a6151a32",
-      "size": 2781
+      "sha256": "4a5c7b9fc47f6b0a73c7d43e90025bf14a0b1fdf6130cebf224a855af632bc55",
+      "size": 2790
     },
     {
       "path": "server/controller/ztapi_supplier_reconciliation.go",
@@ -2656,8 +2656,8 @@
     },
     {
       "path": "server/finance/deploy/install.py",
-      "sha256": "f8e3a0009eade654f2dc7e43ee3731fa1ffd7501287513836f6db5e0d3a3988b",
-      "size": 14432
+      "sha256": "d7c311ce002900449f29b65faec576bfaff5867c4e36e108165c34213fc5d42b",
+      "size": 14435
     },
     {
       "path": "server/finance/deploy/test_backup.py",
@@ -2671,8 +2671,8 @@
     },
     {
       "path": "server/finance/deploy/upgrade.py",
-      "sha256": "edc9d869f6fd93a118935de8ed25ed64b32c4339e266e1546ea45c8bfbde220b",
-      "size": 6000
+      "sha256": "9db890399fff8c0363308758c07f892dae710d20bafc6a1f8cd289b3fb6356f0",
+      "size": 6003
     },
     {
       "path": "server/finance/direct_cost.go",
@@ -8421,13 +8421,13 @@
     },
     {
       "path": "server/support/deploy/experience.py",
-      "sha256": "52852b8d0d2aba474ad01c287e9a085e4dd6f662185ac80519ad5f123ed8f345",
-      "size": 24428
+      "sha256": "6be16a2e47f44faf4e87d4ff736ebae9c7dcac06dd967288c4699958b37172ab",
+      "size": 24434
     },
     {
       "path": "server/support/deploy/release.py",
-      "sha256": "c7d3f8742b7dab80f5ec4a7c4b023598c18d896b36cab730cb0b85f6691b3b5e",
-      "size": 29077
+      "sha256": "b1bcfccae6d93e8a570e32266c4939079b985b2e1ceb66becf6f17b668475b56",
+      "size": 29083
     },
     {
       "path": "server/support/deploy/test_backup.py",
@@ -8436,8 +8436,8 @@
     },
     {
       "path": "server/support/deploy/test_experience.py",
-      "sha256": "2c2a5dca3adc68f83ee7f347f303cfd33680061bff814a359a1c01cf64762ab4",
-      "size": 6089
+      "sha256": "0211f675b4a0f04e25f8c5ebddf49b47d55dcd35730b0b68a2eb72a54017d692",
+      "size": 6095
     },
     {
       "path": "server/support/deploy/test_release.py",
@@ -9016,8 +9016,8 @@
     },
     {
       "path": "server/web/classic/dist/static/js/index.hostedr19.5f96f6ede5.js",
-      "sha256": "ea1168345866409ce1a77708b8b36f60e68e7e12ae9ffcc7a6ec4d5789e29138",
-      "size": 249882
+      "sha256": "86e076128f8fc689084c7d2810c4b4f9804fb6f9f2cd11899d226f47a22d8914",
+      "size": 249885
     },
     {
       "path": "server/web/classic/dist/static/js/lib-react.hostedr19.0379ae83eb.js",
@@ -11316,8 +11316,8 @@
     },
     {
       "path": "server/web/classic/src/ztapi/features/finance/OverviewPage.jsx",
-      "sha256": "733709e91995a5b9c20de56f3393140497c00ae5d20378b35d93ed4132f057c3",
-      "size": 55647
+      "sha256": "61116506aeb2563b39d543f37f38f746dcb95fcdddc33fe19b748afeffc6dbda",
+      "size": 55650
     },
     {
       "path": "server/web/classic/src/ztapi/features/finance/OverviewPage.test.jsx",
@@ -13381,8 +13381,8 @@
     },
     {
       "path": "tests/contracts/commercial-finance-ci.test.mjs",
-      "sha256": "000743e0fbe57ec04db3ac5f8b8e5d8a18c476d5ad16f06b2180f61d264eab4a",
-      "size": 2070
+      "sha256": "4fc4a5411074cb5b733a10428ba1822ef74bbf438210ff8bbd3c4c435275ff9c",
+      "size": 2073
     },
     {
       "path": "tests/contracts/compose-config.test.mjs",
@@ -13391,33 +13391,33 @@
     },
     {
       "path": "tests/contracts/deployment-workflow.test.mjs",
-      "sha256": "5febbfc2aa94f0cd68208b244500d9db52d9acde5785ba140c9fb2f5292fba41",
-      "size": 49526
+      "sha256": "41e8786e3caab7a95bfe01bbd32a92a3ff230930c20dbe2cfaf3c3fdbbf13bd9",
+      "size": 49535
     },
     {
       "path": "tests/contracts/deployment.test.mjs",
-      "sha256": "519190f41af37c29fcc558dcfbe6e2126aeaa6780ff34993e8dbf521366d9406",
-      "size": 9046
+      "sha256": "e2b8fbd9b08238f16108430fb0abf3d280ae774a928f4e20ce86ebced064fae1",
+      "size": 9049
     },
     {
       "path": "tests/contracts/final-commercial-delivery.test.mjs",
-      "sha256": "c86958b17b6aa7662a6edd1080bd6f12cafb54a90ae68d19e318c8ac90742963",
-      "size": 46324
+      "sha256": "200af59524e8d0091f5acf42d3fa6dfdab699910dfe5c13968c6a870df910d8f",
+      "size": 46333
     },
     {
       "path": "tests/contracts/financial-ci-workflow.test.mjs",
-      "sha256": "372497bdbf1149d8bc28b3b12e518c611a8b4c2a64fdf4c7e6549b4a040e0868",
-      "size": 2505
+      "sha256": "f63d73f34fb323cfc6ee953b8b69e1207b5a57348c5134b7166199c1401ab8b1",
+      "size": 2508
     },
     {
       "path": "tests/contracts/health-deployment.test.mjs",
-      "sha256": "ae4fc0a71093799d2a178e4573475f62663574d3c40f7351f70476a1c4519ecd",
-      "size": 2081
+      "sha256": "75147afd7cd920c2cac4535937f6a77a351fbf230cf67697098ecd3ee0c99f6a",
+      "size": 2084
     },
     {
       "path": "tests/contracts/hosted-financial-ci.test.mjs",
-      "sha256": "5c3478d0e7b0646691cab474967aae34d2eb3dd317b45bc0a2a888f0a56b0923",
-      "size": 1695
+      "sha256": "c166704adca85be0afda5e55511b9920d43e31e53a13e933dd275665b0d45b8e",
+      "size": 1704
     },
     {
       "path": "tests/contracts/maintenance-notice.test.mjs",
@@ -13431,8 +13431,8 @@
     },
     {
       "path": "tests/contracts/media-commercial-gate.test.mjs",
-      "sha256": "0c9af89683ee0132dcfdd08c125594b1d4ce400021a5c297e484bfc71cd2cccf",
-      "size": 6002
+      "sha256": "20f432d6eb36db12f096c54962495c6f8cb9d1fe9a74b88bd1d12efeb9adfd0d",
+      "size": 6005
     },
     {
       "path": "tests/contracts/media-delivery-baseline.test.mjs",
@@ -13456,8 +13456,8 @@
     },
     {
       "path": "tests/contracts/public-source-export.test.mjs",
-      "sha256": "b0964fa1f15c9b721e1ad00dbc1e31f040ffef92f35c4b7f6e3b72845b4357e9",
-      "size": 10009
+      "sha256": "cafb2422133f2a4549c3e8d46f0ed5ee2bd410910823c0fbeebd226aa4a04f39",
+      "size": 10018
     },
     {
       "path": "tests/contracts/referral-financial-ci.test.mjs",
@@ -13466,8 +13466,8 @@
     },
     {
       "path": "tests/contracts/usdt-replay-ci.test.mjs",
-      "sha256": "5bed2ce6e015eba0e383a8ed05fee104fb199317495bb5c77277b212ec332ab5",
-      "size": 2893
+      "sha256": "c147b113efec9c798aa341d80817871cb6883ac544e8aa062973c9b6f09ab516",
+      "size": 2896
     },
     {
       "path": "tests/contracts/xcloud-catalog-20261128-ci.test.mjs",
@@ -13541,8 +13541,8 @@
     },
     {
       "path": "tests/runtime/production-edge.test.mjs",
-      "sha256": "169bc2d3adcaa7377075268a922cd93010feccd6f1c897b6ad950cc7cb782840",
-      "size": 15751
+      "sha256": "708c867c04ce1bc9cbfcc4b8bee8a1dcc407dea2c850dbae5aab8dfed9066f07",
+      "size": 15757
     },
     {
       "path": "tools/audit_ztapi_routes.ps1",
@@ -13641,8 +13641,8 @@
     },
     {
       "path": "tools/public-source/policy.mjs",
-      "sha256": "3b42510848cd96e2f2c2d5f7fcc1aa36c246227aa60ce7b7db2086bdfdcdba09",
-      "size": 495
+      "sha256": "69efb6d178cfbfe1ff9880a608be65028e80c35f1502def00e5276bb9702f0b3",
+      "size": 498
     },
     {
       "path": "tools/public-source/templates/MODIFICATIONS.md",
@@ -13676,8 +13676,8 @@
     },
     {
       "path": "tools/release/longtext_security.py",
-      "sha256": "fefba80fe2fe2fa3fe3b32593bfe12317a9ad39c95c60ea1a5830c06f739758f",
-      "size": 49991
+      "sha256": "f98788ef382a88e93e91ac5263783980ebb5b7468d3ff916c26ff60d382bf2c5",
+      "size": 49994
     },
     {
       "path": "tools/release/spending-release-README.md",
@@ -14121,13 +14121,13 @@
     },
     {
       "path": "web/console/src/features/docs/SourceOffer.test.tsx",
-      "sha256": "b398f3a8638cd099dfd47fc61ed54992911d44101bba7edbea024b90b2214a7f",
-      "size": 7471
+      "sha256": "63a4ab2c11005e8001dbc27d1047f0a7f3aaa54a2c9a1a493adcf1250fb5c412",
+      "size": 7486
     },
     {
       "path": "web/console/src/features/docs/SourceOffer.tsx",
-      "sha256": "2678c17b02350ad33c06c212a207958b87a39f35df38cac69f3ec5bc3deb8851",
-      "size": 3205
+      "sha256": "efbb203bffd625a2e803a57fbc1394ca621c0dd9af19aa67c4500b7aa1f7dc6d",
+      "size": 3208
     },
     {
       "path": "web/console/src/features/docs/docs-manifest.json",
@@ -14316,8 +14316,8 @@
     },
     {
       "path": "web/console/src/features/models/PriceCurrency.browser.mjs",
-      "sha256": "44d4765acec22acef98b947bd26cb24343612e183ebe77b7a96437df5f72cbd5",
-      "size": 9192
+      "sha256": "06a5eef5db1bc9b8abcf887f95146cc5a7b82d59db02c959cc2b2aaaae550c5d",
+      "size": 9198
     },
     {
       "path": "web/console/src/features/models/PriceCurrencyControl.tsx",

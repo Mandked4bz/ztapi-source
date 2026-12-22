@@ -15,7 +15,7 @@ await mkdir(evidence, { recursive: true });
 const fixture = JSON.parse(await readFile(new URL('./live-pricing-20261107.fixture.json', import.meta.url), 'utf8'));
 const sourceCommit = '1111111111111111111111111111111111111111';
 const source = { success: true, data: { license: 'AGPL-3.0-or-later', source_commit: sourceCommit,
-  source_repository: 'https://github.com/ffff582/ztapi-source', source_url: `https://github.com/ffff582/ztapi-source/tree/${sourceCommit}` } };
+  source_repository: 'https://github.com/Mandked4bz/ztapi-source', source_url: `https://github.com/Mandked4bz/ztapi-source/tree/${sourceCommit}` } };
 const report = { status: 'running', fixtureOnly: true, paidCalls: 0, externalRequests: [], unexpectedRequests: [], browserErrors: [], cases: [], screenshots: [] };
 let browser, server;
 try {

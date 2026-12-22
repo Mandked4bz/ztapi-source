@@ -13,7 +13,7 @@ permissions:
   contents: read
 
 env:
-  ZTAPI_CI_ALLOW_IMAGE_PULL: ${{ github.repository == 'ffff582/ztapi-source' }}
+  ZTAPI_CI_ALLOW_IMAGE_PULL: ${{ github.repository == 'Mandked4bz/ztapi-source' }}
 
 concurrency:
   group: ztapi-financial-${{ github.ref }}
@@ -21,7 +21,7 @@ concurrency:
 
 jobs:
   media-commercial-gates:
-    runs-on: ${{ github.repository == 'ffff582/ztapi-source' && 'ubuntu-24.04' || fromJSON('["self-hosted","ztapi-local"]') }}
+    runs-on: ${{ github.repository == 'Mandked4bz/ztapi-source' && 'ubuntu-24.04' || fromJSON('["self-hosted","ztapi-local"]') }}
     timeout-minutes: 65
     steps:
       - name: Check out source
@@ -224,7 +224,7 @@ jobs:
       # passing run's report is never opened, and storing every one of them
       # filled the account's artifact quota until no release could be uploaded.
       - name: Upload browser acceptance evidence
-        if: failure() && github.repository != 'ffff582/ztapi-source'
+        if: failure() && github.repository != 'Mandked4bz/ztapi-source'
         uses: actions/upload-artifact@v4
         with:
           name: media-browser-acceptance
@@ -250,7 +250,7 @@ jobs:
           rm -rf -- "$FIXTURE_TMPDIR"
 
   commercial-finance:
-    runs-on: ${{ github.repository == 'ffff582/ztapi-source' && 'ubuntu-24.04' || fromJSON('["self-hosted","ztapi-local"]') }}
+    runs-on: ${{ github.repository == 'Mandked4bz/ztapi-source' && 'ubuntu-24.04' || fromJSON('["self-hosted","ztapi-local"]') }}
     timeout-minutes: 15
     steps:
       - name: Check out source
@@ -299,7 +299,7 @@ jobs:
         run: bash tools/ci-local-service.sh stop mysql
 
   financial-integrity:
-    runs-on: ${{ github.repository == 'ffff582/ztapi-source' && 'ubuntu-24.04' || fromJSON('["self-hosted","ztapi-local"]') }}
+    runs-on: ${{ github.repository == 'Mandked4bz/ztapi-source' && 'ubuntu-24.04' || fromJSON('["self-hosted","ztapi-local"]') }}
     timeout-minutes: 15
     steps:
       - name: Check out source
@@ -344,7 +344,7 @@ jobs:
         run: bash tools/ci-local-service.sh stop mysql
 
   usdt-settled-replay:
-    runs-on: ${{ github.repository == 'ffff582/ztapi-source' && 'ubuntu-24.04' || fromJSON('["self-hosted","ztapi-local"]') }}
+    runs-on: ${{ github.repository == 'Mandked4bz/ztapi-source' && 'ubuntu-24.04' || fromJSON('["self-hosted","ztapi-local"]') }}
     timeout-minutes: 15
     steps:
       - name: Check out source
@@ -375,7 +375,7 @@ jobs:
         run: bash tools/ci-local-service.sh stop mysql
 
   health-integrity:
-    runs-on: ${{ github.repository == 'ffff582/ztapi-source' && 'ubuntu-24.04' || fromJSON('["self-hosted","ztapi-local"]') }}
+    runs-on: ${{ github.repository == 'Mandked4bz/ztapi-source' && 'ubuntu-24.04' || fromJSON('["self-hosted","ztapi-local"]') }}
     timeout-minutes: 15
     steps:
       - name: Check out source

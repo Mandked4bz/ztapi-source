@@ -1,4 +1,4 @@
-export const SOURCE_REPOSITORY = 'https://github.com/ffff582/ztapi-source';
+export const SOURCE_REPOSITORY = 'https://github.com/Mandked4bz/ztapi-source';
 
 export const EXCLUDED_PATHS = [
   '.git',

@@ -11,7 +11,7 @@ COPY ztapi-linux-amd64 /usr/local/bin/ztapi
 COPY ztapi-finance ztapi-referral-migrate /usr/local/bin/
 
 ARG SOURCE_COMMIT
-LABEL org.opencontainers.image.source="https://github.com/ffff582/ztapi-source" \
+LABEL org.opencontainers.image.source="https://github.com/Mandked4bz/ztapi-source" \
       org.opencontainers.image.revision="${SOURCE_COMMIT}"
 ENV GIN_MODE=release PORT=3000
 EXPOSE 3000

@@ -27,7 +27,7 @@ test('financial CI executes the MySQL balance and USDT integration suites explic
   const job = workflow.jobs['financial-integrity'];
 
   assert.equal(workflow.permissions.contents, 'read');
-  assert.equal(job['runs-on'], '${{ github.repository == \'ffff582/ztapi-source\' && \'ubuntu-24.04\' || fromJSON(\'["self-hosted","ztapi-local"]\') }}');
+  assert.equal(job['runs-on'], '${{ github.repository == \'Mandked4bz/ztapi-source\' && \'ubuntu-24.04\' || fromJSON(\'["self-hosted","ztapi-local"]\') }}');
   assert.ok(job.steps.some((step) => step.run?.includes('start mysql ztapi_test_root_2026 ztapi_test')));
   assert.match(readFileSync('tools/ci-local-service.sh', 'utf8'), /--database="\$MYSQL_DATABASE"/);
   assert.match(source, /ZTAPI_BALANCE_LEDGER_MYSQL_TEST_DSN/);

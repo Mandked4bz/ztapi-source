@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { PublicDocsPage } from './PublicDocsPage';
 
 const sourceCommit = '0123456789abcdef0123456789abcdef01234567';
-const sourceRepository = 'https://github.com/ffff582/ztapi-source';
+const sourceRepository = 'https://github.com/Mandked4bz/ztapi-source';
 const sourceMetadata = {
   success: true,
   data: {
@@ -57,9 +57,9 @@ describe('current corresponding-source offer', () => {
     { name: 'a non-hex SHA', changes: { source_commit: 'g'.repeat(40), source_url: `${sourceRepository}/tree/${'g'.repeat(40)}` } },
     { name: 'a mismatched URL commit', changes: { source_url: `${sourceRepository}/tree/${'a'.repeat(40)}` } },
     { name: 'another repository', changes: { source_url: `https://github.com/other/project/tree/${sourceCommit}` } },
-    { name: 'a lookalike host', changes: { source_url: `https://github.com.example.com/ffff582/ztapi-source/tree/${sourceCommit}` } },
-    { name: 'plain HTTP', changes: { source_url: `http://github.com/ffff582/ztapi-source/tree/${sourceCommit}` } },
-    { name: 'embedded credentials', changes: { source_url: `https://user:secret@github.com/ffff582/ztapi-source/tree/${sourceCommit}` } },
+    { name: 'a lookalike host', changes: { source_url: `https://github.com.example.com/Mandked4bz/ztapi-source/tree/${sourceCommit}` } },
+    { name: 'plain HTTP', changes: { source_url: `http://github.com/Mandked4bz/ztapi-source/tree/${sourceCommit}` } },
+    { name: 'embedded credentials', changes: { source_url: `https://user:secret@github.com/Mandked4bz/ztapi-source/tree/${sourceCommit}` } },
     { name: 'a query string', changes: { source_url: `${sourceRepository}/tree/${sourceCommit}?redirect=old` } },
     { name: 'a fragment', changes: { source_url: `${sourceRepository}/tree/${sourceCommit}#old` } },
     { name: 'a different license', changes: { license: 'MIT' } },
@@ -70,7 +70,7 @@ describe('current corresponding-source offer', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('当前版本对应源码暂不可用');
     expect(screen.queryByRole('link', { name: '获取当前版本对应源码' })).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: '重新加载对应源码' })).toBeVisible();
-    expect([...document.querySelectorAll('a')].some((link) => link.href.includes('/ffff582/ztapi-source'))).toBe(false);
+    expect([...document.querySelectorAll('a')].some((link) => link.href.includes('/Mandked4bz/ztapi-source'))).toBe(false);
   });
 
   it.each([
