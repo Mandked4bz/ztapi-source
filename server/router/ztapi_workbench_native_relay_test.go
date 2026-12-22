@@ -1195,8 +1195,8 @@ func testZTAPIWorkbenchRelayLoopback(t *testing.T, source, upstreamPath, mode st
 				require.Equal(t, http.StatusBadRequest, attempts[0].HTTPStatus)
 				var metadata string
 				require.NoError(t, db.Model(&model.ZTAPIRequestAttempt{}).Where("id = ?", attempts[0].ID).Pluck("workbench_upstream_error", &metadata).Error)
-				require.JSONEq(t, `{"type":"invalid_request_error","code":"invalid_value","param":"input[3].call_id"}`, metadata)
-				require.Equal(t, &model.ZTAPIWorkbenchUpstreamError{Type: "invalid_request_error", Code: "invalid_value", Param: "input[3].call_id"}, attempts[0].WorkbenchUpstreamError)
+				require.JSONEq(t, `{"status":400,"category":"structured_error","type":"invalid_request_error","code":"invalid_value","param":"input[3].call_id"}`, metadata)
+				require.Equal(t, &model.ZTAPIWorkbenchUpstreamError{Status: 400, Category: "structured_error", Type: "invalid_request_error", Code: "invalid_value", Param: "input[3].call_id"}, attempts[0].WorkbenchUpstreamError)
 				_, err = model.ReleaseZTAPIDispatchedRejectedSettlement(hold)
 				require.NoError(t, err)
 				var entries []model.BalanceLedger

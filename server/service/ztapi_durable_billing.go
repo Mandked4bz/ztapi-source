@@ -389,10 +389,16 @@ func ObserveZTAPIBillingResponse(info *relaycommon.RelayInfo, response *http.Res
 	if s.attempt == nil {
 		return model.ErrZTAPISettlementInvalid
 	}
+	xcloudID := ""
 	if model.XcloudSampleRouteMatches(s.row.PublicModel, s.attempt.ChannelID) {
 		if ids := response.Header.Values(common.RequestIdKey); len(ids) == 1 && ids[0] != "" {
 			if err := model.RecordXcloudSampleWireID(model.DB, s.row.ID, s.attempt.ChannelID, s.attempt.CredentialVersion, ids[0]); err != nil {
 				common.SysError("Xcloud supplier receipt ID could not be linked to monitored settlement")
+			} else if req := response.Request; s.row.WorkbenchTaskID != "" && s.attempt.Attempt == 1 && req != nil && req.URL != nil && req.URL.User == nil && req.URL.EscapedPath() == s.attempt.Protocol {
+				xcloudID = ztapiXcloudWorkbenchRequestID(req.Method, req.URL.Scheme, req.URL.Host, req.URL.EscapedPath(), ids)
+				if key := billingResponseCredential(info); !safeUpstreamRequestID(xcloudID) || (key != "" && strings.Contains(xcloudID, key)) {
+					xcloudID = ""
+				}
 			}
 		}
 	}
@@ -401,6 +407,9 @@ func ObserveZTAPIBillingResponse(info *relaycommon.RelayInfo, response *http.Res
 		return model.ErrZTAPISettlementInvalid
 	}
 	qianxingID := id != ""
+	if id == "" && xcloudID != "" {
+		id = xcloudID
+	}
 	headerPresent := false
 	contract := info.ZTAPIPublicationSnapshot
 	bodyFieldOwnsRequestID := contract != nil && contract.ImageProtocolContract != nil &&
@@ -421,12 +430,12 @@ func ObserveZTAPIBillingResponse(info *relaycommon.RelayInfo, response *http.Res
 		if req := response.Request; id == "" && s.row.WorkbenchTaskID != "" && req != nil && req.URL != nil && req.URL.User == nil {
 			u := req.URL
 			alias := ztapiXcloudWorkbenchRequestID(req.Method, u.Scheme, u.Host, u.EscapedPath(), response.Header.Values(common.RequestIdKey))
-			if safeUpstreamRequestID(alias) {
+			if s.attempt.Protocol != "/v1/messages" && safeUpstreamRequestID(alias) {
 				id = alias
 			}
 		}
 	}
-	if err := s.recordBillingResponse(response.StatusCode, id, qianxingID); err != nil {
+	if err := s.recordBillingResponse(response.StatusCode, id, qianxingID || xcloudID != ""); err != nil {
 		return err
 	}
 	if s.row.WorkbenchTaskID != "" && s.attempt.Attempt == 1 && !bodyFieldOwnsRequestID && !headerPresent && id == "" &&

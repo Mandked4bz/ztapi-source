@@ -33,6 +33,15 @@ func TestZTAPIWorkbenchUpstreamErrorAllowlist(t *testing.T) {
 			status, metadata := ZTAPIWorkbenchUpstreamError(ctx)
 			require.Equal(t, http.StatusBadRequest, result.StatusCode)
 			require.Equal(t, http.StatusBadRequest, status)
+			tt.want.Status = http.StatusBadRequest
+			tt.want.Category = "unclassified"
+			if tt.want.Type != "" || tt.want.Code != "" || tt.want.Param != "" {
+				tt.want.Category = "structured_error"
+			} else if tt.name == "non json" || tt.name == "extra top level fields" {
+				tt.want.Category = "invalid_error_json"
+			} else if tt.name == "oversized" {
+				tt.want.Category = "body_too_large"
+			}
 			require.Equal(t, tt.want, metadata)
 			stored, err := json.Marshal(metadata)
 			require.NoError(t, err)
@@ -48,7 +57,7 @@ func TestZTAPIWorkbenchUpstreamErrorScope(t *testing.T) {
 		status int
 	}{
 		{context.Background(), http.StatusBadRequest},
-		{WithZTAPIWorkbenchUpstreamError(context.Background()), http.StatusBadGateway},
+		{WithZTAPIWorkbenchUpstreamError(context.Background()), http.StatusOK},
 	} {
 		resp := &http.Response{StatusCode: tc.status, Body: io.NopCloser(strings.NewReader(`{"error":{"type":"invalid_request_error","param":"model","message":"fixture"}}`))}
 		RelayErrorHandler(tc.ctx, resp, false)
@@ -56,4 +65,13 @@ func TestZTAPIWorkbenchUpstreamErrorScope(t *testing.T) {
 		require.Zero(t, status)
 		require.Equal(t, model.ZTAPIWorkbenchUpstreamError{}, metadata)
 	}
+}
+
+func TestZTAPIWorkbenchUpstreamErrorServerStatus(t *testing.T) {
+	ctx := WithZTAPIWorkbenchUpstreamError(context.Background())
+	resp := &http.Response{StatusCode: http.StatusBadGateway, Body: io.NopCloser(strings.NewReader(`{"error":{"type":"api_error","message":"private-prompt"}}`))}
+	RelayErrorHandler(ctx, resp, false)
+	status, metadata := ZTAPIWorkbenchUpstreamError(ctx)
+	require.Equal(t, http.StatusBadGateway, status)
+	require.Equal(t, model.ZTAPIWorkbenchUpstreamError{Status: 502, Category: "structured_error", Type: "api_error"}, metadata)
 }

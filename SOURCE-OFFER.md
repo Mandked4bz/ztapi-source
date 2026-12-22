@@ -3,10 +3,10 @@
 This repository provides the complete corresponding source for the ZTAPI
 production release identified below under GNU AGPLv3.
 
-- Production release commit: `3c0f77dbfd00d9ee8e9e721738a77200080a50e5`
+- Production release commit: `6167b7a0a36423809bf5326473f452fbb15f67b8`
 - Public source repository: `https://github.com/ffff582/ztapi-source`
-- Public source tag: `production-3c0f77dbfd00d9ee8e9e721738a77200080a50e5`
-- Publication date: `2026-12-21`
+- Public source tag: `production-6167b7a0a36423809bf5326473f452fbb15f67b8`
+- Publication date: `2026-12-22`
 
 The immutable public commit is the resolved target of the production tag. Its
 exact commit URL is exposed by the running service at `/.well-known/source`;

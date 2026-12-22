@@ -13,7 +13,7 @@ var ztapiXcloudChargeID = regexp.MustCompile(`^[0-9]{27}[A-Za-z0-9]{12}$`)
 
 func ztapiXcloudWorkbenchRequestID(method, scheme, host, path string, values []string) string {
 	if method != "POST" || scheme != "https" || host != "www.xcloudtoken.com" ||
-		(path != "/v1/chat/completions" && path != "/v1/responses") ||
+		(path != "/v1/chat/completions" && path != "/v1/responses" && path != "/v1/messages") ||
 		len(values) != 1 || !ztapiXcloudChargeID.MatchString(values[0]) ||
 		!strings.ContainsAny(values[0][27:], "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ") {
 		return ""

@@ -87,7 +87,7 @@ func RelayErrorHandler(ctx context.Context, resp *http.Response, showBodyWhenFai
 	defer CloseResponseBodyGracefully(resp)
 	newApiErr = types.InitOpenAIError(types.ErrorCodeBadResponseStatusCode, resp.StatusCode)
 
-	capture := workbench4xx(ctx, resp.StatusCode)
+	capture := workbenchErrorCapture(ctx, resp.StatusCode)
 	if capture != nil {
 		showBodyWhenFail = false
 	}
