@@ -6,6 +6,7 @@ import (
 	"html"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"time"
 
@@ -46,6 +47,8 @@ type ztAPIAuthData struct {
 	ExpiresIn     int          `json:"expires_in"`
 	User          ZTAPIUserDTO `json:"user"`
 	ReferralBound *bool        `json:"referral_bound,omitempty"`
+	Ephemeral     bool         `json:"ephemeral,omitempty"`
+	Page          string       `json:"page,omitempty"`
 }
 
 type ztAPIPasswordResetRequest struct {
@@ -156,16 +159,27 @@ func ZTAPILogin(c *gin.Context) {
 }
 
 func ZTAPIRefresh(c *gin.Context) {
+	c.Header("Cache-Control", "no-store")
 	cookie, err := c.Cookie(ztAPIRefreshCookieName)
 	if err != nil || cookie == "" {
 		writeZTAPIAuthError(c, http.StatusUnauthorized, "invalid session")
 		return
 	}
-	tokens, err := service.RotateZTAPISession(
+	expectedUser := 0
+	if raw := c.GetHeader("New-Api-User"); raw != "" {
+		expectedUser, err = strconv.Atoi(raw)
+		if err != nil || expectedUser <= 0 {
+			writeZTAPIAuthError(c, http.StatusUnauthorized, "invalid session")
+			return
+		}
+	}
+	tokens, err := service.RotateZTAPISessionForBrowser(
 		cookie,
 		c.ClientIP(),
 		c.Request.UserAgent(),
 		time.Now().UTC(),
+		expectedUser,
+		c.GetHeader("X-ZTAPI-Portal-Session") == "1",
 	)
 	if err != nil {
 		writeZTAPIAuthError(c, http.StatusUnauthorized, "invalid session")
@@ -185,7 +199,7 @@ func ZTAPIRefresh(c *gin.Context) {
 		writeZTAPIAuthError(c, http.StatusUnauthorized, "invalid session")
 		return
 	}
-	setZTAPIRefreshCookie(c, tokens.RefreshToken, ztAPIRefreshCookieMaxAge)
+	setZTAPISessionCookie(c, tokens)
 	writeZTAPIAuthSuccess(c, tokens, user)
 }
 
@@ -441,6 +455,8 @@ func writeZTAPIAuthSuccess(c *gin.Context, tokens service.ZTAPISessionTokens, us
 			AccessToken:   tokens.AccessToken,
 			ExpiresIn:     tokens.ExpiresIn,
 			ReferralBound: referralBound,
+			Ephemeral:     tokens.Ephemeral,
+			Page:          tokens.Page,
 			User: ZTAPIUserDTO{
 				ID:       user.Id,
 				Username: user.Username,
@@ -468,6 +484,17 @@ func setZTAPIRefreshCookie(c *gin.Context, value string, maxAge int) {
 		HttpOnly: true,
 		Secure:   gin.Mode() == gin.ReleaseMode,
 		SameSite: http.SameSiteStrictMode,
+	})
+}
+
+func setZTAPISessionCookie(c *gin.Context, tokens service.ZTAPISessionTokens) {
+	if !tokens.Ephemeral {
+		setZTAPIRefreshCookie(c, tokens.RefreshToken, ztAPIRefreshCookieMaxAge)
+		return
+	}
+	http.SetCookie(c.Writer, &http.Cookie{
+		Name: ztAPIRefreshCookieName, Value: tokens.RefreshToken, Path: ztAPIRefreshCookiePath,
+		HttpOnly: true, Secure: true, SameSite: http.SameSiteLaxMode,
 	})
 }
 

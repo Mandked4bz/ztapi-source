@@ -10,6 +10,8 @@ export interface AuthSessionData {
   expires_in: number;
   user: AuthUser;
   referral_bound?: boolean;
+  ephemeral?: boolean;
+  page?: 'topup' | 'billing';
 }
 
 export interface AuthCredentials {

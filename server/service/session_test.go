@@ -24,6 +24,39 @@ import (
 
 const testSessionSigningKey = "0123456789abcdef0123456789abcdef"
 
+func TestPortalSessionAbsoluteDeadlineAndRevocation(t *testing.T) {
+	_, user := setupSessionTestDB(t)
+	configureSessionTestKey(t)
+	now := time.Now().UTC().Truncate(time.Second)
+	tokens, err := CreateZTAPIPortalSession(user.Id, 0, "192.0.2.1", "test", now)
+	if err != nil || !tokens.Ephemeral {
+		t.Fatalf("portal session: %v", err)
+	}
+	claims, err := ParseZTAPIAccessToken(tokens.AccessToken, now)
+	if err != nil || claims.PortalFamily == "" {
+		t.Fatalf("portal JWT: %v", err)
+	}
+	late := now.Add(119 * time.Minute)
+	rotated, err := RotateZTAPISession(tokens.RefreshToken, "", "", late)
+	if err != nil || !rotated.Ephemeral || rotated.ExpiresIn != 60 {
+		t.Fatalf("late refresh: %v", err)
+	}
+	claims, err = ParseZTAPIAccessToken(rotated.AccessToken, late)
+	if err != nil || !claims.ExpiresAt.Equal(now.Add(2*time.Hour)) {
+		t.Fatalf("absolute JWT deadline: %v", err)
+	}
+	_, err = RotateZTAPISession(rotated.RefreshToken, "", "", now.Add(2*time.Hour))
+	if !errors.Is(err, ErrZTAPIRefreshExpired) {
+		t.Fatalf("expired refresh: %v", err)
+	}
+	if err := RevokeZTAPISessionFamily(rotated.RefreshToken, late); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ParseZTAPIAccessToken(rotated.AccessToken, late); err == nil {
+		t.Fatal("revoked portal access still accepted")
+	}
+}
+
 func TestSessionSigningKeyValidationRejectsMissingAndShortValues(t *testing.T) {
 	if err := ConfigureZTAPISessionSigningKey(""); err == nil {
 		t.Fatal("missing signing key was accepted")

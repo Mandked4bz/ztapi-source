@@ -46,6 +46,104 @@ let refreshAttempt: {
 let logoutPromise: Promise<void> | null = null;
 let authMutationTail: Promise<void> = Promise.resolve();
 const authListeners = new Set<AuthListener>();
+const PORTAL_SESSION_KEY = 'ztapi.portal.session';
+const PORTAL_LOGIN_REQUIRED_KEY = 'ztapi.portal.login-required';
+let portalBootstrap: Promise<AuthSessionData> | null = null;
+let portalLoginRequired = false;
+let portalExchangeFailed = false;
+let portalExchanging = false;
+
+function portalStorage<T>(operation: (storage: Storage) => T): T | undefined {
+  try { return operation(window.sessionStorage); } catch { return undefined; }
+}
+
+function persistPortalSession(session: AuthSessionData | null) {
+  portalStorage((storage) => {
+    if (session?.ephemeral === true) {
+      storage.setItem(PORTAL_SESSION_KEY, JSON.stringify(session));
+    } else {
+      storage.removeItem(PORTAL_SESSION_KEY);
+    }
+  });
+}
+
+function requirePortalLogin(required: boolean) {
+  portalLoginRequired = required;
+  portalStorage((storage) => {
+    if (required) storage.setItem(PORTAL_LOGIN_REQUIRED_KEY, '1');
+    else storage.removeItem(PORTAL_LOGIN_REQUIRED_KEY);
+  });
+}
+
+export function portalHandoffLoginRequired() {
+  return portalLoginRequired || portalStorage((storage) => storage.getItem(PORTAL_LOGIN_REQUIRED_KEY)) === '1';
+}
+
+export function portalHandoffFailed() {
+  return portalExchangeFailed;
+}
+
+export function portalHandoffInFlight() {
+  return portalExchanging;
+}
+
+function storedPortalUser(): number | undefined {
+  const session = portalStorage((storage) => {
+    const raw = storage.getItem(PORTAL_SESSION_KEY);
+    return raw === null ? null : JSON.parse(raw) as unknown;
+  });
+  return isAuthSessionData(session) && session.ephemeral === true ? session.user.id : undefined;
+}
+
+// Called synchronously before the browser router or React effects can see the fragment.
+export function bootstrapPortalHandoff() {
+  if (window.location.pathname !== '/console/wallet') return false;
+  const params = new URLSearchParams(window.location.hash.slice(1));
+  if (!params.has('handoff')) return false;
+  const code = params.get('handoff') ?? '';
+  const billing = params.get('section') === 'topup-history-heading';
+  const valid = params.getAll('handoff').length === 1 && /^[A-Za-z0-9_-]{43}$/.test(code);
+  window.history.replaceState(window.history.state, '', '/console/wallet' + (billing ? '#topup-history-heading' : ''));
+  portalExchanging = true;
+  clearAuthSession();
+  const generation = sessionGeneration;
+  requirePortalLogin(true);
+  portalStorage((storage) => storage.removeItem('ztapi.usdt.pending_trade_no'));
+  portalBootstrap = queueAuthMutation(async () => {
+    if (!valid) throw new AuthClientError('unauthorized', 401);
+    const session = await performAuthSessionRequest('/auth/portal-handoff/exchange', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ code }),
+    });
+    if (session.ephemeral !== true || (session.page !== 'topup' && session.page !== 'billing')) {
+      throw new AuthClientError('unknown');
+    }
+    if (generation !== sessionGeneration) throw new AuthClientError('unauthorized', 401);
+    portalExchanging = false;
+    setAuthSession(session);
+    return session;
+  }).catch((error: unknown) => {
+    if (generation === sessionGeneration) {
+      portalExchanging = false;
+      portalExchangeFailed = true;
+      notifyAuthListeners();
+    }
+    throw error;
+  });
+  // React may subscribe before or after this request finishes.
+  const started = portalBootstrap;
+  void started.finally(() => {
+    if (portalBootstrap === started) portalBootstrap = null;
+  }).catch(() => {});
+  return true;
+}
+
+export function initializeAuthSession(): Promise<AuthSessionData> {
+  if (portalBootstrap !== null) return portalBootstrap;
+  if (portalHandoffLoginRequired()) return Promise.reject(new AuthClientError('unauthorized', 401));
+  if (memorySession?.ephemeral === true) return Promise.resolve(memorySession);
+  return refreshSession();
+}
 
 function queueAuthMutation<T>(operation: () => Promise<T>): Promise<T> {
   const result = authMutationTail.then(operation, operation);
@@ -84,16 +182,21 @@ export function setAuthSession(session: AuthSessionData) {
   refreshAttempt = null;
   memorySession = session;
   memorySessionIssuedAt = Date.now();
+  persistPortalSession(session);
+  requirePortalLogin(false);
+  portalExchangeFailed = false;
   notifyAuthListeners();
 }
 
 export function clearAuthSession() {
+  if (memorySession?.ephemeral === true || storedPortalUser() !== undefined) requirePortalLogin(true);
   sessionGeneration += 1;
   sessionLifecycle += 1;
   refreshAttempt?.controller.abort();
   refreshAttempt = null;
   memorySession = null;
   memorySessionIssuedAt = 0;
+  persistPortalSession(null);
   notifyAuthListeners();
 }
 
@@ -430,19 +533,29 @@ export function refreshSession(): Promise<AuthSessionData> {
     return refreshAttempt.promise;
   }
 
+  const expectedUser = memorySession?.user.id ?? storedPortalUser();
+  const portal = memorySession?.ephemeral === true || storedPortalUser() !== undefined;
+  const headers = new Headers();
+  if (expectedUser !== undefined) headers.set('New-Api-User', String(expectedUser));
+  if (portal) headers.set('X-ZTAPI-Portal-Session', '1');
   const controller = new AbortController();
   const promise = queueAuthMutation(() =>
     performAuthSessionRequest(
       '/auth/refresh',
-      { method: 'POST', signal: controller.signal },
+      { method: 'POST', signal: controller.signal, headers },
     ),
   )
     .then((session) => {
+      if ((expectedUser !== undefined && session.user.id !== expectedUser) || (portal && session.ephemeral !== true)) {
+        throw new AuthClientError('unauthorized', 401);
+      }
       if (generation === sessionGeneration) {
         sessionGeneration += 1;
         if (memorySession?.user.id !== session.user.id) sessionLifecycle += 1;
         memorySession = session;
         memorySessionIssuedAt = Date.now();
+        persistPortalSession(session);
+        requirePortalLogin(false);
         notifyAuthListeners();
       }
 
@@ -458,6 +571,8 @@ export function refreshSession(): Promise<AuthSessionData> {
         sessionLifecycle += 1;
         memorySession = null;
         memorySessionIssuedAt = 0;
+        if (portal || expectedUser !== undefined) requirePortalLogin(true);
+        persistPortalSession(null);
         notifyAuthListeners();
       }
 
