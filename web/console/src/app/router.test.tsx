@@ -88,7 +88,8 @@ it('renders the models route', async () => {
 
 it('renders the public showcase route without authentication', async () => {
   await renderWithProviders('/showcase', false);
-  expect(await screen.findByRole('heading', { name: '精品实战案例馆' })).toBeInTheDocument();
+  // The lazy showcase chunk is loaded while other test workers are compiling.
+  expect(await screen.findByRole('heading', { name: '精品实战案例馆' }, { timeout: 10_000 })).toBeInTheDocument();
   expect(screen.getAllByRole('button', { name: /^查看案例/ })).toHaveLength(7);
 });
 

@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
-  "release_commit": "0ffc94c26836ef0aa15d8b63513fa26cdee6aa27",
+  "release_commit": "b4cf331ad6baf838951fc10af7fe11a7626d5e0a",
   "source_repository": "https://github.com/Mandked4bz/ztapi-source",
-  "source_tag": "production-0ffc94c26836ef0aa15d8b63513fa26cdee6aa27",
+  "source_tag": "production-b4cf331ad6baf838951fc10af7fe11a7626d5e0a",
   "files": [
     {
       "path": ".dockerignore",
@@ -31,8 +31,8 @@
     },
     {
       "path": ".github/workflows/ztapi-financial-ci.yml",
-      "sha256": "3c5d5808cc47dc65cd30ec236fdd8664e9faf75f397dc012012b154cb1a3f762",
-      "size": 19755
+      "sha256": "670d861ac1f2415687f182132773563616b5ab14249179325dfb48be7fe58674",
+      "size": 19853
     },
     {
       "path": ".github/workflows/ztapi-production-alert-acceptance.yml",
@@ -51,7 +51,7 @@
     },
     {
       "path": "MODIFICATIONS.md",
-      "sha256": "1e69c94f904298d0ddbb48798c15dfa7f0d8f9c3564e6175253e12db617d5012",
+      "sha256": "5ed908981e433f62419429f93c5ea135cbd4c951e748696943971d011879277f",
       "size": 695
     },
     {
@@ -66,7 +66,7 @@
     },
     {
       "path": "SOURCE-OFFER.md",
-      "sha256": "061f103ebf2b6568f86f17105e5853c95c16ae7979c7429406577389c43fdb88",
+      "sha256": "b911622fbcf195fa5eea11068dd6a121080be0bc6dc036394171182555198015",
       "size": 945
     },
     {
@@ -1561,8 +1561,8 @@
     },
     {
       "path": "server/controller/auth.go",
-      "sha256": "171c54bdd927b6a68a7b36c817308ce02c69aa7e0be8ffe48863136c92cf0899",
-      "size": 16862
+      "sha256": "8c2211eaf97a4bf5cf4e812ab1abb885ac1132b866b855460bee69dd764d0dc0",
+      "size": 17751
     },
     {
       "path": "server/controller/auth_password_reset_test.go",
@@ -2323,6 +2323,11 @@
       "path": "server/controller/ztapi_pending_triage.go",
       "sha256": "07136ff979a982559313301b85e48598739a69b36d232424edf0b4186f3828fb",
       "size": 6413
+    },
+    {
+      "path": "server/controller/ztapi_portal_handoff.go",
+      "sha256": "7c9f54d92b95b7f8fb9ca403cacb84ccdf81d1db2b2b9b444665d3f5e3a016be",
+      "size": 4505
     },
     {
       "path": "server/controller/ztapi_price_reduction_20261107.go",
@@ -3446,8 +3451,8 @@
     },
     {
       "path": "server/middleware/user_auth.go",
-      "sha256": "2fbdc95f2b222c10b1f70bd2828cd3c68222d52b284afff5cfca05297ccee36c",
-      "size": 1443
+      "sha256": "b8703177d64a2c4f248cc21711a70f8d9f267c5f6a41a4af443527e6bd49a1e8",
+      "size": 1502
     },
     {
       "path": "server/middleware/user_auth_test.go",
@@ -7261,8 +7266,8 @@
     },
     {
       "path": "server/router/api-router.go",
-      "sha256": "0a1a80d787711a891c0e5d9e56209a0ad3be72cf0bfd16cfba17c84b397c989a",
-      "size": 48023
+      "sha256": "3a361558f47517bff08c9de3546ed0f75ace5e072370ee309ed126e34944cbf1",
+      "size": 48271
     },
     {
       "path": "server/router/auth_refresh_rate_limit_test.go",
@@ -7368,6 +7373,11 @@
       "path": "server/router/ztapi_image_sale_publication_test.go",
       "sha256": "36288c7128046feaa35ee2cd6309a8d378f5368ed780df1fafd9c4cc37197d6f",
       "size": 2081
+    },
+    {
+      "path": "server/router/ztapi_portal_handoff_test.go",
+      "sha256": "209a267d57ff7a86083cddc0e80a3b701c6f5d611a75159b3ae4b357d52ef084",
+      "size": 6746
     },
     {
       "path": "server/router/ztapi_publication_test_helpers_test.go",
@@ -7746,13 +7756,13 @@
     },
     {
       "path": "server/service/session.go",
-      "sha256": "513afb4c69a757489910122463c00dfe097786c74c91bdde9f8bd4e347882e59",
-      "size": 12873
+      "sha256": "58f4715e2b1f755df5a5faaf10fb47a35e97b7ce0a1344d90154fdbdab71ab1c",
+      "size": 16404
     },
     {
       "path": "server/service/session_test.go",
-      "sha256": "b681ad928e3fa7184f9d7e48f11018dac696dfc78c082bb56a96720e36e5e973",
-      "size": 22038
+      "sha256": "d453e4e74ca47028372a1b9e115199973a0086b8d842120bb22a22c2d4376813",
+      "size": 23307
     },
     {
       "path": "server/service/str.go",
@@ -8188,6 +8198,11 @@
       "path": "server/service/ztapi_pending_triage_test.go",
       "sha256": "0e5f54bafcfd14938a0c7f9d9ec76dfaba71c9869a1c3dadd20e778e9c9b6965",
       "size": 1797
+    },
+    {
+      "path": "server/service/ztapi_portal_handoff.go",
+      "sha256": "a737a1d759004c13177722174282d3820d5782baa5137d31af729c6eed8a1399",
+      "size": 3390
     },
     {
       "path": "server/service/ztapi_qianxing_auto_reconcile.go",
@@ -14781,8 +14796,8 @@
     },
     {
       "path": "web/console/src/api/client.ts",
-      "sha256": "c152782d31128c17d61fa097168e6f7eec370e68c2028e59ffddcc98c9632120",
-      "size": 14579
+      "sha256": "a7163c84ceb6ce5cd39d98b060f8fcdfdd2474a90b0e73b772ce6991105b7678",
+      "size": 19341
     },
     {
       "path": "web/console/src/api/contracts.embeddings.test.ts",
@@ -14816,8 +14831,8 @@
     },
     {
       "path": "web/console/src/api/contracts.ts",
-      "sha256": "8b5c9780dc1af88d26e5aefe649c14de1ad394569e97a23c1a606d501f5cc9cc",
-      "size": 53285
+      "sha256": "6650fcd6845ba2ebcc35fd53ba4e66666f9d655495f962c713771acd8fafad95",
+      "size": 53338
     },
     {
       "path": "web/console/src/api/playground.test.ts",
@@ -14828,6 +14843,11 @@
       "path": "web/console/src/api/playground.ts",
       "sha256": "3f988c0ba343c7816b3a824354e7d124c847f4ad15a477bc124200d9ee0a05c4",
       "size": 14337
+    },
+    {
+      "path": "web/console/src/api/portal-handoff.test.ts",
+      "sha256": "cba9ed2f8b02db54064b4392c013f92471adc96d3f94c31c092d81a4856b4d99",
+      "size": 3918
     },
     {
       "path": "web/console/src/api/referral-contracts.ts",
@@ -14911,8 +14931,8 @@
     },
     {
       "path": "web/console/src/app/router.test.tsx",
-      "sha256": "e32f3f4c53f1469379c9bee232c2bf5bc392ea66a840b3f87d20b42452505425",
-      "size": 9926
+      "sha256": "5fbe66b27b0905836bb2e063fc528b48f33a02b72f8b844a55f75c81af7181b5",
+      "size": 10026
     },
     {
       "path": "web/console/src/app/router.tsx",
@@ -14921,13 +14941,13 @@
     },
     {
       "path": "web/console/src/auth/session.tsx",
-      "sha256": "0ceeff34b71e378e3e6ab3e7ec33a849b08b45e53e75b9bf0ba7322491449c7c",
-      "size": 5905
+      "sha256": "87356f29c909888d8ad1b6c6408775a29bef40f9ee65875dfce470961582ef0a",
+      "size": 6389
     },
     {
       "path": "web/console/src/brand/theme.css",
-      "sha256": "72b8b1fea9b2e713f7a1a78c59675d229f99860c35d9853e9fa08f0fe5e06ff3",
-      "size": 77258
+      "sha256": "753c99b7890c3318cdc403fcb6b43ddc1a92fe1a4001cc4110fb4b5fdaace331",
+      "size": 77649
     },
     {
       "path": "web/console/src/brand/tokens.css",
@@ -15031,8 +15051,8 @@
     },
     {
       "path": "web/console/src/features/auth/LoginPage.tsx",
-      "sha256": "c11eb16afc8c850604827575dfa37cd905f090182a8113ed4277f99014ffbc04",
-      "size": 5421
+      "sha256": "c1892e9cc0ae9427f624b011a8c29a265fb51e922a8b2b61c17d5045c6dba7ba",
+      "size": 5596
     },
     {
       "path": "web/console/src/features/auth/PasswordField.tsx",
@@ -15795,6 +15815,11 @@
       "size": 8133
     },
     {
+      "path": "web/console/src/features/wallet/PortalHandoff.browser.mjs",
+      "sha256": "f9778c7f0fdb221240f52ef571e98371046af7339abca2b72ee2081e81060293",
+      "size": 5530
+    },
+    {
       "path": "web/console/src/features/wallet/TopUpHistory.test.tsx",
       "sha256": "2924ea63baecfa2dc0f136163a42aa9ed853d15417be8c5b21accb3641725a11",
       "size": 1074
@@ -15816,8 +15841,8 @@
     },
     {
       "path": "web/console/src/features/wallet/WalletPage.tsx",
-      "sha256": "d30c74b616908433b45fc8db1dc69f1c0d2ed7f24c484aeb5a39eefff8b9a6db",
-      "size": 19249
+      "sha256": "1dd5f6319b04bf7fcf056a050e3e66f7b6731320e668cbeba7a8f7881ade0165",
+      "size": 20099
     },
     {
       "path": "web/console/src/features/wallet/cny-topup.css",
@@ -15841,13 +15866,13 @@
     },
     {
       "path": "web/console/src/i18n/locale.tsx",
-      "sha256": "2b1d330058ae4dc403d12d5f1c78b5c07a57b6611493cee0c8bb29dbb786af58",
-      "size": 121541
+      "sha256": "dab5e840982457bee70a57e98f24b99064ca4bc55ec509a03d70055e498b7bdd",
+      "size": 121912
     },
     {
       "path": "web/console/src/main.tsx",
-      "sha256": "72a4c10b6782a31566644330a7b1011a29f4d2d3051963bf7cba581a58e9a08a",
-      "size": 581
+      "sha256": "b1b36380c42b5517758ebedf6dd2f97948b1242f362047b417553d022f4783c8",
+      "size": 840
     },
     {
       "path": "web/console/src/test/render-with-router.tsx",

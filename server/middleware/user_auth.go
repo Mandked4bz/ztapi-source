@@ -44,6 +44,7 @@ func ZTAPIUserAuth() gin.HandlerFunc {
 		c.Set("role", user.Role)
 		c.Set("status", user.Status)
 		c.Set(model.SessionVersionKey, user.SessionVersion)
+		c.Set("ztapi_portal_session", claims.PortalFamily != "")
 		c.Set("group", user.Group)
 		c.Set("user_group", user.Group)
 		c.Set("use_access_token", true)

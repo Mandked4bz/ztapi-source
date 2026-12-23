@@ -26,6 +26,8 @@ const (
 	ztAPIAccessTokenExpiresIn  = 900
 	ztAPISessionIssuer         = "ztapi"
 	refreshFamilyVersionPrefix = "z1:"
+	portalFamilyPrefix         = "p1:"
+	portalSessionLifetime      = 2 * time.Hour
 )
 
 var (
@@ -42,6 +44,7 @@ var (
 type ZTAPIAccessClaims struct {
 	jwt.RegisteredClaims
 	SessionVersion *int64 `json:"session_version,omitempty"`
+	PortalFamily   string `json:"portal_family,omitempty"`
 }
 
 func (c *ZTAPIAccessClaims) MatchesSessionVersion(current int64) bool {
@@ -57,6 +60,8 @@ type ZTAPISessionTokens struct {
 	AccessToken    string
 	RefreshToken   string
 	ExpiresIn      int
+	Ephemeral      bool
+	Page           string
 }
 
 func ConfigureZTAPISessionSigningKey(raw string) error {
@@ -79,6 +84,10 @@ func IssueZTAPIAccessToken(userID int, now time.Time) (string, error) {
 }
 
 func issueZTAPIAccessToken(userID int, sessionVersion int64, now time.Time) (string, error) {
+	return issueZTAPIAccessTokenUntil(userID, sessionVersion, now, now.Add(ztAPIAccessTokenLifetime), "")
+}
+
+func issueZTAPIAccessTokenUntil(userID int, sessionVersion int64, now, expires time.Time, portalFamily string) (string, error) {
 	if userID <= 0 || sessionVersion < 0 {
 		return "", errors.New("invalid access-token subject")
 	}
@@ -93,12 +102,13 @@ func issueZTAPIAccessToken(userID int, sessionVersion int64, now time.Time) (str
 	now = now.UTC()
 	claims := ZTAPIAccessClaims{
 		SessionVersion: &sessionVersion,
+		PortalFamily:   portalFamily,
 		RegisteredClaims: jwt.RegisteredClaims{
 			Issuer:    ztAPISessionIssuer,
 			Subject:   strconv.Itoa(userID),
 			ID:        jti,
 			IssuedAt:  jwt.NewNumericDate(now),
-			ExpiresAt: jwt.NewNumericDate(now.Add(ztAPIAccessTokenLifetime)),
+			ExpiresAt: jwt.NewNumericDate(expires),
 		},
 	}
 	return jwt.NewWithClaims(jwt.SigningMethodHS256, claims).SignedString(key)
@@ -133,10 +143,30 @@ func ParseZTAPIAccessToken(raw string, now time.Time) (*ZTAPIAccessClaims, error
 		(claims.SessionVersion != nil && *claims.SessionVersion < 0) {
 		return nil, errors.New("invalid access-token claims")
 	}
+	if claims.PortalFamily != "" {
+		version, deadline, valid := portalFamilyMetadata(claims.PortalFamily)
+		if !valid || !claims.MatchesSessionVersion(version) || !deadline.After(now) || claims.ExpiresAt.After(deadline) {
+			return nil, errors.New("invalid portal session")
+		}
+		var active model.AuthSession
+		if err := silentZTAPISessionDB(model.DB).Select("id").Where(
+			"family_id = ? AND user_id = ? AND used_at IS NULL AND revoked_at IS NULL AND expires_at > ?",
+			claims.PortalFamily, userID, now.UTC()).Take(&active).Error; err != nil {
+			return nil, errors.New("invalid portal session")
+		}
+	}
 	return claims, nil
 }
 
 func CreateZTAPISession(userID int, expectedVersion int64, clientIP string, userAgent string, now time.Time) (ZTAPISessionTokens, error) {
+	return createZTAPISession(userID, expectedVersion, clientIP, userAgent, now, false)
+}
+
+func CreateZTAPIPortalSession(userID int, expectedVersion int64, clientIP string, userAgent string, now time.Time) (ZTAPISessionTokens, error) {
+	return createZTAPISession(userID, expectedVersion, clientIP, userAgent, now, true)
+}
+
+func createZTAPISession(userID int, expectedVersion int64, clientIP string, userAgent string, now time.Time, ephemeral bool) (ZTAPISessionTokens, error) {
 	if userID <= 0 {
 		return ZTAPISessionTokens{}, errors.New("invalid session user")
 	}
@@ -148,6 +178,9 @@ func CreateZTAPISession(userID int, expectedVersion int64, clientIP string, user
 		return ZTAPISessionTokens{}, fmt.Errorf("generate session family: %w", err)
 	}
 	familyID := refreshFamilyVersionPrefix + strconv.FormatInt(expectedVersion, 10) + ":" + familyRandom
+	if ephemeral {
+		familyID = portalFamilyPrefix + strconv.FormatInt(expectedVersion, 10) + ":" + strconv.FormatInt(now.Add(portalSessionLifetime).Unix(), 10) + ":" + familyRandom
+	}
 	return retryZTAPISessionSQLite(func() (ZTAPISessionTokens, error) {
 		return withZTAPISessionTransaction(func(tx *gorm.DB) (ZTAPISessionTokens, error) {
 			user, err := model.LockUserSessionState(tx, userID)
@@ -164,18 +197,31 @@ func CreateZTAPISession(userID int, expectedVersion int64, clientIP string, user
 }
 
 func RotateZTAPISession(refreshToken string, clientIP string, userAgent string, now time.Time) (ZTAPISessionTokens, error) {
+	return RotateZTAPISessionForBrowser(refreshToken, clientIP, userAgent, now, 0, false)
+}
+
+func RotateZTAPISessionForBrowser(refreshToken string, clientIP string, userAgent string, now time.Time, expectedUser int, requirePortal bool) (ZTAPISessionTokens, error) {
 	if !validRefreshToken(refreshToken) {
 		return ZTAPISessionTokens{}, ErrZTAPIRefreshInvalid
 	}
 	tokenHash := sha256Hex(refreshToken)
 	return retryZTAPISessionSQLite(func() (ZTAPISessionTokens, error) {
 		var owner model.AuthSession
-		err := silentZTAPISessionDB(model.DB).Select("user_id").Where("token_hash = ?", tokenHash).Take(&owner).Error
+		query := silentZTAPISessionDB(model.DB).Where("token_hash = ?", tokenHash)
+		if requirePortal {
+			query = query.Select("user_id", "family_id")
+		} else {
+			query = query.Select("user_id")
+		}
+		err := query.Take(&owner).Error
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return ZTAPISessionTokens{}, ErrZTAPIRefreshInvalid
 		}
 		if err != nil {
 			return ZTAPISessionTokens{}, fmt.Errorf("load refresh session owner: %w", err)
+		}
+		if (expectedUser != 0 && owner.UserID != expectedUser) || (requirePortal && !strings.HasPrefix(owner.FamilyID, portalFamilyPrefix)) {
+			return ZTAPISessionTokens{}, ErrZTAPIRefreshInvalid
 		}
 		return rotateZTAPISessionOnce(owner.UserID, tokenHash, clientIP, userAgent, now.UTC())
 	})
@@ -323,7 +369,21 @@ func createZTAPISessionInFamily(
 	if err != nil {
 		return ZTAPISessionTokens{}, fmt.Errorf("generate refresh token: %w", err)
 	}
-	accessToken, err := issueZTAPIAccessToken(userID, sessionVersion, now)
+	refreshExpiry := now.Add(ztAPIRefreshTokenLifetime)
+	accessExpiry := now.Add(ztAPIAccessTokenLifetime)
+	portalFamily := ""
+	if strings.HasPrefix(familyID, portalFamilyPrefix) {
+		version, deadline, ok := portalFamilyMetadata(familyID)
+		if !ok || version != sessionVersion || !deadline.After(now) {
+			return ZTAPISessionTokens{}, ErrZTAPIRefreshExpired
+		}
+		refreshExpiry = deadline
+		if deadline.Before(accessExpiry) {
+			accessExpiry = deadline
+		}
+		portalFamily = familyID
+	}
+	accessToken, err := issueZTAPIAccessTokenUntil(userID, sessionVersion, now, accessExpiry, portalFamily)
 	if err != nil {
 		return ZTAPISessionTokens{}, err
 	}
@@ -331,7 +391,7 @@ func createZTAPISessionInFamily(
 		UserID:        userID,
 		FamilyID:      familyID,
 		TokenHash:     sha256Hex(refreshToken),
-		ExpiresAt:     now.Add(ztAPIRefreshTokenLifetime),
+		ExpiresAt:     refreshExpiry,
 		CreatedAt:     now,
 		CreationIP:    clientIP,
 		UserAgentHash: sha256Hex(userAgent),
@@ -344,7 +404,8 @@ func createZTAPISessionInFamily(
 		SessionVersion: sessionVersion,
 		AccessToken:    accessToken,
 		RefreshToken:   refreshToken,
-		ExpiresIn:      ztAPIAccessTokenExpiresIn,
+		ExpiresIn:      int(accessExpiry.Unix() - now.Unix()),
+		Ephemeral:      portalFamily != "",
 	}, nil
 }
 
@@ -392,6 +453,10 @@ func isCanonicalSessionID(raw string, size int) bool {
 }
 
 func refreshFamilyVersion(familyID string) (int64, bool) {
+	if strings.HasPrefix(familyID, portalFamilyPrefix) {
+		version, _, valid := portalFamilyMetadata(familyID)
+		return version, valid
+	}
 	raw, versioned := strings.CutPrefix(familyID, refreshFamilyVersionPrefix)
 	if !versioned {
 		return 0, isCanonicalSessionID(familyID, 16)
@@ -400,6 +465,19 @@ func refreshFamilyVersion(familyID string) (int64, bool) {
 	version, err := strconv.ParseInt(versionRaw, 10, 64)
 	return version, ok && err == nil && version >= 0 && strconv.FormatInt(version, 10) == versionRaw &&
 		isCanonicalSessionID(suffix, 16)
+}
+
+func portalFamilyMetadata(familyID string) (int64, time.Time, bool) {
+	raw, ok := strings.CutPrefix(familyID, portalFamilyPrefix)
+	parts := strings.Split(raw, ":")
+	if !ok || len(parts) != 3 || !isCanonicalSessionID(parts[2], 16) {
+		return 0, time.Time{}, false
+	}
+	version, vErr := strconv.ParseInt(parts[0], 10, 64)
+	deadline, dErr := strconv.ParseInt(parts[1], 10, 64)
+	valid := vErr == nil && dErr == nil && version >= 0 && deadline > 0 &&
+		strconv.FormatInt(version, 10) == parts[0] && strconv.FormatInt(deadline, 10) == parts[1]
+	return version, time.Unix(deadline, 0).UTC(), valid
 }
 
 func isSQLiteBusyError(err error) bool {

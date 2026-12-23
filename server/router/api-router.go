@@ -93,6 +93,8 @@ func SetApiRouter(router *gin.Engine) {
 			authRoute.POST("/password-reset/request", middleware.CriticalRateLimit(), anonymousRequestBodyLimit, controller.ZTAPIRequestPasswordReset)
 			authRoute.POST("/password-reset/confirm", middleware.CriticalRateLimit(), anonymousRequestBodyLimit, controller.ZTAPIConfirmPasswordReset)
 			authRoute.POST("/refresh", middleware.ZTAPIRefreshRateLimit(), anonymousRequestBodyLimit, controller.ZTAPIRefresh)
+			authRoute.POST("/portal-handoff", controller.ZTAPIPortalNoStore, middleware.ZTAPIUserAuth(), controller.ZTAPIIssuePortalHandoff)
+			authRoute.POST("/portal-handoff/exchange", controller.ZTAPIPortalNoStore, controller.ZTAPIExchangePortalHandoff)
 			authRoute.POST("/logout", controller.ZTAPILogout)
 			authRoute.GET("/session", middleware.ZTAPIUserAuth(), controller.ZTAPISession)
 		}

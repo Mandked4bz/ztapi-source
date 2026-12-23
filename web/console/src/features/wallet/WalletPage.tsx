@@ -25,6 +25,7 @@ import {
   type USDTTopUpOrder,
 } from '../../api/contracts';
 import { useLocale } from '../../i18n/locale';
+import { useAuth } from '../../auth/session';
 
 const PENDING_ORDER_STORAGE_KEY = 'ztapi.usdt.pending_trade_no';
 const POLL_INTERVAL_MS = 2_000;
@@ -76,6 +77,7 @@ function formatCountdown(seconds: number) {
 
 export function WalletPage() {
   const { locale, t } = useLocale();
+  const auth = useAuth(true);
   const [method, setMethod] = useState<'usdt' | CNYPaymentMethod>('usdt');
   const [cnyConfig, setCNYConfig] = useState<CNYTopUpConfig | null>();
   const methods = cnyConfig?.enabled && Array.isArray(cnyConfig.methods) ? cnyConfig.methods : [];
@@ -95,6 +97,11 @@ export function WalletPage() {
   const [quotaPerUnit, setQuotaPerUnit] = useState<number | null>(null);
   const refreshCNYBalance = useCallback(() => setCNYBalanceVersion((version) => version + 1), []);
   const pollingRef = useRef(false);
+  useEffect(() => {
+    if (window.location.hash !== '#topup-history-heading') return;
+    const frame = window.requestAnimationFrame(() => document.getElementById('topup-history-heading')?.scrollIntoView?.({ behavior: 'smooth' }));
+    return () => window.cancelAnimationFrame(frame);
+  }, [pageState]);
 
   useEffect(() => {
     let active = true;
@@ -454,6 +461,13 @@ export function WalletPage() {
 
   return (
     <div className="console-page wallet-page">
+      {auth?.ephemeral && (
+        <div className="console-status wallet-portal-notice" role="status">
+          <ShieldCheck size={16} aria-hidden="true" />
+          <span>{t('已从桌面客户端免密进入钱包 · 临时网页登录最长 2 小时，公共电脑请退出网页')}</span>
+          <button type="button" className="console-button console-button--secondary" onClick={() => void auth.logout()}>{t('退出网页')}</button>
+        </div>
+      )}
       <header className="console-page__header">
         <div>
           <p className="console-eyebrow">{t('账户余额')}</p>

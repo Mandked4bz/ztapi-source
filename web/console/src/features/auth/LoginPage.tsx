@@ -94,6 +94,9 @@ export function LoginPage() {
       {location.state?.passwordUpdated === true && (
         <p className="console-status console-status--success" role="status">{t('密码已保存，请使用新密码重新登录。')}</p>
       )}
+      {location.state?.portalHandoffFailed === true && (
+        <p className="console-status" role="status">{t('免密跳转链接已过期，请直接登录')}</p>
+      )}
       <form className="auth-form" onSubmit={handleSubmit} noValidate>
         <InlineNotice message={serverError === null ? null : t(serverError)} />
         <div className="auth-field">

@@ -1923,6 +1923,34 @@
   font-variant-numeric: tabular-nums;
 }
 
+.wallet-portal-notice {
+  display: flex;
+  height: auto;
+  min-height: 34px;
+  gap: 8px;
+  padding: 6px 10px;
+  white-space: normal;
+  border-radius: 6px;
+}
+
+.wallet-portal-notice::before {
+  display: none;
+}
+
+.wallet-portal-notice > svg {
+  flex: none;
+}
+
+.wallet-portal-notice > span {
+  flex: 1;
+  min-width: 0;
+}
+
+.wallet-portal-notice > button {
+  flex: none;
+  white-space: nowrap;
+}
+
 .wallet-warning {
   padding: 11px 14px;
   border: 1px solid color-mix(in srgb, var(--warning) 34%, transparent);

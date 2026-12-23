@@ -12,6 +12,9 @@ import {
   clearAuthSession,
   getAuthSession,
   getAuthSessionExpiryMs,
+  initializeAuthSession,
+  portalHandoffFailed,
+  portalHandoffInFlight,
   login as loginRequest,
   logoutSession,
   refreshSession,
@@ -28,6 +31,7 @@ type AuthState =
   | { status: 'authenticated'; user: AuthUser };
 
 type AuthContextValue = AuthState & {
+  ephemeral: boolean;
   passwordUpdated: boolean;
   finishPasswordUpdate: () => void;
   login: (credentials: AuthCredentials) => Promise<void>;
@@ -100,14 +104,19 @@ export function AuthProvider({ children }: PropsWithChildren) {
 
       if (user === null) {
         clearRefreshTimer();
-        setState({ status: 'unauthenticated', user: null });
+        setState({ status: portalHandoffInFlight() ? 'loading' : 'unauthenticated', user: null });
       } else {
         setState({ status: 'authenticated', user });
         scheduleProactiveRefresh();
       }
     });
 
-    void refreshSession().catch(() => {
+    void initializeAuthSession().then((session) => {
+      if (active && getAuthSession() === session) {
+        setState({ status: 'authenticated', user: session.user });
+        scheduleProactiveRefresh();
+      }
+    }).catch(() => {
       if (active) {
         setState({ status: 'unauthenticated', user: null });
       }
@@ -124,6 +133,7 @@ export function AuthProvider({ children }: PropsWithChildren) {
   const value = useMemo<AuthContextValue>(
     () => ({
       ...state,
+      ephemeral: state.status === 'authenticated' && getAuthSession()?.ephemeral === true,
       passwordUpdated,
       finishPasswordUpdate: () => {
         setPasswordUpdated(true);
@@ -180,7 +190,7 @@ export function ProtectedRoute({ children }: { children: ReactNode }) {
 
   if (status === 'unauthenticated') {
     return <Navigate to={`/login?redirect=${encodeURIComponent(`${location.pathname}${location.search}${location.hash}`)}`} replace
-      state={passwordUpdated ? { passwordUpdated: true } : undefined} />;
+      state={passwordUpdated || portalHandoffFailed() ? { passwordUpdated, portalHandoffFailed: portalHandoffFailed() } : undefined} />;
   }
 
   return children;
