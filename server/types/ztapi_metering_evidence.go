@@ -18,31 +18,33 @@ type ZTAPIKimiCacheWriteHeaders struct {
 
 // Metering evidence deliberately excludes prompts, output text and credentials.
 type ZTAPIMeteringEvidence struct {
-	Version                int                              `json:"version"`
-	EntryBodyBytes         *int64                           `json:"entry_body_bytes,omitempty"`
-	OutboundBodyBytes      *int64                           `json:"outbound_body_bytes,omitempty"`
-	Messages               int                              `json:"message_count"`
-	Tools                  int                              `json:"tool_count"`
-	ToolDefinitionBytes    int                              `json:"tool_definition_json_bytes"`
-	ToolsMissingEstimate   bool                             `json:"tools_missing_from_entry_estimate,omitempty"`
-	CombinedTextBytes      int                              `json:"token_meta_text_bytes"`
-	MaxOutputTokens        int                              `json:"max_output_tokens"`
-	EstimatedInputTokens   int                              `json:"entry_estimated_input_tokens"`
-	EntryProtocol          string                           `json:"entry_protocol,omitempty"`
-	UpstreamProtocol       string                           `json:"upstream_protocol,omitempty"`
-	UsageSource            string                           `json:"usage_source,omitempty"`
-	UsageLocation          string                           `json:"usage_location,omitempty"`
-	UsageObservations      int                              `json:"usage_observations"`
-	RawUsage               json.RawMessage                  `json:"raw_numeric_usage,omitempty"`
-	RawUsageSHA256         string                           `json:"raw_numeric_usage_sha256,omitempty"`
-	RawUsageOmitted        bool                             `json:"raw_numeric_usage_omitted,omitempty"`
-	UsageIntegrityComplete bool                             `json:"usage_integrity_complete,omitempty"`
-	UsageIntegrityReasons  []string                         `json:"usage_integrity_reasons,omitempty"`
-	UpstreamTerminal       string                           `json:"upstream_terminal,omitempty"`
-	DownstreamWriteState   string                           `json:"downstream_write_state,omitempty"`
-	UpstreamFailure        string                           `json:"upstream_failure,omitempty"`
-	UnverifiedUsage        *ZTAPIUnverifiedUsageObservation `json:"unverified_usage_observation,omitempty"`
-	KimiCacheWriteHeaders  *ZTAPIKimiCacheWriteHeaders      `json:"kimi_cache_write_headers,omitempty"`
+	QianxingSearchCalls       int64                            `json:"qianxing_server_search_calls,omitempty"`
+	QianxingNoToolsWireSHA256 string                           `json:"qianxing_no_tools_wire_sha256,omitempty"`
+	Version                   int                              `json:"version"`
+	EntryBodyBytes            *int64                           `json:"entry_body_bytes,omitempty"`
+	OutboundBodyBytes         *int64                           `json:"outbound_body_bytes,omitempty"`
+	Messages                  int                              `json:"message_count"`
+	Tools                     int                              `json:"tool_count"`
+	ToolDefinitionBytes       int                              `json:"tool_definition_json_bytes"`
+	ToolsMissingEstimate      bool                             `json:"tools_missing_from_entry_estimate,omitempty"`
+	CombinedTextBytes         int                              `json:"token_meta_text_bytes"`
+	MaxOutputTokens           int                              `json:"max_output_tokens"`
+	EstimatedInputTokens      int                              `json:"entry_estimated_input_tokens"`
+	EntryProtocol             string                           `json:"entry_protocol,omitempty"`
+	UpstreamProtocol          string                           `json:"upstream_protocol,omitempty"`
+	UsageSource               string                           `json:"usage_source,omitempty"`
+	UsageLocation             string                           `json:"usage_location,omitempty"`
+	UsageObservations         int                              `json:"usage_observations"`
+	RawUsage                  json.RawMessage                  `json:"raw_numeric_usage,omitempty"`
+	RawUsageSHA256            string                           `json:"raw_numeric_usage_sha256,omitempty"`
+	RawUsageOmitted           bool                             `json:"raw_numeric_usage_omitted,omitempty"`
+	UsageIntegrityComplete    bool                             `json:"usage_integrity_complete,omitempty"`
+	UsageIntegrityReasons     []string                         `json:"usage_integrity_reasons,omitempty"`
+	UpstreamTerminal          string                           `json:"upstream_terminal,omitempty"`
+	DownstreamWriteState      string                           `json:"downstream_write_state,omitempty"`
+	UpstreamFailure           string                           `json:"upstream_failure,omitempty"`
+	UnverifiedUsage           *ZTAPIUnverifiedUsageObservation `json:"unverified_usage_observation,omitempty"`
+	KimiCacheWriteHeaders     *ZTAPIKimiCacheWriteHeaders      `json:"kimi_cache_write_headers,omitempty"`
 }
 
 // Only these fixed diagnostics may cross the metering persistence boundary.

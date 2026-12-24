@@ -21,6 +21,7 @@ type workbenchGenerationControl struct {
 type workbenchGenerationWire struct {
 	efforts          []string
 	adaptiveEfforts  []string
+	allowSummary     bool
 	control          workbenchGenerationControl
 	qianxingControls bool
 }
@@ -48,7 +49,7 @@ func (w *workbenchGenerationWire) thinking(raw, outputConfig json.RawMessage, ma
 	if raw == nil {
 		return outputConfig == nil
 	}
-	obj := workbenchImageObject(raw, "type", "budget_tokens")
+	obj := workbenchImageObject(raw, "type", "budget_tokens", "display")
 	if w == nil || obj == nil {
 		return false
 	}
@@ -67,7 +68,8 @@ func (w *workbenchGenerationWire) thinking(raw, outputConfig json.RawMessage, ma
 		default:
 			return false
 		}
-		if len(obj) != 1 || !slices.Contains(w.adaptiveEfforts, effort) {
+		summarized := w.allowSummary && len(obj) == 2 && workbenchImageString(obj["display"]) == "summarized"
+		if (len(obj) != 1 && !summarized) || !slices.Contains(w.adaptiveEfforts, effort) {
 			return false
 		}
 		w.control = workbenchGenerationControl{mode: "adaptive", effort: effort}
@@ -110,7 +112,7 @@ func workbenchThinkingBudgetEffort(budget int) string {
 
 func (control workbenchGenerationControl) outboundWire() workbenchGenerationWire {
 	if control.mode != "" {
-		return workbenchGenerationWire{adaptiveEfforts: []string{control.effort}}
+		return workbenchGenerationWire{adaptiveEfforts: []string{control.effort}, allowSummary: control.mode == "adaptive"}
 	}
 	effort := control.effort
 	if control.budget != 0 {
@@ -146,7 +148,7 @@ func workbenchGenerationEfforts(snapshot *relaycommon.ZTAPIPublicationSnapshot, 
 func newWorkbenchGenerationWire(snapshot *relaycommon.ZTAPIPublicationSnapshot, e model.ZTAPIWorkbenchExecution, protocol types.RelayFormat) workbenchGenerationWire {
 	efforts := workbenchGenerationEfforts(snapshot, e, protocol)
 	if protocol == types.RelayFormatClaude {
-		return workbenchGenerationWire{adaptiveEfforts: efforts}
+		return workbenchGenerationWire{adaptiveEfforts: efforts, allowSummary: len(efforts) > 0 && types.IsZTAPIQianxingClaude56(e.SourceModel)}
 	}
 	return workbenchGenerationWire{efforts: efforts, qianxingControls: snapshot != nil &&
 		workbenchExecutionMatchesSnapshot(e, snapshot) && e.AllowsQianxingResponsesControls(snapshot.PublicName)}

@@ -1,5 +1,7 @@
 package model
 
+import "github.com/QuantumNous/new-api/types"
+
 type workbenchResponseEffortEvidence struct {
 	source, physical, upstreamProtocol string
 	extra                              []string
@@ -104,6 +106,12 @@ func ZTAPIWorkbenchGenerationEfforts(publicModel string, e ZTAPIWorkbenchExecuti
 func ZTAPIWorkbenchGenerationEffortsV2(publicModel string, e ZTAPIWorkbenchExecution) []string {
 	if e.AllowsQianxingResponsesControls(publicModel) {
 		return []string{"low", "medium", "high", "xhigh", "max"}
+	}
+	if e.PinnedChannelID == 14 && types.IsZTAPIQianxingClaude56(e.SourceModel) && e.ImageProbeBodySHA256 == "" {
+		if family, ok := ApprovedJointPlatformExecutionPin(publicModel, 14, ztapiWorkbenchQianxingOrigin, e); ok && family == ZTAPIProviderAnthropic {
+			return []string{"low", "medium", "high", "max"}
+		}
+		return nil
 	}
 	if e.PinnedChannelID == 4 && e.ClientProtocol == "messages" && e.UpstreamProtocol == "messages" && e.ImageProbeBodySHA256 == "" {
 		if _, ok := ApprovedJointPlatformExecutionPin(publicModel, e.PinnedChannelID, ZTAPIWorkbenchXcloudOrigin, e); !ok {

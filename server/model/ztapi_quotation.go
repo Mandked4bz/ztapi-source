@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/QuantumNous/new-api/common"
+	"github.com/QuantumNous/new-api/types"
 	"github.com/shopspring/decimal"
 	"gorm.io/gorm"
 )
@@ -612,10 +613,15 @@ func ztapiQuotationChecksumsAllowingStaleABPrice(db *gorm.DB, ids []int64, allow
 	if err := db.Where("id IN ? AND (qianxing_retail_snapshot_id <> 0 OR qianxing_cost_source_id <> 0) AND price_policy <> ?", checkedIDs, ztapiProfitSnapshotPolicy).Find(&derived).Error; err != nil {
 		return nil, err
 	}
+	newRetail := map[int64]bool{}
 	retailIDs := make(map[int64]int64, len(derived))
 	for i := range derived {
 		retail, err := ztapiQianxingRetailSnapshot(db, &derived[i])
 		if err == nil {
+			if retail == &derived[i] && retail.PricePolicy == string(ztapiClaude56Policy) {
+				newRetail[retail.ID] = true
+				continue
+			}
 			retailIDs[derived[i].ID] = retail.ID
 			checkedIDs = append(checkedIDs, retail.ID)
 		}
@@ -676,6 +682,9 @@ func ztapiQuotationChecksumsAllowingStaleABPrice(db *gorm.DB, ids []int64, allow
 			checksums[row.SnapshotID] = row.SourceDocumentChecksum
 		}
 	}
+	for id := range newRetail {
+		checksums[id] = ztapiClaude56Proof
+	}
 	for id, retailID := range retailIDs {
 		checksums[id] = checksums[retailID]
 	}
@@ -686,6 +695,9 @@ func ztapiQuotationChecksumsAllowingStaleABPrice(db *gorm.DB, ids []int64, allow
 }
 
 func validZTAPIQuotedIdentity(source, public, protocol, provider, checksum string, qianxingCostSourceID int64) bool {
+	if types.IsZTAPIQianxingClaude56(source) {
+		return qianxingCostSourceID > 0 && checksum == ztapiClaude56Proof && public == ztapiQianxingPublicName(source) && protocol == ZTAPIProtocolOpenAICompatible && provider == ZTAPIProviderAnthropic
+	}
 	if qianxingCostSourceID > 0 && source == "gpt-6.3-astra" && public == "zt-gpt-6.3-astra" && checksum != "" {
 		source, public = "gpt-6.2-astra", "zt-gpt-6.2-astra"
 	}

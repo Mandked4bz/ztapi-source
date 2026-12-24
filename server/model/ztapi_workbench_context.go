@@ -4,6 +4,10 @@ package model
 // not an attestation that every reseller route accepts that much input.
 func WorkbenchPublishedContext(source string) int {
 	switch source {
+	case "claude-opus-5-6", "claude-sonnet-5-6":
+		// The supplier does not advertise a window or output ceiling.
+		// The probe's max_tokens is not evidence of model capacity.
+		return 0
 	case "claude-fable-5", "claude-fable-5-1", "claude-fable-5-2", "claude-haiku-5-5",
 		"claude-opus-4-6", "claude-opus-4-7", "claude-opus-4-8", "claude-opus-5", "claude-opus-5-5",
 		"claude-sonnet-4-6", "claude-sonnet-5", "claude-sonnet-5-5":

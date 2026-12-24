@@ -9,7 +9,9 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/constant"
+	relaycommon "github.com/QuantumNous/new-api/relay/common"
 	"github.com/QuantumNous/new-api/service"
 	"github.com/QuantumNous/new-api/types"
 	"github.com/tidwall/gjson"
@@ -32,7 +34,7 @@ func isQianxingTextTransport(req *http.Request) bool {
 
 // Only the already constructed supplier request is touched. The client wire
 // remains available for the Workbench admission hash and replay checks.
-func stripQianxingOutboundControls(req *http.Request, rewind bool) *types.NewAPIError {
+func stripQianxingOutboundControls(req *http.Request, rewind bool, metering ...*relaycommon.RelayInfo) *types.NewAPIError {
 	invalid := func() *types.NewAPIError {
 		return guardWireError("invalid Qianxing upstream JSON request", http.StatusBadRequest)
 	}
@@ -89,7 +91,42 @@ func stripQianxingOutboundControls(req *http.Request, rewind bool) *types.NewAPI
 	req.ContentLength = int64(len(data))
 	req.Header.Del("Content-Length")
 	req.TransferEncoding = nil
+	if len(metering) == 1 {
+		info := metering[0]
+		relaycommon.CaptureZTAPIOutboundRequestMetering(info, req.ContentLength)
+		if info != nil && info.ZTAPIMetering != nil && info.ChannelMeta != nil && info.ChannelId == 14 && info.ZTAPIPublicationSnapshot != nil &&
+			info.ZTAPIPublicationSnapshot.QianxingCostSourceID > 0 && req.URL.Scheme == "https" && req.URL.Host == "fast.qianxing.pro" &&
+			req.URL.RequestURI() == "/v1/messages" && req.Method == http.MethodPost && qianxingToolFreeWire(data, info.ZTAPIPublicationSnapshot.SourceModel) {
+			info.ZTAPIMetering.QianxingNoToolsWireSHA256 = common.HashZTAPIKey(string(data))
+		}
+	}
 	return nil
+}
+
+// Only attest the final sent bytes, never an earlier DTO or a client claim.
+func qianxingToolFreeWire(data []byte, source string) bool {
+	if !types.IsZTAPIQianxingClaudeModel(source) || common.RejectDuplicateJsonObjectMembers(bytes.NewReader(data)) != nil {
+		return false
+	}
+	body := gjson.ParseBytes(data)
+	if body.Get("model").String() != source || !body.Get("messages").IsArray() || len(body.Get("messages").Array()) == 0 {
+		return false
+	}
+	valid := true
+	body.ForEach(func(key, val gjson.Result) bool {
+		valid = func() bool {
+			switch strings.ToLower(key.String()) {
+			case "tools":
+				return key.String() == "tools" && val.IsArray() && len(val.Array()) == 0
+			case "model", "messages", "system", "max_tokens", "stream", "thinking", "output_config", "temperature", "top_k", "top_p", "stop_sequences", "metadata", "cache_control":
+				return key.String() == strings.ToLower(key.String())
+			default:
+				return false
+			}
+		}()
+		return valid
+	})
+	return valid
 }
 
 func qianxingMember(obj gjson.Result, name string) (key string, value gjson.Result, err error) {

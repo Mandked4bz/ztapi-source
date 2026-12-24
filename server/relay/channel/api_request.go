@@ -527,10 +527,9 @@ func doRequest(c *gin.Context, req *http.Request, info *common.RelayInfo) (*http
 	if qianxing {
 		// The relay has already adopted the hold against the untouched client
 		// wire. Validate the sanitized request before dispatch below.
-		if err := stripQianxingOutboundControls(req, safeReplay); err != nil {
+		if err := stripQianxingOutboundControls(req, safeReplay, info); err != nil {
 			return nil, err
 		}
-		common.CaptureZTAPIOutboundRequestMetering(info, req.ContentLength)
 	}
 	guarded := usesTokenGuardTransport(info)
 	transportOwnsBody := false

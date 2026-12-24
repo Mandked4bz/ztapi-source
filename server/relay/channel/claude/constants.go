@@ -40,6 +40,8 @@ var ModelList = []string{
 	"claude-opus-4-8-medium",
 	"claude-opus-4-8-low",
 	"claude-opus-4-8-thinking",
+	"claude-opus-5-6",
+	"claude-sonnet-5-6",
 }
 
 var ChannelName = "claude"

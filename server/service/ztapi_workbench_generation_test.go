@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"crypto/sha256"
 	"encoding/base64"
+	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
@@ -52,6 +53,12 @@ func TestZTAPIWorkbenchGenerationV2MessagesWithAndWithoutImages(t *testing.T) {
 		require.Equal(t, 512, output)
 		require.Equal(t, hash, sha256.Sum256(body), "validation must not modify original wire")
 		outbound := policy.control.outboundWire()
+		// The relay adds this display mode after verifying the original body.
+		summary := strings.ReplaceAll(control, `"type":"adaptive"`, `"type":"adaptive","display":"summarized"`)
+		_, err = validate(wire(summary), policy)
+		require.Error(t, err)
+		_, err = validate(wire(summary), &outbound)
+		require.NoError(t, err)
 		_, err = validate(body, &outbound)
 		require.NoError(t, err)
 		require.Equal(t, policy.control, outbound.control)
@@ -471,4 +478,20 @@ func TestZTAPIWorkbenchGenerationNativeMessagesPolicyAndWire(t *testing.T) {
 	}
 	_, err = ZTAPIWorkbenchPinnedMessagesWireOutput(c, []byte(wire(public, `,"thinking":{"type":"disabled"}`, 8192)), price)
 	require.ErrorIs(t, err, model.ErrZTAPISettlementInvalid)
+}
+func TestZTAPIClaude56WorkbenchGeneration(t *testing.T) {
+	for _, source := range []string{"claude-opus-5-6", "claude-sonnet-5-6"} {
+		public := strings.TrimSuffix("zt-"+source, "-6") + ".6"
+		price, e := generationFixture(t, public, source, source, "messages", 14, true)
+		e.PinnedUpstreamOrigin = "https://fast.qianxing.pro"
+		e.ImageReceiptSHA256 = model.QianxingWorkbenchImageReceipt(source)
+		e.MaxInputTokensPerImage = 6656
+		for _, effort := range []string{"low", "medium", "high", "max"} {
+			policy := newWorkbenchGenerationWire(price, e, types.RelayFormatClaude)
+			require.True(t, policy.thinking(json.RawMessage(`{"type":"adaptive","display":"summarized"}`), json.RawMessage(`{"effort":"`+effort+`"}`), 512))
+			out := policy.control.outboundWire()
+			require.True(t, out.thinking(json.RawMessage(`{"type":"adaptive","display":"summarized"}`), json.RawMessage(`{"effort":"`+effort+`"}`), 512))
+			require.False(t, policy.thinking(json.RawMessage(`{"type":"enabled","budget_tokens":1024}`), nil, 2048))
+		}
+	}
 }

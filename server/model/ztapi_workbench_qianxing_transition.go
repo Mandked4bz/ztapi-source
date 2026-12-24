@@ -121,6 +121,36 @@ func LoadZTAPIWorkbenchQianxingPairs(ctx context.Context, digest string) (map[st
 			}
 			pairs[event.PublicName] = p
 		}
+		var additions []ZTAPIAuditEvent
+		if err := tx.Where("action = ?", ztapiClaude56LaunchAction).Limit(3).Find(&additions).Error; err != nil {
+			return err
+		}
+		if len(additions) != 0 && len(additions) != 2 {
+			return errors.New("incomplete Claude 5.6 transition")
+		}
+		for _, event := range additions {
+			var proof struct {
+				SnapshotID int64  `json:"snapshot_id"`
+				CostID     int64  `json:"cost_source_id"`
+				PriceID    int64  `json:"price_source_id"`
+				Digest     string `json:"evidence_sha256"`
+			}
+			if common.DecodeJsonStrict(strings.NewReader(event.Payload), &proof) != nil || proof.Digest != ztapiClaude56Proof || proof.SnapshotID <= 0 || pairs[event.PublicName].After.ID != 0 {
+				return errors.New("invalid Claude 5.6 launch evidence")
+			}
+			var a ZTAPIModelPublicationSnapshot
+			if err := tx.First(&a, proof.SnapshotID).Error; err != nil {
+				return err
+			}
+			if !types.IsZTAPIQianxingClaude56(a.SourceModel) || a.PublicName != event.PublicName || a.ModelConfigID != event.ModelConfigID || a.ModelVersion != event.Version ||
+				a.QianxingCostSourceID != proof.CostID || a.PriceSourceID != proof.PriceID || !slices.Equal(a.ChannelIDs(), []int{14}) {
+				return errors.New("Claude 5.6 launch snapshot mismatch")
+			}
+			if _, err := ztapiQianxingRetailSnapshot(tx, &a); err != nil {
+				return err
+			}
+			pairs[event.PublicName] = ZTAPIWorkbenchQianxingPair{After: a}
+		}
 		return nil
 	})
 	return pairs, err

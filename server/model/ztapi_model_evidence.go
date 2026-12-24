@@ -354,6 +354,9 @@ func ValidateZTAPIModelPriceSource(source *ZTAPIModelPriceSource) error {
 			return err
 		}
 	}
+	if source.PricePolicy == string(ztapiClaude56Policy) {
+		return validateZTAPIClaude56Retail(source)
+	}
 	if source.PricePolicy == string(ZTAPIPricePolicyYunxinImage20261211) {
 		return validateZTAPIYunxinImagePrice20261211(source)
 	}
@@ -377,6 +380,12 @@ func BuildZTAPIModelPricePreview(source *ZTAPIModelPriceSource) (*ZTAPIModelPric
 	}
 	values := ztapiPriceSourceValues(source)
 	poolOfficial, _, poolOfficialOK := ztapiPoolOfficialPriceContractFromManifest(ztapiQuotation, source.SourceModel)
+	var claude56 []ztapiABFrozenSaleRule
+	if source.PricePolicy == string(ztapiClaude56Policy) {
+		if err := json.Unmarshal([]byte(source.TokenPriceRulesJSON), &claude56); err != nil {
+			return nil, err
+		}
+	}
 	var firstParty78 map[string]decimal.Decimal
 	var frozenRetail map[string]decimal.Decimal
 	if source.PricePolicy == string(ZTAPIPricePolicyXcloud20261114) {
@@ -443,6 +452,8 @@ func BuildZTAPIModelPricePreview(source *ZTAPIModelPriceSource) (*ZTAPIModelPric
 				bucket = "image_output"
 			}
 			sale = decimal.RequireFromString(types.ZTAPIYunxinImageOfficialTokenPrices20261211()[bucket]).Mul(decimal.RequireFromString("0.78"))
+		} else if source.PricePolicy == string(ztapiClaude56Policy) {
+			sale = decimal.RequireFromString(claude56[0].Sale[dimension])
 		} else if ZTAPIPricePolicy(source.PricePolicy) == ZTAPIPricePolicyPoolOfficial78Sep2026 {
 			var ok bool
 			sale, ok = firstParty78[dimension]

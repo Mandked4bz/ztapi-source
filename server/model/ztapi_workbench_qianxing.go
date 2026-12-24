@@ -28,6 +28,8 @@ var qianxingWorkbenchReceipts = map[string]qianxingWorkbenchReceipt{
 	"claude-opus-4-7":   {"zt-claude-opus-4.7", "202612141801027855980898268d9d6hIWfyVkK"},
 	"claude-opus-4-8":   {"zt-claude-opus-4.8", "202612141801084781969818268d9d6Rfihp8Yf"},
 	"claude-opus-5":     {"zt-claude-opus-5", "202612141804358144558988268d9d6JpxQNHha"},
+	"claude-opus-5-6":   {"zt-claude-opus-5.6", "202612241403158209260288268d9d6vQe0eJ0C"},
+	"claude-sonnet-5-6": {"zt-claude-sonnet-5.6", "202612241403223733698978268d9d6p5B7tYlB"},
 	"claude-opus-5-5":   {"zt-claude-opus-5.5", "202612141801208338027328268d9d679I3ZhlZ"},
 	"claude-sonnet-4-6": {"zt-claude-sonnet-4.6", "202612141801269155668068268d9d6t2VdOzRJ"},
 }
@@ -41,7 +43,7 @@ func QianxingWorkbenchImageReceipt(source string) string {
 
 func approvedQianxingWorkbenchRoute(public string, channel int, origin, client, upstreamProtocol, source, physical string) (string, bool) {
 	r, ok := qianxingWorkbenchReceipts[source]
-	if !ok || origin != ztapiWorkbenchQianxingOrigin || channel <= 8 || source != physical ||
+	if !ok || origin != ztapiWorkbenchQianxingOrigin || channel <= 8 || (types.IsZTAPIQianxingClaude56(source) && channel != 14) || source != physical ||
 		r.public != public || client != upstreamProtocol {
 		return "", false
 	}

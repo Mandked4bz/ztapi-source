@@ -92,6 +92,8 @@ func CaptureZTAPIOutboundRequestMetering(info *RelayInfo, size int64) {
 	if evidence == nil {
 		return
 	}
+	evidence.QianxingNoToolsWireSHA256 = ""
+	evidence.QianxingSearchCalls = 0
 	evidence.OutboundBodyBytes = nil
 	if size >= 0 {
 		evidence.OutboundBodyBytes = &size
