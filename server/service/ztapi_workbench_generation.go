@@ -75,7 +75,7 @@ func (w *workbenchGenerationWire) thinking(raw, outputConfig json.RawMessage, ma
 		w.control = workbenchGenerationControl{mode: "adaptive", effort: effort}
 		return true
 	case "enabled":
-		if outputConfig != nil {
+		if outputConfig != nil || len(obj) != 2 || obj["display"] != nil {
 			return false
 		}
 	default:
