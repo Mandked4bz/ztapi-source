@@ -27,8 +27,8 @@ func TestZTAPIRC70WireHasImage(t *testing.T) {
 	}
 }
 
-func TestZTAPIRC70VisionIdentity19(t *testing.T) {
-	require.Len(t, ztapiRC70VisionAliases, 19)
+func TestZTAPIRC70VisionIdentity21(t *testing.T) {
+	require.Len(t, ztapiRC70VisionAliases, 21)
 	for source, public := range ztapiRC70VisionAliases {
 		require.True(t, ZTAPIRC70SupportsVision(public, source))
 		require.False(t, ZTAPIRC70TextOnlyPublic(public))

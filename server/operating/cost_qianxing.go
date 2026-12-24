@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"math"
 	"strconv"
+	"strings"
 
 	"github.com/QuantumNous/new-api/dto"
 	"github.com/QuantumNous/new-api/model"
@@ -92,5 +93,18 @@ func quotedQianxingTextCost(s model.ZTAPIRequestSettlement, source *model.ZTAPIM
 		return quote{}
 	}
 	panelQuota := decimal.NewFromInt(int64(rounded))
+	if strings.Contains(s.UsageJSON, model.ZTAPIUnsolicitedSearch) {
+		var record struct {
+			Proof model.ZTAPIUnsolicitedSearchProof `json:"unsolicited_upstream_web_search"`
+		}
+		if !claude || json.Unmarshal([]byte(s.UsageJSON), &record) != nil {
+			return quote{}
+		}
+		units["web_search"] = record.Proof.Count
+		if !model.ZTAPIQianxingSearchCost(source.SourceModel, units, record.Proof, s.ChargedQuota) {
+			return quote{}
+		}
+		panelQuota = decimal.NewFromInt(record.Proof.Quota)
+	}
 	return quote{present: true, value: panelQuota.DivRound(decimal.NewFromInt(500000).Mul(fx), 18)}
 }

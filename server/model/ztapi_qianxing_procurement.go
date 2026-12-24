@@ -29,10 +29,12 @@ func ztapiQianxingBaseQuote(source string) []ztapiQianxingBaseRates {
 		return []ztapiQianxingBaseRates{{"5", "30", "0.5", "6.25", "6.25"}, {"10", "45", "1", "12.5", "12.5"}}
 	case "gpt-5.6-terra":
 		return []ztapiQianxingBaseRates{{"2", "12", "0.2", "2.5", "2.5"}, {"4", "18", "0.4", "5", "5"}}
-	case "claude-opus-5-5":
+	case "claude-opus-5-5", "claude-opus-5-6":
 		return []ztapiQianxingBaseRates{{"4", "20", "0.2", "5", "8"}}
 	case "claude-opus-5", "claude-opus-4-6", "claude-opus-4-7", "claude-opus-4-8":
 		return []ztapiQianxingBaseRates{{"5", "25", "0.5", "6.25", "10"}}
+	case "claude-sonnet-5-6":
+		return []ztapiQianxingBaseRates{{"2", "10", "0.1", "2.5", "4"}}
 	case "claude-sonnet-4-6":
 		return []ztapiQianxingBaseRates{{"3", "15", "0.3", "3.75", "6"}}
 	case "claude-fable-5":

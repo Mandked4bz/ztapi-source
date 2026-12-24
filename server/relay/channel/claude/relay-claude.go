@@ -235,7 +235,12 @@ func RequestOpenAI2ClaudeMessage(c *gin.Context, textRequest dto.GeneralOpenAIRe
 		claudeRequest.MaxTokens = &defaultMaxTokens
 	}
 
-	if baseModel, effortLevel, ok := reasoning.TrimEffortSuffix(textRequest.Model); ok && effortLevel != "" &&
+	if adaptive, err := helper.NormalizeClaudeAdaptiveThinking(&claudeRequest, &textRequest, model_setting.GetClaudeSettings().ThinkingAdapterEnabled); err != nil {
+		return nil, err
+	} else if adaptive {
+		// Only the legacy adapter below accepts a fixed reasoning budget.
+		textRequest.ReasoningEffort, textRequest.Reasoning = "", nil
+	} else if baseModel, effortLevel, ok := reasoning.TrimEffortSuffix(textRequest.Model); ok && effortLevel != "" &&
 		(strings.HasPrefix(textRequest.Model, "claude-opus-4-6") ||
 			strings.HasPrefix(textRequest.Model, "claude-opus-4-7") ||
 			strings.HasPrefix(textRequest.Model, "claude-opus-4-8")) {
@@ -1051,7 +1056,9 @@ func captureClaudeStreamUsageEvidence(info *relaycommon.RelayInfo, data, eventTy
 	default:
 		return
 	}
-	current := types.FilterZTAPINumericUsage([]byte(gjson.Get(data, path).Raw))
+	usage := gjson.Get(data, path).Raw
+	captureQianxingSearchEvidence(info, usage)
+	current := types.FilterZTAPINumericUsage([]byte(usage))
 	if len(current) == 0 {
 		return
 	}
@@ -1178,6 +1185,7 @@ func HandleClaudeResponseData(c *gin.Context, info *relaycommon.RelayInfo, claud
 		if claudeResponse.Type != "message" || claudeResponse.Role != "assistant" || claudeResponse.Id == "" || claudeResponse.StopReason == "" {
 			return types.NewErrorWithStatusCode(fmt.Errorf("expected a completed native Messages response"), types.ErrorCodeBadResponseBody, http.StatusBadGateway, types.ErrOptionWithSkipRetry())
 		}
+		captureQianxingSearchEvidence(info, gjson.GetBytes(data, "usage").Raw)
 		relaycommon.CaptureZTAPIUpstreamUsageEvidence(info, data, "nonstream")
 	}
 	maybeMarkClaudeRefusal(c, claudeResponse.StopReason)

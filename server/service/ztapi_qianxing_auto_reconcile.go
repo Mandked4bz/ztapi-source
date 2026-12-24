@@ -100,6 +100,11 @@ func fetchQianxingStatement(ctx context.Context, client *http.Client, key string
 }
 
 type qianxingStatementUsage struct {
+	ToolSurcharges []json.RawMessage          `json:"tool_surcharges"`
+	Expression     string                     `json:"expr_b64"`
+	MatchedTier    string                     `json:"matched_tier"`
+	BillingMode    string                     `json:"billing_mode"`
+	RequestPath    string                     `json:"request_path"`
 	GroupRatio     json.Number                `json:"group_ratio"`
 	UserGroupRatio json.Number                `json:"user_group_ratio"`
 	UsageSemantic  string                     `json:"usage_semantic"`
@@ -365,7 +370,14 @@ func reconcileQianxingStatementRow(row model.ZTAPIRequestSettlement, snap relayc
 			(other.GroupRatio != "" && !qianxingStatRatio(other, ratio)) {
 			return 0, nil
 		}
+		search := row.MissingDimensionsJSON == `["web_search"]`
+		if !search && len(other.ToolSurcharges) != 0 {
+			return 0, nil
+		}
 		if qianxingZeroReceipt(r, other) {
+			if search {
+				return 0, nil
+			}
 			zero = append(zero, model.ZTAPINoChargeAttempt{
 				Attempt: a.Attempt, ChannelID: a.ChannelID, CredentialVersion: a.CredentialVersion, UpstreamRequestID: a.UpstreamRequestID,
 				VerificationReference: fmt.Sprintf("qianxing:/api/log/token:id=%d:type=%d:quota=0", r.ID, r.Type),
@@ -380,7 +392,33 @@ func reconcileQianxingStatementRow(row model.ZTAPIRequestSettlement, snap relayc
 		if !ok {
 			return 0, nil
 		}
-		return finalizeQianxingBilled(row, a, r, quantities, semantic, now, immediate)
+		var proof *model.ZTAPIUnsolicitedSearchProof
+		if search {
+			if immediate || a.ChannelID != 14 || a.Protocol != "/v1/messages" || a.HTTPStatus != 200 || other.RequestPath != "/v1/messages" ||
+				other.StreamStatus.Status != "ok" || other.StreamStatus.ResponseStatus != "completed" || other.UsageSemantic != "anthropic" ||
+				other.BillingMode != "tiered_expr" || other.MatchedTier != "base" || len(other.ToolSurcharges) != 1 || other.UserGroupRatio.String() != "-1" {
+				return 0, nil
+			}
+			var tool struct {
+				Name  string `json:"name"`
+				Count int64  `json:"count"`
+				Price int64  `json:"price"`
+			}
+			if common.DecodeJsonStrict(bytes.NewReader(other.ToolSurcharges[0]), &tool) != nil || tool.Name != "web_search" || tool.Price != 10 {
+				return 0, nil
+			}
+			counts, wire := model.ZTAPIQianxingUnsolicitedSearch(row)
+			if counts == nil || counts["web_search"] != tool.Count || len(counts) != len(quantities)+1 {
+				return 0, nil
+			}
+			for _, q := range quantities {
+				if counts[q.Dimension] != q.Quantity {
+					return 0, nil
+				}
+			}
+			proof = &model.ZTAPIUnsolicitedSearchProof{Source: model.ZTAPIUnsolicitedSearch, LogID: int64(r.ID), Quota: int64(r.Quota), Count: tool.Count, RequestID: r.RequestID, WireSHA256: wire, Expression: other.Expression}
+		}
+		return finalizeQianxingBilled(row, a, r, quantities, semantic, now, immediate, proof)
 	}
 	if len(zero) == 0 {
 		return 0, nil
@@ -406,7 +444,7 @@ func reconcileQianxingStatementRow(row model.ZTAPIRequestSettlement, snap relayc
 }
 
 func finalizeQianxingBilled(row model.ZTAPIRequestSettlement, a model.ZTAPIRequestAttempt, r xcloudTokenLogRow,
-	quantities []model.ZTAPIAttemptBillingQuantity, semantic string, now time.Time, immediate bool) (int, error) {
+	quantities []model.ZTAPIAttemptBillingQuantity, semantic string, now time.Time, immediate bool, proof *model.ZTAPIUnsolicitedSearchProof) (int, error) {
 	sub := model.ZTAPIAttemptBillingSubmission{
 		RequestID: row.RequestID, UserID: row.UserID, Attempt: a.Attempt, ChannelID: a.ChannelID,
 		Kind: "billed", UsageSemantic: semantic, Usage: quantities,
@@ -420,12 +458,21 @@ func finalizeQianxingBilled(row model.ZTAPIRequestSettlement, a model.ZTAPIReque
 	if err != nil {
 		return 0, err
 	}
-	usage, err := common.Marshal(map[string]any{
+	record := map[string]any{
 		"prompt_tokens": priced.ConsumeLog.PromptTokens, "completion_tokens": priced.ConsumeLog.CompletionTokens,
 		"total_tokens":   priced.ConsumeLog.PromptTokens + priced.ConsumeLog.CompletionTokens,
 		"usage_semantic": semantic, "usage_source": "qianxing_reconciled",
 		"supplier_log_id": r.ID, "supplier_quota": r.Quota,
-	})
+	}
+	if proof != nil {
+		counts, _ := model.ZTAPIQianxingUnsolicitedSearch(row)
+		if !model.ZTAPIQianxingSearchCost(r.ModelName, counts, *proof, actual) {
+			return 0, nil
+		}
+		record[model.ZTAPIUnsolicitedSearch] = proof
+		record["usage_source"] = model.ZTAPIUnsolicitedSearch
+	}
+	usage, err := common.Marshal(record)
 	if err != nil {
 		return 0, err
 	}

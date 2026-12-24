@@ -70,6 +70,8 @@ var ztapiReasoningCapabilities = map[string]ZTAPIReasoningCapability{
 	"claude-opus-4-7":               pendingTextReasoningCapability("claude-opus-4-7"),
 	"claude-opus-4-8":               pendingTextReasoningCapability("claude-opus-4-8"),
 	"claude-opus-5":                 pendingTextReasoningCapability("claude-opus-5"),
+	"claude-opus-5-6":               {SourceModel: "claude-opus-5-6", Modality: ZTAPIModalityText, ReasoningEfforts: []string{"low", "medium", "high", "max", "none", "minimal", "xhigh"}, EvidenceQuote: "S-77.2 native Messages accepted four adaptive efforts and disabled. minimal and xhigh map to low and max."},
+	"claude-sonnet-5-6":             {SourceModel: "claude-sonnet-5-6", Modality: ZTAPIModalityText, ReasoningEfforts: []string{"low", "medium", "high", "max", "none", "minimal", "xhigh"}, EvidenceQuote: "S-77.2 native Messages accepted four adaptive efforts and disabled. minimal and xhigh map to low and max."},
 	"claude-opus-5-5":               pendingTextReasoningCapability("claude-opus-5-5"),
 	"claude-sonnet-4-6":             pendingTextReasoningCapability("claude-sonnet-4-6"),
 	"claude-sonnet-5":               pendingTextReasoningCapability("claude-sonnet-5"),

@@ -53,7 +53,7 @@ func messagesText() string {
 		`{"type":"content_block_stop","index":1}`)
 }
 
-func messagesContext(t *testing.T, stream bool, channel int) (*gin.Context, *rc.RelayInfo, *httptest.ResponseRecorder) {
+func messagesContext(t *testing.T, stream bool, channel int, models ...string) (*gin.Context, *rc.RelayInfo, *httptest.ResponseRecorder) {
 	_, i, _ := guardClaudeRequest(t, "claude-sonnet-5-5", "{}")
 	rec := httptest.NewRecorder()
 	c, _ := gin.CreateTestContext(rec)
@@ -65,6 +65,9 @@ func messagesContext(t *testing.T, stream bool, channel int) (*gin.Context, *rc.
 	if channel == 14 {
 		s.AllowedChannelIDs = []int{14}
 		s.SourceModel = "claude-opus-5-5"
+		if len(models) > 0 {
+			s.SourceModel = models[0]
+		}
 		s.PublicName = types.ZTAPIQianxingPublicName(s.SourceModel)
 		s.PricePolicy = ""
 		s.QianxingCostSourceID = 5001
@@ -91,10 +94,14 @@ func messagesContext(t *testing.T, stream bool, channel int) (*gin.Context, *rc.
 }
 
 func TestResponsesClaudeMessagesTransport(t *testing.T) {
-	for _, channel := range []int{4, 14} {
+	for _, target := range []struct {
+		channel int
+		source  string
+	}{{4, ""}, {14, "claude-opus-5-5"}, {14, "claude-opus-5-6"}, {14, "claude-sonnet-5-6"}} {
+		channel := target.channel
 		for _, stream := range []bool{true, false} {
-			t.Run(fmt.Sprintf("%d/%v", channel, stream), func(t *testing.T) {
-				c, i, rec := messagesContext(t, stream, channel)
+			t.Run(fmt.Sprintf("%d/%s/%v", channel, target.source, stream), func(t *testing.T) {
+				c, i, rec := messagesContext(t, stream, channel, target.source)
 				source := i.ZTAPIPublicationSnapshot.SourceModel
 				calls := 0
 				xcloudChatTransport(t, func(r *http.Request) (*http.Response, error) {

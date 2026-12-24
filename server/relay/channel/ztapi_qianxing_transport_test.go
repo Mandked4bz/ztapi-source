@@ -40,6 +40,16 @@ func TestZTAPIQianxingStripsOnlyOutboundControls(t *testing.T) {
 		})
 	}
 }
+func TestZTAPIClaude56ToolFreeProof(t *testing.T) {
+	for _, c := range []struct {
+		extra string
+		ok    bool
+	}{
+		{"", true}, {`,"tools":[]`, true}, {`,"tools":[{"type":"web_search"}]`, false}, {`,"tools":[],"tools":[]`, false}, {`,"Tools":[]`, false}, {`,"tool_choice":{}`, false}, {`,"web_search":true`, false},
+	} {
+		require.Equal(t, c.ok, qianxingToolFreeWire([]byte(`{"model":"claude-sonnet-5-6","messages":[{"role":"user","content":"hello"}]`+c.extra+"}"), "claude-sonnet-5-6"))
+	}
+}
 
 func TestZTAPIQianxingRemovesPerPartCacheTTL(t *testing.T) {
 	wire := `{"input":[{"role":"developer","content":[{"type":"input_text","text":"<>&","prompt_cache_breakpoint":{"mode":"explicit","ttl":"12h"}}]},{"role":"user","content":[{"type":"input_image","image_url":"data:image/png;base64,abc="}]}],"tools":[{"parameters":{"properties":{"prompt_cache_breakpoint":{"type":"string"}}}}]}`

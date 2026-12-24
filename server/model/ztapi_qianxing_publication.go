@@ -17,7 +17,7 @@ const ztapiQianxingProductionOrigin = "https://fast.qianxing.pro"
 func ValidateZTAPIQianxingFrozenRoute(public, source, physical, origin string, channelID int, routes []int, retailID, costID int64) bool {
 	return public != "" && public == types.ZTAPIQianxingPublicName(source) && physical == source &&
 		strings.TrimRight(origin, "/") == ztapiQianxingProductionOrigin &&
-		channelID > 8 && slices.Equal(routes, []int{channelID}) && retailID > 0 && costID > 0 && costID != retailID
+		channelID > 8 && (!types.IsZTAPIQianxingClaude56(source) || channelID == 14) && slices.Equal(routes, []int{channelID}) && retailID > 0 && costID > 0 && costID != retailID
 }
 
 // Keep legacy policy checks on the immutable publication that originally
@@ -30,19 +30,22 @@ func ztapiQianxingRetailSnapshot(db *gorm.DB, row *ZTAPIModelPublicationSnapshot
 		}
 		return ztapiQianxingRetailSnapshot(db, base)
 	}
-	if row.QianxingCostSourceID == 0 && row.QianxingRetailSnapshotID == 0 {
+	newRetail := types.IsZTAPIQianxingClaude56(row.SourceModel)
+	if row.QianxingCostSourceID == 0 && row.QianxingRetailSnapshotID == 0 && !newRetail {
 		return row, nil
 	}
-	if db == nil || row.QianxingRetailSnapshotID <= 0 || row.QianxingCostSourceID <= 0 ||
+	if db == nil || (!newRetail && row.QianxingRetailSnapshotID <= 0) || row.QianxingCostSourceID <= 0 ||
 		row.XcloudCostSourceID != 0 || !validZTAPISnapshotPricing(row) {
 		return nil, errors.New("invalid Qianxing publication binding")
 	}
 	var retail ZTAPIModelPublicationSnapshot
-	if err := db.First(&retail, row.QianxingRetailSnapshotID).Error; err != nil {
-		return nil, err
-	}
-	if !sameZTAPIQianxingRetail(row, &retail) {
-		return nil, errors.New("Qianxing publication differs from original frozen retail")
+	if !newRetail {
+		if err := db.First(&retail, row.QianxingRetailSnapshotID).Error; err != nil {
+			return nil, err
+		}
+		if !sameZTAPIQianxingRetail(row, &retail) {
+			return nil, errors.New("Qianxing publication differs from original frozen retail")
+		}
 	}
 	routes := row.ChannelIDs()
 	if len(routes) != 1 {
@@ -65,6 +68,12 @@ func ztapiQianxingRetailSnapshot(db *gorm.DB, row *ZTAPIModelPublicationSnapshot
 	}
 	if err := validateZTAPIQianxingCostSource(row, &cost); err != nil {
 		return nil, err
+	}
+	if newRetail {
+		if err := validateZTAPIClaude56Publication(db, row, &cost); err != nil {
+			return nil, err
+		}
+		return row, nil
 	}
 	return &retail, nil
 }

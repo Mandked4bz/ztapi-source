@@ -2,6 +2,8 @@ package service
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
@@ -282,6 +284,96 @@ func TestZTAPIQianxingStatementNeverFollowsRedirectOrReadsMalformedJSON(t *testi
 			_, err := fetchQianxingStatement(context.Background(), client, qianxingFixtureKey)
 			require.Error(t, err)
 			require.NotContains(t, err.Error(), qianxingFixtureKey)
+		})
+	}
+}
+func TestZTAPIClaude56SpontaneousSearch(t *testing.T) {
+	for _, kind := range []string{"valid", "real_28747", "no_proof", "tool", "multiple", "low_margin", "wrong_price", "wrong_quota", "wrong_expr", "wrong_count", "zero", "wrong_usage", "duplicate"} {
+		t.Run(kind, func(t *testing.T) {
+			db, u, token := newQianxingTestDB(t, 14)
+			r, a, source := newQianxingPendingTestRow(t, db, u, token, 14, 10000, "search", "wire-search", `["web_search"]`, 3*time.Minute)
+			require.NoError(t, db.Model(&a).UpdateColumn("protocol", "/v1/messages").Error)
+			var snap relaycommon.ZTAPIPublicationSnapshot
+			require.NoError(t, common.UnmarshalJsonStr(r.PriceSnapshotJSON, &snap))
+			snap.SaleUSD["output_tokens"] = "15.6"
+			if kind == "real_28747" {
+				source = "claude-sonnet-4-6"
+				snap.SaleUSD["output_tokens"] = "11.7"
+				snap.SaleUSD["input_tokens"] = "2.34"
+				snap.SourceModel = source
+				snap.PublicName = types.ZTAPIQianxingPublicName(source)
+				r.PublicModel = snap.PublicName
+				require.NoError(t, db.Model(&r).UpdateColumn("public_model", r.PublicModel).Error)
+			}
+			if kind == "low_margin" {
+				snap.SaleUSD["output_tokens"] = "4"
+			}
+			raw := `{"input_tokens":343,"output_tokens":1046}`
+			meter := map[string]any{"version": 1, "outbound_body_bytes": 100, "qianxing_no_tools_wire_sha256": strings.Repeat("a", 64), "qianxing_server_search_calls": 1, "usage_observations": 1, "raw_numeric_usage": json.RawMessage(raw), "raw_numeric_usage_sha256": fmt.Sprintf("%x", sha256.Sum256([]byte(raw)))}
+			if kind == "no_proof" {
+				delete(meter, "qianxing_no_tools_wire_sha256")
+			}
+			if kind == "tool" {
+				meter["tool_count"] = 1
+			}
+			d := []map[string]any{{"dimension": "input_tokens", "quantity": 343, "unit": "token", "quote_state": "quoted"}, {"dimension": "output_tokens", "quantity": 1046, "unit": "token", "quote_state": "quoted"}, {"dimension": "web_search", "quantity": 1, "unit": "call", "quote_state": "missing"}}
+			if kind == "wrong_usage" {
+				d[0]["quantity"] = 344
+			}
+			usage := common.MapToJsonStr(map[string]any{"ztapi_metering_evidence": meter, "ztapi_billing_dimension_evidence": map[string]any{"version": 1, "managed": true, "pending": true, "usage_semantic": "anthropic", "missing_dimensions": []string{"web_search"}, "dimensions": d}})
+			price, err := common.Marshal(snap)
+			require.NoError(t, err)
+			require.NoError(t, db.Model(&r).UpdateColumns(map[string]any{"usage_json": usage, "price_snapshot_json": string(price)}).Error)
+			receipt := qianxingFixtureReceipt(t, a, source, 464, 2, 22604, 343, 1046, 0, 0, 0)
+			var other map[string]any
+			require.NoError(t, common.UnmarshalJsonStr(receipt["other"].(string), &other))
+			other["expr_b64"] = "dGllcigiYmFzZSIsIHAgKiA0ICsgYyAqIDIwICsgY3IgKiAwLjIgKyBjYyAqIDUgKyBjYzFoICogOCk="
+			if kind == "real_28747" {
+				receipt["quota"] = 18703
+				other["expr_b64"] = "dGllcigiYmFzZSIsIHAgKiAzICsgYyAqIDE1ICsgY3IgKiAwLjMgKyBjYyAqIDMuNzUgKyBjYzFoICogNik="
+			}
+			other["user_group_ratio"] = -1
+			other["billing_mode"] = "tiered_expr"
+			other["matched_tier"] = "base"
+			other["request_path"] = "/v1/messages"
+			tool := map[string]any{"name": "web_search", "price": 10, "count": 1}
+			other["tool_surcharges"] = []any{tool}
+			switch kind {
+			case "multiple":
+				other["tool_surcharges"] = []any{tool, tool}
+			case "wrong_price":
+				tool["price"] = 11
+			case "wrong_quota":
+				receipt["quota"] = 22605
+			case "wrong_expr":
+				other["expr_b64"] = "bad"
+			case "wrong_count":
+				tool["count"] = 2
+			case "zero":
+				receipt["type"], receipt["quota"] = 5, 0
+			}
+			receipt["other"] = common.MapToJsonStr(other)
+			rows := []map[string]any{receipt}
+			if kind == "duplicate" {
+				rows = append(rows, receipt)
+			}
+			client, _ := qianxingFixtureClient(t, rows...)
+			count, err := ReconcileZTAPIQianxingPendingOnce(context.Background(), db, client, time.Now())
+			require.NoError(t, err)
+			require.NoError(t, db.Take(&r, r.ID).Error)
+			if kind != "valid" && kind != "real_28747" {
+				require.Zero(t, count)
+				require.Equal(t, model.ZTAPISettlementPending, r.Status)
+				return
+			}
+			require.Equal(t, 1, count)
+			require.Equal(t, model.ZTAPISettlementSettled, r.Status)
+			require.Contains(t, r.UsageJSON, model.ZTAPIUnsolicitedSearch)
+			require.NotContains(t, r.ChargeDimensionsJSON, "web_search")
+			require.NoError(t, db.First(&u, u.Id).Error)
+			var ledger model.BalanceLedger
+			require.NoError(t, db.Where("user_id=?", u.Id).Last(&ledger).Error)
+			require.EqualValues(t, u.Quota, ledger.BalanceAfter)
 		})
 	}
 }

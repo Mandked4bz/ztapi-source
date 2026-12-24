@@ -8,12 +8,20 @@ import (
 	"slices"
 	"time"
 
+	"github.com/QuantumNous/new-api/types"
 	"github.com/shopspring/decimal"
 	"gorm.io/gorm"
 )
 
 func BuildZTAPIQianxingReferralTransition(ctx context.Context, tx *gorm.DB, old ZTAPIReferralCostAttestation,
 	preHash string, preKeys []string, now time.Time) (transition, final ZTAPIReferralCostAttestation, err error) {
+	return buildZTAPIQianxingReferralTransition(ctx, tx, old, preHash, preKeys, now, 16)
+}
+func BuildZTAPIClaude56ReferralTransition(ctx context.Context, tx *gorm.DB, old ZTAPIReferralCostAttestation,
+	preHash string, preKeys []string, now time.Time) (transition, final ZTAPIReferralCostAttestation, err error) {
+	return buildZTAPIQianxingReferralTransition(ctx, tx, old, preHash, preKeys, now, 18)
+}
+func buildZTAPIQianxingReferralTransition(ctx context.Context, tx *gorm.DB, old ZTAPIReferralCostAttestation, preHash string, preKeys []string, now time.Time, expected int) (transition, final ZTAPIReferralCostAttestation, err error) {
 	if old.Version != 1 || old.CatalogSHA256 != preHash || !slices.Equal(old.PriceGate.RequiredKeys, preKeys) ||
 		old.VerifiedAt <= 0 || old.VerifiedAt > now.Unix() || old.ExpiresAt <= now.Unix() || old.TransitionCatalogSHA256 != "" ||
 		!old.PlatformFeeKnown || old.FinanceCapability != "referral-v1" {
@@ -30,14 +38,17 @@ func BuildZTAPIQianxingReferralTransition(ctx context.Context, tx *gorm.DB, old 
 	if err = tx.Where("id IN (SELECT publication_snapshot_id FROM ztapi_model_configs WHERE published = ?) AND qianxing_cost_source_id > 0", true).Find(&rows).Error; err != nil {
 		return transition, final, err
 	}
-	if len(rows) != 16 || hash == preHash {
-		return transition, final, errors.New("Qianxing target attestation catalog is not the approved 16-model change")
+	if len(rows) != expected || (expected == 18 && len(keys) != len(preKeys)+10) || hash == preHash {
+		return transition, final, errors.New("Qianxing target attestation catalog is not the approved change")
 	}
 	items := make(map[string]ZTAPIReferralPriceGateItem, len(keys))
 	for _, item := range old.PriceGate.Items {
 		items[item.Key] = item
 	}
 	for _, row := range rows {
+		if expected == 18 && !types.IsZTAPIQianxingClaude56(row.SourceModel) {
+			continue
+		}
 		var costSource ZTAPIModelPriceSource
 		if err = tx.First(&costSource, row.QianxingCostSourceID).Error; err != nil {
 			return transition, final, err

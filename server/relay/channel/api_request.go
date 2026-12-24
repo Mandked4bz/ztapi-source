@@ -524,10 +524,9 @@ func doRequest(c *gin.Context, req *http.Request, info *common.RelayInfo) (*http
 	qianxing := isQianxingTextTransport(req)
 	safeReplay := info != nil && info.ChannelMeta != nil && service.ZTAPIQianxingSafeReplay(req, info.ChannelId)
 	if qianxing {
-		if err := stripQianxingOutboundControls(req, safeReplay); err != nil {
+		if err := stripQianxingOutboundControls(req, safeReplay, info); err != nil {
 			return nil, err
 		}
-		common.CaptureZTAPIOutboundRequestMetering(info, req.ContentLength)
 	}
 	guarded := usesTokenGuardTransport(info)
 	transportOwnsBody := false

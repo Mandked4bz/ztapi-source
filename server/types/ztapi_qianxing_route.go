@@ -17,7 +17,7 @@ func IsZTAPIQianxingCodexModel(model string) bool {
 
 func IsZTAPIQianxingClaudeModel(model string) bool {
 	switch model {
-	case "claude-opus-5-5", "claude-opus-5", "claude-opus-4-8", "claude-opus-4-7",
+	case "claude-opus-5-6", "claude-sonnet-5-6", "claude-opus-5-5", "claude-opus-5", "claude-opus-4-8", "claude-opus-4-7",
 		"claude-opus-4-6", "claude-sonnet-4-6", "claude-fable-5", "claude-fable-5-1":
 		return true
 	default:
@@ -31,10 +31,15 @@ func ZTAPIQianxingPublicName(source string) string {
 	}
 	switch source {
 	case "claude-opus-4-6", "claude-opus-4-7", "claude-opus-4-8",
-		"claude-opus-5-5", "claude-sonnet-4-6":
+		"claude-opus-5-5", "claude-sonnet-4-6", "claude-opus-5-6", "claude-sonnet-5-6":
 		i := strings.LastIndexByte(source, '-')
 		return "zt-" + source[:i] + "." + source[i+1:]
 	default:
 		return "zt-" + source
 	}
+}
+
+// These two SKUs have a distinct launch proof and only one authorized channel.
+func IsZTAPIQianxingClaude56(source string) bool {
+	return source == "claude-opus-5-6" || source == "claude-sonnet-5-6"
 }

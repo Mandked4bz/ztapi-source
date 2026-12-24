@@ -18,6 +18,8 @@ type ZTAPIKimiCacheWriteHeaders struct {
 
 // Metering evidence deliberately excludes prompts, output text and credentials.
 type ZTAPIMeteringEvidence struct {
+	QianxingSearchCalls         int64                            `json:"qianxing_server_search_calls,omitempty"`
+	QianxingNoToolsWireSHA256   string                           `json:"qianxing_no_tools_wire_sha256,omitempty"`
 	Version                     int                              `json:"version"`
 	EntryBodyBytes              *int64                           `json:"entry_body_bytes,omitempty"`
 	OutboundBodyBytes           *int64                           `json:"outbound_body_bytes,omitempty"`

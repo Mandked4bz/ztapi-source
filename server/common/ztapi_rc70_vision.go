@@ -9,6 +9,8 @@ import (
 // RC70 vision declarations are pinned to the physically verified public
 // identities. In particular, the newly published 6.3 Astra is included.
 var ztapiRC70VisionAliases = map[string]string{
+	"claude-opus-5-6":   "zt-claude-opus-5.6",
+	"claude-sonnet-5-6": "zt-claude-sonnet-5.6",
 	"claude-opus-5-5":   "zt-claude-opus-5.5",
 	"claude-opus-5":     "zt-claude-opus-5",
 	"claude-opus-4-8":   "zt-claude-opus-4.8",

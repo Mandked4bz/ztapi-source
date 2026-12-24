@@ -33,6 +33,10 @@ func ztapiQianxingPendingEligible(row ZTAPIRequestSettlement, now time.Time, min
 	if common.UnmarshalJsonStr(row.MissingDimensionsJSON, &reasons) != nil || len(reasons) == 0 {
 		return false
 	}
+	if row.MissingDimensionsJSON == `["web_search"]` {
+		counts, _ := ZTAPIQianxingUnsolicitedSearch(row)
+		return counts != nil && minimumAge >= 90*time.Second
+	}
 	for _, reason := range reasons {
 		switch reason {
 		case "upstream_billing_unconfirmed", "upstream_usage_missing", "usage_zero_unconfirmed",
@@ -136,6 +140,9 @@ func FinalizeZTAPIQianxingPendingBilled(expected ZTAPIRequestSettlement, attempt
 			var snapshot ztapiQianxingPendingSnapshot
 			if common.UnmarshalJsonStr(row.PriceSnapshotJSON, &snapshot) != nil ||
 				len(snapshot.AllowedChannelIDs) != 1 || snapshot.AllowedChannelIDs[0] != attempts[0].ChannelID {
+				return ErrZTAPISettlementConflict
+			}
+			if row.MissingDimensionsJSON == `["web_search"]` && (row.UsageJSON != expected.UsageJSON || !checkZTAPIQianxingSearchSettlement(*row, attempts[0], actual, usage, dimensions)) {
 				return ErrZTAPISettlementConflict
 			}
 			if err := validateZTAPIQianxingPendingAttemptsTx(tx, row, attempts, now, immediate); err != nil {
