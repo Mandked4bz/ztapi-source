@@ -44,7 +44,7 @@ it.each(['public', 'account'])('shows native image bucket comparisons in the %s 
   expect(rows).toHaveLength(expected.length);
   for (const [bucket, sale, official] of expected) {
     const row = within(rows.find((item) => item.textContent?.includes(bucket))!);
-    expect(row.getByText(`${sale} U / 1M tokens`)).toBeVisible();
+    expect(row.getByText((_, el) => el?.tagName === 'STRONG' && el.textContent === `${sale} U / 1M tokens`)).toBeVisible();
     expect(row.getByText(`${official} U / 1M tokens`)).toBeVisible();
     expect(row.getByText('低于官网 22%')).toBeVisible();
   }

@@ -1196,10 +1196,7 @@
 .model-support-offer strong,
 .catalog-offer strong,
 .wallet-bonus strong {
-  background: var(--gradient);
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
+  color: var(--brand);
   font-size: 20px;
   font-weight: 700;
 }
@@ -2435,12 +2432,11 @@
 
 .catalog-model__identity code {
   min-width: 0;
-  overflow: hidden;
+  overflow-wrap: anywhere;
   color: var(--text);
   font-size: var(--fs-md);
   font-weight: 600;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  white-space: normal;
 }
 
 .catalog-model__copy-btn {

@@ -22,10 +22,10 @@
   background: #1f8a4c;
   box-shadow: 0 0 0 2px rgba(31, 138, 76, 0.16);
 }
-.model-connectivity--standby .model-connectivity__dot { background: #2d9a69; }
+.model-connectivity--standby .model-connectivity__dot { background: transparent; border: 2px solid var(--success); }
 .model-connectivity--yellow .model-connectivity__dot { background: #d9822b; }
 .model-connectivity--red .model-connectivity__dot { background: #c33737; }
-.model-connectivity--gray .model-connectivity__dot { background: #737d89; }
+.model-connectivity--gray .model-connectivity__dot { background: transparent; border: 1px solid var(--text-3); }
 
 .model-support-table td:first-child .model-connectivity {
   display: flex;

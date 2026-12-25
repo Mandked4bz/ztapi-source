@@ -28,6 +28,26 @@ function isCNYDisplay(display?: PriceDisplay) {
   return display?.currency === 'CNY' && isValidDisplayRate(rate);
 }
 
+// Preserve catalog digits without changing the numeric quote/discount comparisons.
+function decimalParts(value: string) {
+  const parts = /^(\d+)(?:\.(\d+))?(?:e([+-]?\d+))?$/i.exec(value);
+  if (!parts || value.length > 256 || Math.abs(Number(parts[3] ?? 0)) > 324) throw new RangeError('Invalid decimal price');
+  const fraction = parts[2] ?? '';
+  return { digits: BigInt(parts[1] + fraction), scale: fraction.length - Number(parts[3] ?? 0) };
+}
+
+export function exactPrice(rawSaleU: string, multiplier = 1, minimumDecimals = 0) {
+  const value = decimalParts(rawSaleU);
+  const rate = decimalParts(String(multiplier));
+  const scale = value.scale + rate.scale;
+  const digits = (value.digits * rate.digits).toString().padStart(scale + 1, '0');
+  const integer = scale > 0 ? digits.slice(0, -scale) : digits + '0'.repeat(-scale);
+  const fraction = (scale > 0 ? digits.slice(-scale).replace(/0+$/, '') : '').padEnd(minimumDecimals, '0');
+  const whole = new Intl.NumberFormat('en-US').format(BigInt(integer));
+  return fraction ? whole + '.' + fraction : whole;
+}
+
+// Native official references can be normalized from a repeating decimal.
 const unitPriceFormatter = new Intl.NumberFormat('en-US', { maximumSignificantDigits: 6 });
 
 const dimensionDetails: Record<string, { label: string; unit: string }> = {
@@ -63,11 +83,11 @@ export function formatSecondaryPrice(rawU: string | undefined, display?: PriceDi
   const numeric = Number(rawU);
   if (!Number.isFinite(numeric) || numeric < 0) return undefined;
   if (isCNYDisplay(display)) {
-    return `${unitPriceFormatter.format(numeric)} U`;
+    return `${exactPrice(rawU)} U`;
   }
   const rate = display?.cnyPerUnit;
   if (isValidDisplayRate(rate)) {
-    return `≈ ${unitPriceFormatter.format(numeric * rate)} ${display?.cnyLabel ?? '元'}`;
+    return `≈ ${exactPrice(rawU, rate)} ${display?.cnyLabel ?? '元'}`;
   }
   return undefined;
 }
@@ -83,20 +103,12 @@ function orderedDimensions(dimensions: string[]) {
   );
 }
 
-// Prices are quoted in U, the currency customers top up and are billed in.
-// Billing keeps every published decimal; a reader only needs enough of them to
-// compare models, so the display rounds a long tail away.
 export function formatUnitPrice(value: string, unit: string, display?: PriceDisplay) {
-  const amount = Number(value) * priceDisplayFactor(display);
-  if (!Number.isFinite(amount)) return `${value} U / ${unit}`;
-  return `${unitPriceFormatter.format(amount)} ${isCNYDisplay(display) ? display?.cnyLabel ?? '元' : 'U'} / ${unit}`;
+  return `${exactPrice(value, priceDisplayFactor(display))} ${isCNYDisplay(display) ? display?.cnyLabel ?? '元' : 'U'} / ${unit}`;
 }
 
-const imagePriceFormatter = new Intl.NumberFormat('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 6 });
-
 export function formatImageUnitPrice(value: string, display?: PriceDisplay, unit = display?.cnyLabel === 'CNY' ? 'image' : '张') {
-  const amount = Number(value) * priceDisplayFactor(display);
-  return `${imagePriceFormatter.format(amount)} ${isCNYDisplay(display) ? display?.cnyLabel ?? '元' : 'U'} / ${unit}`;
+  return `${exactPrice(value, priceDisplayFactor(display), 2)} ${isCNYDisplay(display) ? display?.cnyLabel ?? '元' : 'U'} / ${unit}`;
 }
 
 export function imageSalePriceDetails(sale: ImageSale, display?: PriceDisplay): ModelPriceDetail[] {
@@ -433,22 +445,25 @@ export function modelPrices(
     return { input: '按规则计费', output: '按规则计费' };
   }
 
+  const product = (amount: number, ...factors: number[]) =>
+    factors.reduce((raw, factor) => exactPrice(raw, factor).replaceAll(',', ''), String(amount));
+
   if (model.quota_type === 0) {
     const input = model.model_ratio * (1_000_000 / quotaPerUnit) * groupRatio;
     const output = input * model.completion_ratio;
-    if (!Number.isFinite(input) || !Number.isFinite(output)) {
+    if (!Number.isFinite(input) || !Number.isFinite(output) || input < 0 || output < 0) {
       return { input: '按规则计费', output: '按规则计费' };
     }
     return {
-      input: display ? formatUnitPrice(String(input), '1M tokens', display) : `${formatPrice(input)} U / 1M tokens`,
-      output: display ? formatUnitPrice(String(output), '1M tokens', display) : `${formatPrice(output)} U / 1M tokens`,
+      input: display ? formatUnitPrice(product(model.model_ratio, 1_000_000 / quotaPerUnit, groupRatio), '1M tokens', display) : `${formatPrice(input)} U / 1M tokens`,
+      output: display ? formatUnitPrice(product(model.model_ratio, 1_000_000 / quotaPerUnit, groupRatio, model.completion_ratio), '1M tokens', display) : `${formatPrice(output)} U / 1M tokens`,
     };
   }
 
   const fixedPrice = model.model_price * groupRatio;
-  if (!Number.isFinite(fixedPrice)) {
+  if (!Number.isFinite(fixedPrice) || fixedPrice < 0) {
     return { input: '按规则计费', output: '按规则计费' };
   }
-  const fixed = display ? formatUnitPrice(String(fixedPrice), '次', display) : `${formatPrice(fixedPrice)} U / 次`;
+  const fixed = display ? formatUnitPrice(product(model.model_price, groupRatio), '次', display) : `${formatPrice(fixedPrice)} U / 次`;
   return { input: fixed, output: fixed };
 }

@@ -1,4 +1,4 @@
-import { ArrowRight, Boxes, Copy, KeyRound, ShieldCheck } from 'lucide-react';
+import { ArrowRight, Boxes, Check, Copy, KeyRound, ShieldCheck } from 'lucide-react';
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { Link } from 'react-router-dom';
 import { UsageBillingNote } from '../../components/UsageBillingNote';
@@ -447,7 +447,7 @@ export function UsageGuidePage() {
             <div className="guide-code-toolbar">
               <span>{guideTabs.find((tab) => tab.id === language)?.label}</span>
               <button type="button" onClick={() => void copyExample()}>
-                <Copy aria-hidden="true" size={15} />
+                {copyStatus === 'success' ? <Check aria-hidden size={15} /> : <Copy aria-hidden size={15} />}
                 {t('复制代码')}
               </button>
             </div>

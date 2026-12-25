@@ -71,6 +71,23 @@ afterEach(() => {
 });
 
 describe('ZTAPI public homepage', () => {
+  it('uses the anonymous directory and never signals a successful copy before the clipboard resolves', async () => {
+    let reject!: (error: Error) => void;
+    const writeText = vi.fn(() => new Promise<void>((_, fail) => { reject = fail; }));
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
+    const { container } = renderHomePage();
+    expect(fetch).toHaveBeenCalledWith('/api/pricing', { credentials: 'omit', cache: 'no-store' });
+    fireEvent.click(screen.getByRole('button', { name: 'Codex' }));
+    const script = container.querySelector('.gateway-terminal code')?.textContent;
+    expect(script).toContain('model_provider = "ztapi"');
+    fireEvent.click(screen.getByRole('button', { name: '复制 Codex 示例' }));
+    expect(writeText).toHaveBeenCalledWith(script);
+    expect(screen.queryByText('已复制')).toBeNull();
+    reject(new Error('denied'));
+    expect(await screen.findByText('复制失败，请手动复制')).toBeVisible();
+    expect(screen.queryByText('已复制')).toBeNull();
+  });
+
   it('links to the hands-on showcase from the public homepage', () => {
     renderHomePage();
     expect(screen.getByRole('link', { name: /探索七个可体验的实战案例/ })).toHaveAttribute('href', '/showcase');
@@ -84,7 +101,7 @@ describe('ZTAPI public homepage', () => {
     expect(hero.compareDocumentPosition(notice) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
-  it('makes the brand the hero, enables 1-click Base URL copying, and shows the signed-in console as the product proof', async () => {
+  it('makes the brand the hero, enables 1-click Base URL copying, and shows real setup examples', async () => {
     let copied = '';
     Object.defineProperty(navigator, 'clipboard', {
       configurable: true,
@@ -97,10 +114,11 @@ describe('ZTAPI public homepage', () => {
     const heroTitle = hero.querySelector('.gateway-hero__title') as HTMLElement;
     expect(heroTitle).toBeVisible();
     expect(heroTitle).toHaveTextContent('面向 Claude Code、Cursor 与 Codex 的多协议直连 AI 网关');
-    expect(hero.querySelector('.gateway-hero__visual')).toHaveAttribute('aria-label', 'ZTAPI 用户台预览');
-    expect(within(hero).getByText('使用概览')).toBeVisible();
-    expect(within(hero).getByText('当前余额')).toBeVisible();
-    expect(within(hero).getByText('最近使用记录')).toBeVisible();
+    expect(hero.querySelector('.gateway-hero__visual')).toHaveAttribute('aria-label', '网关接入示例');
+    expect(within(hero).getByRole('group', { name: '路由示意' })).toBeVisible();
+    fireEvent.click(within(hero).getByRole('button', { name: 'Codex' }));
+    expect(hero.querySelector('pre')).toHaveTextContent('env_key = "ZTAPI_API_KEY"');
+    expect(hero.querySelector('pre')).toHaveTextContent('model_provider = "ztapi"');
     expect(within(hero).getByRole('link', { name: '开始使用' })).toHaveAttribute('href', '/register');
     expect(within(hero).getByRole('link', { name: '查看模型价格' })).toHaveAttribute('href', '/models');
     expect(within(hero).getByRole('link', { name: '3 分钟接入文档' })).toHaveAttribute('href', '/docs/integration');
@@ -208,15 +226,16 @@ describe('ZTAPI public homepage', () => {
     const mobile = mediaRule('(max-width: 760px)');
     const narrow = mediaRule('(max-width: 420px)');
     const reduced = mediaRule('(prefers-reduced-motion: reduce)');
-    expect(lastDeclaration(homeStyles, '.gateway-motion__frame', 'position')).toBe('absolute');
-    expect(lastDeclaration(homeStyles, '.gateway-motion__frame', 'inset')).toBe('0');
+    expect(lastDeclaration(homeStyles, '.gateway-hero', 'display')).toBe('grid');
+    expect(lastDeclaration(homeStyles, '.gateway-hero__visual', 'min-width')).toBe('0');
     expect(lastDeclaration(mobile, '.gateway-hero', 'min-height')).toBe('auto');
-    expect(lastDeclaration(narrow, '.gateway-hero h1.gateway-hero__title', 'font-size')).toBe('42px');
+    expect(lastDeclaration(narrow, '.gateway-hero h1.gateway-hero__title', 'font-size')).toBe('32px');
     expect(lastDeclaration(narrow, '.gateway-hero__actions', 'flex-direction')).toBe('column');
     expect(lastDeclaration(homeStyles, '.principles-band__heading h2', 'white-space')).toBe('nowrap');
     expect(lastDeclaration(mobile, '.principles-band__heading h2', 'white-space')).toBe('normal');
-    expect(lastDeclaration(reduced, '.gateway-motion__packet', 'animation')).toBe('none');
-    expect(lastDeclaration(reduced, '.gateway-motion__pulse', 'animation')).toBe('none');
+    expect(lastDeclaration(reduced, '.model-proof__skeleton', 'animation')).toBe('none');
+    const motion = readFileSync(resolve(process.cwd(), 'src/brand/tokens.css'), 'utf8');
+    expect(motion).toMatch(/prefers-reduced-motion:reduce[^}]*\[data-motion\][^}]*animation:none !important/);
   });
 
   it('does not ship the retired Three.js hero dependency from homepage code', () => {

@@ -1,3 +1,5 @@
+import { CopyAction } from '../../components/CopyAction';
+import { PrecisionPrice } from './PrecisionPrice';
 import { Calculator, Check, Copy, ExternalLink, FlaskConical, X } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
@@ -234,7 +236,7 @@ export function ModelDetailModal({
             {entry.endpoints.map((ep) => (
               <span className="market-endpoint-chip" key={ep.key}>
                 <span>{t(ep.label)}</span>
-                {ep.endpoint && <code>{ep.endpoint}</code>}
+                {ep.endpoint && <><code>{ep.endpoint}</code><CopyAction label={t('复制 {{name}}', { name: ep.endpoint })} value={ep.endpoint} /></>}
               </span>
             ))}
             {entry.supportedOptionsText && (
@@ -266,7 +268,7 @@ export function ModelDetailModal({
                       <span className="market-detail__dim">{t(price.label)}</span>
                       <span className="catalog-model__sale market-detail__sale">
                         <small>{t('我们的价格')}</small>
-                        <strong>{t(price.price)}</strong>
+                        <PrecisionPrice value={t(price.price)} />
                         {price.secondaryPrice && (
                           <em className="market-price-sub">{price.secondaryPrice}</em>
                         )}

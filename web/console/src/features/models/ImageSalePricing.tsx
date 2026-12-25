@@ -1,3 +1,4 @@
+import { PrecisionPrice } from './PrecisionPrice';
 import type { ImageSale } from '../../api/contracts';
 import { useLocale } from '../../i18n/locale';
 import { formatImageUnitPrice, imageSalePriceDetails, type PriceDisplay } from './pricing';
@@ -11,7 +12,7 @@ export function ImageSalePricing({ name, sale, display }: { name: string; sale: 
     <div className="model-image-sale">
       <ul className="model-image-sale__prices" aria-label={t('{{name}} 按张售价', { name })}>
         {imageSalePriceDetails(sale, display).map((price) => (
-          <li key={price.key}><span>{price.label}</span><strong>{price.price}</strong></li>
+          <li key={price.key}><span>{price.label}</span><PrecisionPrice value={price.price} /></li>
         ))}
       </ul>
       <div className="model-image-sale__terms">

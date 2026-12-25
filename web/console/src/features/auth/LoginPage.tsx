@@ -1,7 +1,7 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useRef, useState, type FormEvent } from 'react';
 import { LoaderCircle, LogIn } from 'lucide-react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
-import { apiClient, authErrorMessage } from '../../api/client';
+import { authErrorMessage } from '../../api/client';
 import { useAuth } from '../../auth/session';
 import { AuthShell } from './AuthShell';
 import { InlineNotice } from './InlineNotice';
@@ -26,17 +26,6 @@ export function LoginPage() {
   const [pending, setPending] = useState(false);
   const [passwordResetEnabled, setPasswordResetEnabled] = useState(false);
 
-  useEffect(() => {
-    let active = true;
-    void apiClient.get<unknown>('/status').then((value) => {
-      if (!active || typeof value !== 'object' || value === null) return;
-      const enabled = (value as { password_reset_enabled?: unknown }).password_reset_enabled;
-      if (typeof enabled === 'boolean') setPasswordResetEnabled(enabled);
-    }).catch(() => undefined);
-    return () => {
-      active = false;
-    };
-  }, []);
 
   function updateUsername(value: string) {
     setUsername(value);
@@ -87,6 +76,7 @@ export function LoginPage() {
 
   return (
     <AuthShell
+      onPasswordReset={setPasswordResetEnabled}
       eyebrow="Console access"
       title={t('登录 ZTAPI')}
       intro={t('进入控制台，管理 API Key、调用记录与用量。')}

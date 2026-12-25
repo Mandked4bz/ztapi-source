@@ -13,6 +13,26 @@ const STORAGE_KEY = 'ztapi.locale';
 const COMPATIBLE_STORAGE_KEYS = ['i18nextLng'] as const;
 
 const english: Record<string, string> = {
+  '路由示意': 'Routing diagram',
+  '在售 {{count}} 款': '{{count}} models',
+  '多协议接入': 'Multi-protocol',
+  '账号入口': 'Account access',
+  '注册': 'Sign up',
+  '大写锁定已开启': 'Caps Lock is on',
+  '正在加载验证码…': 'Loading captcha…',
+  '网页控制台与桌面工作台共用一个账户': 'One account for the web console and desktop workbench',
+  '支付宝扫码（1 U = ¥{{rate}}）与 USDT 自动充值均赠 5%': 'Get 5% extra with Alipay (1 U = ¥{{rate}}) or automatic USDT top-ups',
+  '网关接入示例': 'Gateway configuration examples',
+  '客户端配置': 'Client setup',
+  '公开模型 {{count}} 款': '{{count}} public models',
+  '四大原生协议': 'Four native protocols',
+  '支付宝 1 U = ¥{{rate}}': 'Alipay 1 U = ¥{{rate}}',
+  '支付宝与 USDT 充值 +5%': 'Alipay and USDT +5%',
+  '继续滚动': 'Resume scrolling',
+  '暂停滚动': 'Pause scrolling',
+  '展开全部': 'Expand all',
+  '收起脚本': 'Collapse script',
+  '本页目录': 'On this page',
   '实战案例': 'Showcase',
   '不知道 AI 能帮你做什么？探索七个可体验的实战案例': 'Not sure what AI can build? Explore seven hands-on showcases',
   '客户端内测反馈（RC62）': 'Client beta feedback (RC62)',
@@ -819,6 +839,7 @@ const english: Record<string, string> = {
   '当前可用的公开模型': 'Currently available public model',
   '价格': 'Price',
   '按规格计费': 'Priced by configuration',
+  '修改 Base URL': 'Change the base URL',
   '输入': 'Input',
   '输出': 'Output',
   '账户与使用': 'Account and usage',
@@ -1288,8 +1309,15 @@ function initialLocale(): Locale {
   return 'zh-CN';
 }
 
+function englishPriceLabel(key: string) {
+  const condition = (part: string) => english[part] ?? part.replace(/^输入长度=?(?=[<>=≤≥])/, 'Input length ');
+  const tier = /^([^（]+)（([^）]+)）$/.exec(key);
+  if (!tier || (!english[tier[1]] && !/^[a-z_]+$/.test(tier[1]))) return condition(key);
+  return (english[tier[1]] ?? tier[1]) + ' (' + tier[2].split(/、| · /).map(condition).join(' · ') + ')';
+}
+
 function translate(locale: Locale, key: string, values?: TranslationValues) {
-  const template = locale === 'en' ? english[key] ?? key : key;
+  const template = locale === 'en' ? english[key] ?? englishPriceLabel(key) : key;
   if (values === undefined) return template;
   return Object.entries(values).reduce(
     (result, [name, value]) => result.replaceAll(`{{${name}}}`, String(value)),

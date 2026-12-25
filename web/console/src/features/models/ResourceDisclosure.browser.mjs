@@ -104,7 +104,9 @@ try {
     await quotedDialog.getByRole('button', { name: '关闭价格明细' }).click();
     await page.getByRole('note', { name: '资源来源说明' }).getByRole('link').click();
     await expect(page).toHaveURL(`${origin}/docs/resource-disclosure`);
+    if (width <= 980) await page.getByRole('button', { name: '打开导航菜单' }).click();
     await page.getByRole('button', { name: '切换到英文' }).click();
+    if (width <= 980) await page.keyboard.press('Escape');
     await expect(page.getByRole('heading', { level: 1, name: 'Resource sources and pricing' })).toBeVisible();
     await capture('resource-docs-english');
     await context.close();

@@ -344,7 +344,7 @@ describe('ZTAPI public model pricing', () => {
     await screen.findByText('zt-text-embedding-ada-002');
     for (const [name, price] of [['zt-text-embedding-ada-002', '0.13 U / 1M tokens'], ['zt-text-embedding-3-small', '0.026 U / 1M tokens']]) {
       const row = expandModel(name);
-      expect(within(row).getAllByText(price)[0]).toBeVisible();
+      expect(within(row).getByText((_, el) => el?.tagName === 'STRONG' && el.textContent === price)).toBeVisible();
       expect(within(row).getAllByRole('listitem')).toHaveLength(1);
       expect(priceList(row).getByText('输入')).toBeVisible();
       expect(priceList(row).queryByText('输出')).not.toBeInTheDocument();

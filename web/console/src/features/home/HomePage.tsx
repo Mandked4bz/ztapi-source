@@ -1,9 +1,7 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   ArrowRight,
-  Check,
   CircleDollarSign,
-  Copy,
   Gift,
   Headset,
   ListTree,
@@ -14,13 +12,13 @@ import { Link, useLocation } from 'react-router-dom';
 import { PublicHeader } from '../../components/layout/PublicHeader';
 import type { RuntimeStatus } from '../../api/contracts';
 import { ResourceDisclosureNotice } from '../../components/ResourceDisclosureNotice';
-import { copyTextToClipboard } from '../../utils/clipboard';
+import { CopyAction } from '../../components/CopyAction';
 import { usePublicPageMeta } from '../../utils/pageMeta';
 import { GatewayStatusRail } from './GatewayStatusRail';
 import { PublicModelProof } from './PublicModelProof';
 import { useLocale } from '../../i18n/locale';
 import { GettingStartedPaths } from './GettingStartedPaths';
-import { DashboardPreview } from './DashboardPreview';
+import { RoutingConsole, CatalogStrip } from './RoutingConsole';
 import './home.css';
 
 const gatewayEndpoints = [
@@ -41,10 +39,8 @@ const gatewayEndpoints = [
 export function HomePage() {
   const { t } = useLocale();
   const { hash } = useLocation();
-  const [copiedId, setCopiedId] = useState<string | null>(null);
-  const [copyError, setCopyError] = useState(false);
+  const [models, setModels] = useState<string[]>([]);
   const [runtimeStatus, setRuntimeStatus] = useState<RuntimeStatus>();
-  const resetTimerRef = useRef<number | null>(null);
 
   usePublicPageMeta({
     title: t('ZTAPI — Claude Code、Cursor、Codex 多协议直连 AI 网关'),
@@ -52,13 +48,6 @@ export function HomePage() {
     canonicalPath: '/',
   });
 
-  useEffect(() => {
-    return () => {
-      if (resetTimerRef.current !== null) {
-        window.clearTimeout(resetTimerRef.current);
-      }
-    };
-  }, []);
 
   useEffect(() => {
     if (!hash) {
@@ -69,28 +58,12 @@ export function HomePage() {
     target?.scrollIntoView({ block: 'start' });
   }, [hash]);
 
-  async function handleCopyEndpoint(id: string, url: string) {
-    if (resetTimerRef.current !== null) {
-      window.clearTimeout(resetTimerRef.current);
-    }
-    try {
-      await copyTextToClipboard(url);
-      setCopyError(false);
-      setCopiedId(id);
-      resetTimerRef.current = window.setTimeout(() => setCopiedId(null), 2200);
-    } catch {
-      setCopiedId(null);
-      setCopyError(true);
-      resetTimerRef.current = window.setTimeout(() => setCopyError(false), 2600);
-    }
-  }
-
   return (
     <div className="public-home">
       <PublicHeader />
       <main>
-        <section className="gateway-hero" aria-label={t('ZTAPI')}>
-          <div className="gateway-hero__content public-shell">
+        <section className="gateway-hero public-shell" aria-label={t('ZTAPI')}>
+          <div className="gateway-hero__content">
             <div className="gateway-hero__copy">
               <p className="gateway-hero__eyebrow">OPENAI · ANTHROPIC · GEMINI · RESPONSES</p>
               <h1 id="gateway-hero-title" className="gateway-hero__title">
@@ -101,28 +74,13 @@ export function HomePage() {
               {t('一套 API Key 原生兼容 OpenAI /v1、Anthropic /v1/messages 与 Gemini /v1beta 协议，支持网关托管联网搜索、按实际结算用量计费与推理前异常自动退还预占。')}
             </p>
             <div className="gateway-hero__endpoints" role="group" aria-label={t('网关接入地址')}>
-              {gatewayEndpoints.map((endpoint) => {
-                const copied = copiedId === endpoint.id;
-                return (
-                  <div className="gateway-endpoint-pill" key={endpoint.id}>
-                    <span className="gateway-endpoint-pill__label">{endpoint.client}</span>
-                    <code>{endpoint.url}</code>
-                    <button
-                      type="button"
-                      className="button-link--secondary gateway-endpoint-pill__copy"
-                      onClick={() => void handleCopyEndpoint(endpoint.id, endpoint.url)}
-                      aria-label={t(endpoint.copyLabel)}
-                      title={t(endpoint.copyLabel)}
-                    >
-                      {copied ? <Check aria-hidden="true" size={15} /> : <Copy aria-hidden="true" size={15} />}
-                      <span>{copied ? t('已复制') : t('复制地址')}</span>
-                    </button>
-                  </div>
-                );
-              })}
-              <span className="sr-only" role="status">
-                {copiedId ? t('已复制') : copyError ? t('复制失败，请手动复制') : ''}
-              </span>
+              {gatewayEndpoints.map(endpoint => (
+                <div className="gateway-endpoint-pill" key={endpoint.id}>
+                  <span className="gateway-endpoint-pill__label">{endpoint.client}</span>
+                  <code>{endpoint.url}</code>
+                  <CopyAction label={t(endpoint.copyLabel)} value={endpoint.url} text={t('复制地址')} />
+                </div>
+              ))}
             </div>
             <div className="gateway-hero__actions">
               <Link className="button-link button-link--primary" to="/register">
@@ -142,10 +100,11 @@ export function HomePage() {
               <span><b>03</b>{t('免翻墙站内工单诊断')}</span>
             </div>
           </div>
-          <div className="gateway-hero__visual" aria-label={t('ZTAPI 用户台预览')}>
-            <DashboardPreview />
+          <div className="gateway-hero__visual" aria-label={t('网关接入示例')}>
+            <RoutingConsole models={models} />
           </div>
         </section>
+        <CatalogStrip models={models} status={runtimeStatus} />
         <div className="public-shell gateway-showcase-link">
           <Link to="/showcase" reloadDocument>
             <span><b>{t('实战案例')}</b> · {t('不知道 AI 能帮你做什么？探索七个可体验的实战案例')}</span>
@@ -191,7 +150,7 @@ export function HomePage() {
         <div className="home-disclosure-wrap">
           <ResourceDisclosureNotice />
         </div>
-        <PublicModelProof onRuntimeStatus={setRuntimeStatus} />
+        <PublicModelProof onModels={setModels} onRuntimeStatus={setRuntimeStatus} />
         <GettingStartedPaths />
         <section className="principles-band" aria-labelledby="principles-title">
           <div className="public-shell">

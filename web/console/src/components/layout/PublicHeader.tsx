@@ -20,13 +20,25 @@ export function PublicHeader({ hideAuthActions = false, documentNavigation = fal
   const status = useAuth(true)?.status ?? 'unauthenticated';
   const [open, setOpen] = useState(false);
   const [scrolled, setScrolled] = useState(false);
+  const progress = useRef<HTMLSpanElement>(null);
   const menuButtonRef = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
-    const updateScrollState = () => setScrolled(window.scrollY > 16);
+    const updateScrollState = () => {
+      setScrolled(window.scrollY > 16);
+      const extent = document.documentElement.scrollHeight - window.innerHeight;
+      if (progress.current) progress.current.style.transform = `scaleX(${extent > 0 ? Math.max(0, Math.min(1, window.scrollY / extent)) : 0})`;
+    };
     updateScrollState();
     window.addEventListener('scroll', updateScrollState, { passive: true });
-    return () => window.removeEventListener('scroll', updateScrollState);
+    window.addEventListener('resize', updateScrollState);
+    const observer = window.ResizeObserver && new ResizeObserver(updateScrollState);
+    observer?.observe(document.body);
+    return () => {
+      observer?.disconnect();
+      window.removeEventListener('resize', updateScrollState);
+      window.removeEventListener('scroll', updateScrollState);
+    };
   }, []);
 
   useEffect(() => {
@@ -45,6 +57,7 @@ export function PublicHeader({ hideAuthActions = false, documentNavigation = fal
 
   return (
     <header className="public-header" data-scrolled={scrolled}>
+      <span ref={progress} className="public-header__progress" aria-hidden />
       <div className="public-header__inner public-shell">
         <Link className="public-header__brand" to="/" reloadDocument={documentNavigation} aria-label={t('ZTAPI 首页')}>
           <img className="public-header__mark" src={documentNavigation ? '/brand/showcase-20261221/showcase-mark.png' : '/brand/ztapi-mark.png'} alt="" />

@@ -1,6 +1,7 @@
 import {
   CheckCircle2,
-  Clipboard,
+  Check,
+  Copy,
   Clock3,
   CreditCard,
   QrCode,
@@ -399,7 +400,7 @@ export function WalletPage() {
                         type="button"
                         onClick={() => void copyValue('amount', order.pay_amount)}
                       >
-                        <Clipboard aria-hidden="true" size={16} />
+                        {copied === 'amount' ? <Check aria-hidden size={16} /> : <Copy aria-hidden size={16} />}
                         <span>{t(copied === 'amount' ? '已复制' : '复制')}</span>
                       </button>
                     </div>
@@ -419,7 +420,7 @@ export function WalletPage() {
                         type="button"
                         onClick={() => void copyValue('address', order.receiving_address)}
                       >
-                        <Clipboard aria-hidden="true" size={16} />
+                        {copied === 'address' ? <Check aria-hidden size={16} /> : <Copy aria-hidden size={16} />}
                         <span>{t(copied === 'address' ? '已复制' : '复制')}</span>
                       </button>
                     </div>

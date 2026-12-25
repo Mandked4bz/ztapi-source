@@ -1,4 +1,4 @@
-import { Copy, RefreshCw, TriangleAlert } from 'lucide-react';
+import { Check, Copy, RefreshCw, TriangleAlert } from 'lucide-react';
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { Link } from 'react-router-dom';
 import { apiClient, getAuthSession, subscribeAuthSession } from '../../api/client';
@@ -140,7 +140,7 @@ export function ClientSetupGuide() {
               <div className="guide-code-toolbar">
                 <span>{setup.format}</span>
                 <button type="button" onClick={() => void copyConfig()}>
-                  <Copy aria-hidden="true" size={15} />{t('复制配置')}
+                  {copyStatus === 'success' ? <Check aria-hidden size={15} /> : <Copy aria-hidden size={15} />}{t('复制配置')}
                 </button>
               </div>
               <pre data-testid="client-setup-code"><code>{setup.snippet}</code></pre>

@@ -1,3 +1,4 @@
+import { PrecisionPrice } from './PrecisionPrice';
 import {
   ArrowUpDown,
   Check,
@@ -232,7 +233,7 @@ export function ModelPricingMarket({
       <div className="catalog-model__metric market-price-slot">
         <span className="market-price-slot__label">{t(price.label)}</span>
         <div className="market-price-slot__main">
-          <strong>{t(price.price)}</strong>
+          <PrecisionPrice value={t(price.price)} />
         </div>
         {(price.secondaryPrice || (showStrike && price.officialPrice)) && (
           <div className="market-price-slot__subrow">

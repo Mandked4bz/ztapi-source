@@ -1,4 +1,4 @@
-import { CheckCircle2, ChevronDown, ChevronUp, CircleAlert, CircleDollarSign, Copy, Download, FilePlus2, Image as ImageIcon, ImagePlus, Images, MessageCircle, Paperclip, Play, Plus, RefreshCw, RotateCcw, Send, Settings2, Sparkles, Video as VideoIcon, X } from 'lucide-react';
+import { CheckCircle2, ChevronDown, ChevronUp, CircleAlert, CircleDollarSign, Check, Copy, Download, FilePlus2, Image as ImageIcon, ImagePlus, Images, MessageCircle, Paperclip, Play, Plus, RefreshCw, RotateCcw, Send, Settings2, Sparkles, Video as VideoIcon, X } from 'lucide-react';
 import { ChangeEvent, type ClipboardEvent, DragEvent as ReactDragEvent, FormEvent, PointerEvent as ReactPointerEvent, useCallback, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { apiClient, getAuthSession, getAuthSessionExpiryMs, getAuthSessionLifecycle, subscribeAuthSession } from '../../api/client';
@@ -1623,7 +1623,7 @@ export function PlaygroundPage({ initialMode = 'text', workbench = false }: Play
         <h1 className="sr-only">{t(title)}</h1>
         {mode === 'text' ? renderTextWorkbench() : mode === 'image' ? renderImageWorkbench() : renderVideoWorkbench()}
         <section className="console-section workbench-code-section" aria-labelledby="playground-code-heading">
-          <div className="console-section__heading"><div><p className="console-eyebrow">{t('接入代码')}</p><h2 id="playground-code-heading">{t('把相同模型接入你的程序')}</h2></div><button className="console-icon-action" type="button" disabled={example === ''} onClick={copyExample}><Copy aria-hidden="true" size={15} />{t('复制代码')}</button></div>
+          <div className="console-section__heading"><div><p className="console-eyebrow">{t('接入代码')}</p><h2 id="playground-code-heading">{t('把相同模型接入你的程序')}</h2></div><button className="console-icon-action" type="button" disabled={example === ''} onClick={copyExample}>{copyState === 'success' ? <Check aria-hidden size={15} /> : <Copy aria-hidden size={15} />}{t('复制代码')}</button></div>
           <pre className="playground-code" data-testid="playground-code"><code>{example || '当前所选模型没有可用的工作台接入示例。'}</code></pre>
           <p className="playground-copy-status" aria-live="polite" role="status">{copyState === 'success' && t('已复制')}{copyState === 'error' && t('复制失败，请手动复制')}</p>
         </section>
@@ -1737,7 +1737,7 @@ export function PlaygroundPage({ initialMode = 'text', workbench = false }: Play
       </div>
 
       <section className="console-section" aria-labelledby="playground-code-heading">
-        <div className="console-section__heading"><div><p className="console-eyebrow">{t('接入代码')}</p><h2 id="playground-code-heading">{t('把相同模型接入你的程序')}</h2></div><button className="console-icon-action" type="button" disabled={example === ''} onClick={copyExample}><Copy aria-hidden="true" size={15} />{t('复制代码')}</button></div>
+        <div className="console-section__heading"><div><p className="console-eyebrow">{t('接入代码')}</p><h2 id="playground-code-heading">{t('把相同模型接入你的程序')}</h2></div><button className="console-icon-action" type="button" disabled={example === ''} onClick={copyExample}>{copyState === 'success' ? <Check aria-hidden size={15} /> : <Copy aria-hidden size={15} />}{t('复制代码')}</button></div>
         <pre className="playground-code" data-testid="playground-code"><code>{example || '当前所选模型没有可用的工作台接入示例。'}</code></pre>
         <p className="playground-copy-status" aria-live="polite" role="status">{copyState === 'success' && t('已复制')}{copyState === 'error' && t('复制失败，请手动复制')}</p>
       </section>

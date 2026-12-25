@@ -83,7 +83,11 @@ export function RegisterPage() {
   const [serverError, setServerError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
 
+  const loading = useRef(false);
   const loadCaptcha = useCallback(async () => {
+    if (loading.current) return;
+    loading.current = true;
+    setCaptcha(null);
     setCaptchaPending(true);
     setCaptchaCode('');
     try {
@@ -92,6 +96,7 @@ export function RegisterPage() {
     } catch {
       setCaptcha(null);
     } finally {
+      loading.current = false;
       setCaptchaPending(false);
     }
   }, []);
@@ -170,6 +175,7 @@ export function RegisterPage() {
       return;
     }
 
+    if (loading.current) return;
     if (captcha === null) {
       setServerError(t('验证码加载失败，请点击刷新'));
       return;
@@ -306,9 +312,10 @@ export function RegisterPage() {
               className="auth-captcha"
               aria-label={t('刷新验证码')}
               onClick={() => void loadCaptcha()}
-              disabled={captchaPending}
+              disabled={captchaPending || pending}
+              aria-busy={captchaPending}
             >
-              {captcha === null ? (
+              {captchaPending ? <RefreshCw className="auth-submit__spinner" aria-hidden /> : captcha === null ? (
                 <RefreshCw aria-hidden="true" />
               ) : (
                 <img src={captcha.captcha_image} alt={t('验证码图片')} />
@@ -316,7 +323,7 @@ export function RegisterPage() {
             </button>
           </div>
           <p className="auth-field__help">
-            {captcha === null
+            {captchaPending ? t('正在加载验证码…') : captcha === null
               ? t('验证码加载失败，请点击刷新')
               : t('看不清可以点击图片换一张')}
           </p>

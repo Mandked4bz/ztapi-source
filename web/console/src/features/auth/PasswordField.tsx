@@ -30,6 +30,8 @@ export const PasswordField = forwardRef<HTMLInputElement, PasswordFieldProps>(
   ) {
     const { t } = useLocale();
     const [visible, setVisible] = useState(false);
+    const [caps, setCaps] = useState(false);
+    const count = Array.from(String(inputProps.value ?? '')).length;
     const internalDescriptionId =
       error !== undefined
         ? `${id}-error`
@@ -45,6 +47,9 @@ export const PasswordField = forwardRef<HTMLInputElement, PasswordFieldProps>(
         <label htmlFor={id}>{label}</label>
         <div className="auth-password">
           <input
+            onKeyUp={e => setCaps(e.getModifierState('CapsLock'))}
+            onKeyDown={e => setCaps(e.getModifierState('CapsLock'))}
+            onBlur={() => setCaps(false)}
             {...inputProps}
             ref={ref}
             id={id}
@@ -65,6 +70,10 @@ export const PasswordField = forwardRef<HTMLInputElement, PasswordFieldProps>(
             )}
           </button>
         </div>
+        {id === 'register-password' && <div className="auth-strength" aria-hidden>
+          <span style={{ transform: `scaleX(${Math.min(1, count / 10)})` }} />
+        </div>}
+        {caps && <small className="auth-caps">{t('大写锁定已开启')}</small>}
         {error !== undefined ? (
           <p id={`${id}-error`} className="auth-field__error">
             {error}
@@ -72,6 +81,7 @@ export const PasswordField = forwardRef<HTMLInputElement, PasswordFieldProps>(
         ) : help !== undefined ? (
           <p id={`${id}-help`} className="auth-field__help">
             {help}
+            {id === 'register-password' && <b> · {count}/10</b>}
           </p>
         ) : null}
       </div>

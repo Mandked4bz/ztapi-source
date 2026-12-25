@@ -29,12 +29,12 @@
 
   --text: #eef1f8;
   --text-2: #aab2c5;
-  --text-3: #7c859b;
+  --text-3: #9ca8c0;
   --text-inverse: #0a0d14;
 
   --brand: #7896ff;
   --brand-hover: #9bb3ff;
-  --action: #4567f2;
+  --action: #3859da;
   --action-hover: #3a5be6;
   --action-ink: #ffffff;
   --brand-soft: rgba(91, 131, 255, 0.14);
@@ -68,8 +68,8 @@
   --surface-3: #eef1f6;
   --surface-inverse: #0b0e16;
   --input: #ffffff;
-  --code-bg: #0d1220;
-  --code-text: #d7deee;
+  --code-bg: #f1f5fb;
+  --code-text: #1a2943;
   --overlay: rgba(15, 20, 32, 0.42);
   --header-glass: rgba(245, 246, 249, 0.78);
 
@@ -79,26 +79,26 @@
 
   --text: #0a0d14;
   --text-2: #4b5468;
-  --text-3: #6f788c;
+  --text-3: #505b70;
   --text-inverse: #f5f7fb;
 
-  --brand: #3a63f0;
+  --brand: #224ac8;
   --brand-hover: #2c50d6;
-  --action: #3a63f0;
+  --action: #224ac8;
   --action-hover: #2c50d6;
   --action-ink: #ffffff;
   --brand-soft: rgba(58, 99, 240, 0.09);
   --brand-line: rgba(58, 99, 240, 0.32);
-  --violet: #7c4df0;
-  --cyan: #0ea5d9;
-  --gradient: linear-gradient(118deg, #0ea5d9 0%, #3a63f0 46%, #7c4df0 100%);
+  --violet: #6536c4;
+  --cyan: #006988;
+  --gradient: linear-gradient(118deg, #0ea5d9 0%, #224ac8 46%, #7c4df0 100%);
   --gradient-soft: linear-gradient(118deg, rgba(14, 165, 217, 0.1), rgba(58, 99, 240, 0.08) 46%, rgba(124, 77, 240, 0.1));
 
-  --success: #0e9f6e;
+  --success: #046343;
   --success-soft: rgba(14, 159, 110, 0.1);
-  --warning: #b8690a;
+  --warning: #814100;
   --warning-soft: rgba(217, 119, 6, 0.1);
-  --danger: #d92d20;
+  --danger: #ae2718;
   --danger-soft: rgba(217, 45, 32, 0.08);
 
   --shadow-sm: 0 1px 2px rgba(15, 23, 42, 0.05), 0 1px 1px rgba(15, 23, 42, 0.03);
@@ -110,7 +110,7 @@
 
 :root {
   /* White text sits on this one, so every stop clears WCAG AA against #fff. */
-  --gradient-action: linear-gradient(118deg, #2a6fd6 0%, #4567f2 50%, #6d4fe6 100%);
+  --gradient-action: linear-gradient(118deg, #205ac2 0%, #3859da 50%, #6d4fe6 100%);
 
   --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC',
     'HarmonyOS Sans SC', 'Microsoft YaHei UI', 'Microsoft YaHei', 'Noto Sans SC', sans-serif;
@@ -221,7 +221,7 @@ h3,
 h4 {
   color: var(--text);
   font-weight: 650;
-  letter-spacing: -0.01em;
+  letter-spacing: 0;
   line-height: 1.25;
 }
 
@@ -484,4 +484,42 @@ svg {
 .console-status--muted {
   background: var(--surface-3);
   color: var(--text-3);
+}
+
+.q-hud {
+  position:relative;
+  isolation:isolate;
+  border:1px solid var(--border-2);
+  border-radius:var(--r-lg);
+  background:color-mix(in srgb,var(--surface) 95%,transparent);
+  box-shadow:var(--shadow-md),inset 0 1px var(--border);
+  backdrop-filter:blur(16px);
+}
+.q-hud::before {
+  content:"";
+  position:absolute;
+  inset:-1px;
+  pointer-events:none;
+  border-radius:inherit;
+  --edge:linear-gradient(var(--brand),var(--brand));
+  background:var(--edge) top left, var(--edge) top right, var(--edge) bottom left, var(--edge) bottom right;
+  background-size:26px 2px;
+  background-repeat:no-repeat;
+  opacity:.75;
+}
+.q-beam { pointer-events:none; position:absolute; top:-1px; inset-inline:14px; height:2px; overflow:hidden; }
+.q-beam::before { content:""; display:block; height:100%; width:35%; background:linear-gradient(90deg,transparent,var(--cyan),var(--brand),transparent); animation:q-scan 6s ease-in-out infinite alternate; }
+@keyframes q-scan { to { transform:translateX(190%); } }
+[data-motion="pause"],[data-motion="pause"] *,[data-motion="pause"] *::before,[data-motion="pause"] *::after { animation-play-state:paused !important; }
+.q-copy { display:inline-flex; align-items:center; justify-content:center; gap:6px; min-height:32px; padding:4px 8px; border:1px solid var(--border-2); border-radius:6px; background:var(--surface); color:var(--text-2); font-size:12px; }
+.q-copy:hover { color:var(--brand); }
+button:has(.lucide-copy,.lucide-check) { position:relative; }
+button:has(.lucide-copy):active { transform:scale(.97); }
+button .lucide-check { color:var(--success); animation:q-copy .24s var(--ease); }
+button .lucide-check path { stroke-dasharray:28; animation:q-check .24s ease-out; }
+@keyframes q-copy { from { transform:scale(.8); } }
+@keyframes q-check { from { stroke-dashoffset:28; } }
+.q-copy-error { position:absolute; right:0; top:100%; z-index:5; background:var(--surface); padding:6px; width:148px; white-space:normal; font-size:12px; color:var(--danger); box-shadow:var(--shadow-md); }
+@media (prefers-reduced-motion:reduce) {
+  [data-motion] *,[data-motion] *::before,[data-motion] *::after,button .lucide-check,button .lucide-check path { animation:none !important; }
 }

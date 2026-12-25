@@ -1,10 +1,10 @@
+import { readPublicDirectory } from '../../components/publicDirectory';
 import { ArrowUpRight, Cpu, TriangleAlert } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { apiClient } from '../../api/client';
 import {
   getPublicModelFamily,
-  parsePricingEnvelope,
   parseRuntimeStatus,
   type PricingEnvelope,
   type PricingModel,
@@ -39,7 +39,7 @@ function managedPrice(value: string | undefined, display?: PriceDisplay) {
   return formatUnitPrice(value, '1M tokens', display);
 }
 
-export function PublicModelProof({ onRuntimeStatus }: { onRuntimeStatus?: (status: RuntimeStatus) => void } = {}) {
+export function PublicModelProof({ onRuntimeStatus, onModels }: { onModels?: (models: string[]) => void; onRuntimeStatus?: (status: RuntimeStatus) => void } = {}) {
   const { t } = useLocale();
   const [pricing, setPricing] = useState<PricingEnvelope | null>(null);
   const [quotaPerUnit, setQuotaPerUnit] = useState<number | null>(null);
@@ -50,7 +50,10 @@ export function PublicModelProof({ onRuntimeStatus }: { onRuntimeStatus?: (statu
   useEffect(() => {
     let active = true;
     void Promise.all([
-      apiClient.getResponse<unknown>('/pricing').then(parsePricingEnvelope),
+      readPublicDirectory().then(value => {
+        if (active) onModels?.(value.models.map(model => model.model_name));
+        return value;
+      }),
       apiClient.get<unknown>('/status').then(parseRuntimeStatus).then(value => {
         if (active) {
           setRuntimeStatus(value);
@@ -72,7 +75,7 @@ export function PublicModelProof({ onRuntimeStatus }: { onRuntimeStatus?: (statu
     return () => {
       active = false;
     };
-  }, [onRuntimeStatus]);
+  }, [onRuntimeStatus, onModels]);
 
   const publicModels = useMemo(
     () => pricing?.models ?? [],

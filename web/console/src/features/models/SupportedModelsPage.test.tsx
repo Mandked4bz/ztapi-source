@@ -370,7 +370,7 @@ describe('SupportedModelsPage', () => {
     const videoRow = screen.getByRole('article', { name: 'zt-seedance-2' });
     expect(within(videoRow).getByText('异步视频任务')).toBeVisible();
     expect(within(videoRow).getByText('720p · 5 秒 · 无视频输入')).toBeVisible();
-    expect(within(videoRow).getByText('10.4192 U / 1M tokens')).toBeVisible();
+    expect(within(videoRow).getByLabelText('10.419212963 U / 1M tokens')).toHaveTextContent('10.419212963 U / 1M tokens');
   });
 
   it('searches, filters, and copies the exact public model ID', async () => {
@@ -452,7 +452,7 @@ describe('SupportedModelsPage', () => {
     for (const [name, price] of [['zt-text-embedding-ada-002', '0.13 U / 1M tokens'], ['zt-text-embedding-3-small', '0.026 U / 1M tokens']]) {
       const row = screen.getByRole('article', { name });
       expect(within(row).getByText('文本向量 Embeddings')).toBeVisible();
-      expect(within(row).getByText(price)).toBeVisible();
+      expect(within(row).getByText((_, el) => el?.tagName === 'STRONG' && el.textContent === price)).toBeVisible();
       expect(within(row).queryByText('输出')).not.toBeInTheDocument();
       fireEvent.click(within(row).getByRole('button', { name: `查看 ${name} 完整价格` }));
       const dialog = screen.getByRole('dialog', { name: `${name} 价格明细` });

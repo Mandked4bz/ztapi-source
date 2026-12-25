@@ -788,6 +788,8 @@
 }
 
 .market-endpoint-chip {
+  max-width: 100%;
+  overflow-wrap: anywhere;
   display: inline-flex;
   flex-wrap: wrap;
   align-items: center;
@@ -1018,6 +1020,11 @@
     background: var(--surface-2);
   }
 }
+.market-price-slot__main strong,.catalog-model .market-price-slot__main strong,.market-price-sub,.market-strike,.market-modal strong,.market-modal del {
+  min-width:0; white-space:normal; overflow-wrap:anywhere; letter-spacing:0; font-variant-numeric:tabular-nums;
+}
+.precision-tail { color:var(--text-2); font-weight:500; font-size:max(12px,.94em); }
+.market-modal { border-color:var(--border-2); background:color-mix(in srgb,var(--surface) 97%,transparent); backdrop-filter:blur(18px); box-shadow:var(--shadow-lg),inset 0 2px var(--brand-line); }
 
 @media (max-width: 1120px) {
   .market-grid {

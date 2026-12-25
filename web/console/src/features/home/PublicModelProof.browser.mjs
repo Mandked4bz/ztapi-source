@@ -49,9 +49,9 @@ try {
     const proof = page.locator('.model-proof');
     await expect(proof.locator('article')).toHaveCount(3);
     for (const [name, price] of [
-      ['zt-gpt-5.6-sol', '$13 / 1M tokens'],
-      ['zt-claude-sonnet-5', '$2.6 / 1M tokens'],
-      ['zt-gemini-3.5-flash', '$2.05 / 1M tokens'],
+      ['zt-gpt-5.6-sol', '13 U / 1M tokens'],
+      ['zt-claude-sonnet-5', '2.6 U / 1M tokens'],
+      ['zt-gemini-3.5-flash', '2.05 U / 1M tokens'],
     ]) {
       const card = proof.locator('article').filter({ has: page.getByText(name, { exact: true }) });
       await expect(card.getByText(price, { exact: true })).toBeVisible();

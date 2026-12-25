@@ -1,4 +1,4 @@
-import { Copy } from 'lucide-react';
+import { Check, Copy } from 'lucide-react';
 import { useState, type ComponentType } from 'react';
 import { useLocale } from '../../i18n/locale';
 import { copyTextToClipboard } from '../../utils/clipboard';
@@ -52,7 +52,7 @@ function ConsoleSample({ label, code }: SampleProps) {
             setStatus('复制失败，请手动复制');
           }
         }}>
-          <Copy aria-hidden="true" size={15} />{t('复制配置')}
+          {status === '已复制' ? <Check aria-hidden size={15} /> : <Copy aria-hidden size={15} />}{t('复制配置')}
         </button>
       </div>
       <pre><code>{code}</code></pre>
