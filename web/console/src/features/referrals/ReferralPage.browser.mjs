@@ -64,6 +64,8 @@ try {
     const states = ['requested', 'confirmed', 'paying', 'submitted_unknown', 'paid', 'rejected', 'cancelled', 'manual_review'];
     let items = [...states.map((status, index) => ({ ...quote, id: index + 1, amount: '20.000000', fee: '1.000000', net_amount: '19.000000', status, tx_id: status === 'paid' ? 'a'.repeat(64) : '', note: status === 'manual_review' ? 'Review pending / '.repeat(15) : '' })), { ...quote }];
     let registerMode = 'captcha';
+    let anonymousCatalogReads = 0;
+    await context.addCookies([{ url: origin, name: 'catalog_isolation', value: 'offline-test' }]);
     await context.route('**/*', async (route) => {
       const url = new URL(route.request().url());
       const respond = (data) => route.fulfill({ json: { success: true, data } });
@@ -81,6 +83,19 @@ try {
         assert.equal(route.request().method(), 'GET');
         assert.equal(route.request().headers().authorization, undefined);
         return respond({ ...fixture.campaign, enabled: false, accepting_invites: false, blocked_reasons: ['活动尚未开启'] });
+      }
+      if (url.pathname === '/api/pricing') {
+        const headers = await route.request().allHeaders();
+        assert.equal(url.search, '');
+        assert.equal(route.request().method(), 'GET');
+        assert.equal(headers.authorization, undefined);
+        assert.equal(headers.cookie, undefined);
+        assert.equal(headers['new-api-user'], undefined);
+        anonymousCatalogReads++;
+        return route.fulfill({ json: {
+          success: true, data: [], group_ratio: { default: 1 },
+          usable_group: { default: 'default' }, pricing_version: 'referral-browser',
+        } });
       }
       if (url.pathname === '/api/status') return respond({ password_reset_enabled: false });
       if (url.pathname.startsWith('/api/spending/')) return route.fulfill({ status: 503, json: { success: false, code: 'disabled', message: 'offline-disabled' } });
@@ -262,6 +277,7 @@ try {
     await expect(page.getByText(text('注册成功，但本次未建立推广返佣关系，请勿将本次邀请视为已生效。', 'Registration succeeded, but no referral commission relationship was created. This invitation must not be treated as active.'))).toBeVisible();
     await expect(page.getByText(text('暂无充值佣金明细。', 'No top-up commissions yet.'))).toBeVisible();
     await checkLayout(page, `${locale}-${width}-unbound-registration`);
+    assert.ok(anonymousCatalogReads > 0, 'login and registration must request only the public directory');
     assert.deepEqual(errors, []);
     report.cases.push({ locale, width, status: 'passed', mutations: posts.length, screenshots: 10 });
     await context.close();

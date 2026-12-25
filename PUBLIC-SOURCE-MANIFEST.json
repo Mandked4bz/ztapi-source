@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
-  "release_commit": "01742658018a42aeb27841725d266f9ca16274b8",
+  "release_commit": "1e25d867e689cad4ef789c08040a713333ba8bbc",
   "source_repository": "https://github.com/Mandked4bz/ztapi-source",
-  "source_tag": "production-01742658018a42aeb27841725d266f9ca16274b8",
+  "source_tag": "production-1e25d867e689cad4ef789c08040a713333ba8bbc",
   "files": [
     {
       "path": ".dockerignore",
@@ -51,7 +51,7 @@
     },
     {
       "path": "MODIFICATIONS.md",
-      "sha256": "2d4a837c941b1a2fb2b51b2fc0b2c819e72732941c12391b2d0ba58731af684d",
+      "sha256": "2e431de54ded50c2b15358b7f28671391b11aa8b2800c92cdb0cca3e5224b283",
       "size": 695
     },
     {
@@ -66,7 +66,7 @@
     },
     {
       "path": "SOURCE-OFFER.md",
-      "sha256": "1c8551f7ca84d1cbab0a8653b79b7424e4908803279ff5ca5ca24d607c5962b4",
+      "sha256": "501770a91f8a80aeb548675794e70d7fc0a888eb4ca070f14fe7194a08c37069",
       "size": 945
     },
     {
@@ -15651,8 +15651,8 @@
     },
     {
       "path": "web/console/src/features/referrals/ReferralPage.browser.mjs",
-      "sha256": "a176020f84f72602b5426adff9765d123b81b022f91b690b3360e1bf2e98fe45",
-      "size": 23232
+      "sha256": "b1a89e2c9cf16fa52bceb083086955612025bccb40694c01206e12fa243756ce",
+      "size": 24077
     },
     {
       "path": "web/console/src/features/referrals/ReferralPage.test.tsx",
