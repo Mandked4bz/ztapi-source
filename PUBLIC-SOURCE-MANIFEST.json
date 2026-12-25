@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
-  "release_commit": "81dd9db3e0359721466a7752cfb86fed06d1c325",
+  "release_commit": "f6a47a41766f81d21a0bdae84bcfa37763f0f359",
   "source_repository": "https://github.com/Mandked4bz/ztapi-source",
-  "source_tag": "production-81dd9db3e0359721466a7752cfb86fed06d1c325",
+  "source_tag": "production-f6a47a41766f81d21a0bdae84bcfa37763f0f359",
   "files": [
     {
       "path": ".dockerignore",
@@ -51,7 +51,7 @@
     },
     {
       "path": "MODIFICATIONS.md",
-      "sha256": "2014af925a73a3161a120d081011704796fa586c5c1d5dd1b123a3330a8d1e67",
+      "sha256": "35ce85010b70472caf43c04993e543b70cd419aaf39a226854405608e382b9c4",
       "size": 695
     },
     {
@@ -66,7 +66,7 @@
     },
     {
       "path": "SOURCE-OFFER.md",
-      "sha256": "02083d8504aecdbd5447a8cee2aa7ecabf70f301f8734a5117290aa6d2a31d1d",
+      "sha256": "9a41a5d31993f03e176178b5dfea7bbde92a962da8cdb28e7f1a298b21e7beda",
       "size": 945
     },
     {
@@ -6916,8 +6916,8 @@
     },
     {
       "path": "server/router/ztapi_workbench_execution.go",
-      "sha256": "8bdde8dd7099bbf0f252d674f6352ba8d9044507a95eb4cabb903bae3f5b6ccf",
-      "size": 12976
+      "sha256": "5f42469a50d6bb5c94814a01631e4877d75cb436417692920198f62badf6db21",
+      "size": 13221
     },
     {
       "path": "server/router/ztapi_workbench_first_party.go",
@@ -7088,6 +7088,11 @@
       "path": "server/router/ztapi_workbench_stream_resume_test.go",
       "sha256": "c178497ec140649c2a62d1dd1017a88970eeaa3ff745fc51be6b1f258f3687ed",
       "size": 32520
+    },
+    {
+      "path": "server/router/ztapi_workbench_transition_protocol_test.go",
+      "sha256": "b1063f453ac191941b23e40181313015afb18310167876dba970674bf1af7fd8",
+      "size": 9667
     },
     {
       "path": "server/router/ztapi_workbench_wallet_cap_test.go",

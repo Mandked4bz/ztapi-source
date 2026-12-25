@@ -282,8 +282,15 @@ func (p workbenchAcceptancePolicy) modelProtocol(id string) string {
 		if e := p.models[id].Execution; e != nil {
 			return e.ClientProtocol
 		}
-		if p.qianxing != nil && id == "zt-gpt-6.3-astra" {
-			return workbenchResponsesProtocol
+		// Transition-only models need a route before the request-scoped
+		// publication pin is available. This does not grant admission.
+		if p.qianxing != nil {
+			switch id {
+			case "zt-gpt-6.3-astra":
+				return workbenchResponsesProtocol
+			case "zt-claude-opus-5.6", "zt-claude-sonnet-5.6":
+				return workbenchMessagesProtocol
+			}
 		}
 		return ""
 	}
