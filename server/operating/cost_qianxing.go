@@ -101,7 +101,7 @@ func quotedQianxingTextCost(s model.ZTAPIRequestSettlement, source *model.ZTAPIM
 			return quote{}
 		}
 		units["web_search"] = record.Proof.Count
-		if !model.ZTAPIQianxingSearchCost(source.SourceModel, units, record.Proof, s.ChargedQuota) {
+		if !model.ZTAPIQianxingSearchCostForOperating(source.SourceModel, units, record.Proof, s.ChargedQuota) {
 			return quote{}
 		}
 		panelQuota = decimal.NewFromInt(record.Proof.Quota)

@@ -42,6 +42,7 @@ type ledgerEntry struct {
 	ChargedQuota         int64
 	PriceSnapshotJSON    string
 	ChargeDimensionsJSON string
+	UsageJSON            string
 	ChannelID            int
 	DeliveredAt          int64
 	SampleCashMicroU     *int64
@@ -228,6 +229,11 @@ func (b *book) read(tx *gorm.DB) error {
 	cnyBonusReversed := make(map[reqKey]bool)
 	c := &b.report.Coverage
 	uncertain := func(amount decimal.Decimal) { c.UnrecognizedPaidBasis = c.UnrecognizedPaidBasis.Add(amount) }
+	hasUsageJSON := tx.Table("ztapi_request_settlements").Migrator().HasColumn(&model.ZTAPIRequestSettlement{}, "usage_json")
+	usageProjection := "'' AS usage_json"
+	if hasUsageJSON {
+		usageProjection = "COALESCE(CASE WHEN l.source_type = 'usage_settlement' AND s.usage_json LIKE '%unsolicited_upstream_web_search%' THEN s.usage_json END,'') AS usage_json"
+	}
 	if err := replayPages(reportPageSize, reportRowLimit, func(after, size int) ([]ledgerEntry, error) {
 		var batch []ledgerEntry
 		err := tx.Table("balance_ledgers AS l").Select(`
@@ -236,6 +242,7 @@ func (b *book) read(tx *gorm.DB) error {
 			COALESCE(s.status,'') AS settlement_status,COALESCE(s.charged_quota,0) AS charged_quota,
 			COALESCE(CASE WHEN l.source_type = ? THEN s.price_snapshot_json END,'') AS price_snapshot_json,
 			COALESCE(CASE WHEN l.source_type = ? THEN s.charge_dimensions_json END,'') AS charge_dimensions_json,
+			`+usageProjection+`,
 			COALESCE(a.channel_id,0) AS channel_id,COALESCE(o.delivered_at,0) AS delivered_at,x.cash_micro_u AS sample_cash_micro_u`,
 			model.BalanceLedgerSourceUsageSettlement, model.BalanceLedgerSourceUsageSettlement).
 			Joins("LEFT JOIN ztapi_request_settlements s ON s.request_id = l.request_id AND s.user_id = l.user_id AND s.created_at <= ? AND l.source_type IN ?", b.window.cutoff.UTC(),
@@ -379,7 +386,7 @@ func (b *book) read(tx *gorm.DB) error {
 			if json.Unmarshal([]byte(l.PriceSnapshotJSON), &frozen) == nil {
 				if priceID, ok := frozen.routeCostSource(e.provider, e.channel); ok {
 					e.quote = quotedCost(model.ZTAPIRequestSettlement{
-						Status: l.SettlementStatus, PriceSnapshotJSON: l.PriceSnapshotJSON, ChargeDimensionsJSON: l.ChargeDimensionsJSON,
+						Status: l.SettlementStatus, ChargedQuota: l.ChargedQuota, PriceSnapshotJSON: l.PriceSnapshotJSON, ChargeDimensionsJSON: l.ChargeDimensionsJSON, UsageJSON: l.UsageJSON,
 					}, prices[priceID], e.provider, b.report.Coverage.XcloudCashFactor, e.channel)
 				}
 			}

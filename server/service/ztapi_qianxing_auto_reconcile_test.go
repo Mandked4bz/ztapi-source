@@ -288,7 +288,7 @@ func TestZTAPIQianxingStatementNeverFollowsRedirectOrReadsMalformedJSON(t *testi
 	}
 }
 func TestZTAPIClaude56SpontaneousSearch(t *testing.T) {
-	for _, kind := range []string{"valid", "real_28747", "no_proof", "tool", "multiple", "low_margin", "wrong_price", "wrong_quota", "wrong_expr", "wrong_count", "zero", "wrong_usage", "duplicate"} {
+	for _, kind := range []string{"valid", "custom_tools_41", "real_28747", "no_proof", "bad_tool_metering", "multiple", "low_margin", "wrong_price", "wrong_quota", "wrong_expr", "wrong_count", "zero", "wrong_usage", "duplicate"} {
 		t.Run(kind, func(t *testing.T) {
 			db, u, token := newQianxingTestDB(t, 14)
 			r, a, source := newQianxingPendingTestRow(t, db, u, token, 14, 10000, "search", "wire-search", `["web_search"]`, 3*time.Minute)
@@ -313,8 +313,14 @@ func TestZTAPIClaude56SpontaneousSearch(t *testing.T) {
 			if kind == "no_proof" {
 				delete(meter, "qianxing_no_tools_wire_sha256")
 			}
-			if kind == "tool" {
+			if kind == "custom_tools_41" {
+				meter["tool_count"] = 41
+				meter["tool_definition_json_bytes"] = 23973
+				meter["tools_missing_from_entry_estimate"] = true
+			}
+			if kind == "bad_tool_metering" {
 				meter["tool_count"] = 1
+				meter["tool_definition_json_bytes"] = 0
 			}
 			d := []map[string]any{{"dimension": "input_tokens", "quantity": 343, "unit": "token", "quote_state": "quoted"}, {"dimension": "output_tokens", "quantity": 1046, "unit": "token", "quote_state": "quoted"}, {"dimension": "web_search", "quantity": 1, "unit": "call", "quote_state": "missing"}}
 			if kind == "wrong_usage" {
@@ -361,7 +367,7 @@ func TestZTAPIClaude56SpontaneousSearch(t *testing.T) {
 			count, err := ReconcileZTAPIQianxingPendingOnce(context.Background(), db, client, time.Now())
 			require.NoError(t, err)
 			require.NoError(t, db.Take(&r, r.ID).Error)
-			if kind != "valid" && kind != "real_28747" {
+			if kind != "valid" && kind != "custom_tools_41" && kind != "real_28747" {
 				require.Zero(t, count)
 				require.Equal(t, model.ZTAPISettlementPending, r.Status)
 				return
