@@ -128,6 +128,52 @@ describe('public homepage model proof', () => {
     expect(within(card).getByText('默认价格')).toBeVisible();
   });
 
+  it('prefers zt-gpt-6.3-astra and zt-claude-opus-5.6 with exact non-truncated CNY and U prices when available', async () => {
+    const gptBase = managedPublicPricing.data.find((item) => item.model_name === 'zt-gpt-5.6-sol')!;
+    const claudeBase = managedPublicPricing.data.find((item) => item.model_name === 'zt-claude-sonnet-5')!;
+    const gpt63 = {
+      ...gptBase,
+      model_name: 'zt-gpt-6.3-astra',
+      input_price_per_million: '',
+      output_price_per_million: '',
+      sale_usd: {},
+      billing_dimensions: ['cache_read', 'cache_write', 'input_tokens', 'output_tokens'],
+      billing_rule: 'multi_dimension',
+      token_price_rules: [
+        { conditions: ['输入长度≤272K'], sale_usd: { cache_read: '0.2546000000', cache_write: '6.3637000000', input_tokens: '5.0910000000', output_tokens: '25.4546000000' } },
+        { conditions: ['输入长度>272K'], sale_usd: { cache_read: '0.5092000000', cache_write: '12.7274000000', input_tokens: '10.1820000000', output_tokens: '54.5456000000' } },
+      ],
+    };
+    const opus56 = {
+      ...claudeBase,
+      model_name: 'zt-claude-opus-5.6',
+      input_price_per_million: '',
+      output_price_per_million: '',
+      sale_usd: {},
+      billing_dimensions: ['cache_read', 'cache_write_1h', 'cache_write_5m', 'input_tokens', 'output_tokens'],
+      billing_rule: 'multi_dimension',
+      token_price_rules: [
+        { conditions: [], sale_usd: { cache_read: '0.1560000000', cache_write_1h: '6.2400000000', cache_write_5m: '3.9000000000', input_tokens: '3.1200000000', output_tokens: '15.6000000000' } },
+      ],
+    };
+    renderProof(vi.fn(async (input: RequestInfo | URL) => input.toString().endsWith('/api/status')
+      ? jsonResponse({ success: true, data: { quota_per_unit: 250_000, usd_exchange_rate: 7 } })
+      : jsonResponse({ ...managedPublicPricing, data: [gptBase, claudeBase, gpt63, opus56] })));
+
+    expect(await screen.findByText('4 个实时公开模型')).toBeVisible();
+    expect(screen.queryByText('zt-gpt-5.6-sol')).not.toBeInTheDocument();
+    expect(screen.queryByText('zt-claude-sonnet-5')).not.toBeInTheDocument();
+
+    const gptCard = screen.getByText('zt-gpt-6.3-astra').closest('article') as HTMLElement;
+    expect(within(gptCard).getByText('35.637 元 / 1M tokens')).toBeVisible();
+    expect(within(gptCard).getByText('178.1822 元 / 1M tokens')).toBeVisible();
+    expect(within(gptCard).getByText('381.8192 元 / 1M tokens')).toBeVisible();
+
+    const opusCard = screen.getByText('zt-claude-opus-5.6').closest('article') as HTMLElement;
+    expect(within(opusCard).getByText('21.84 元 / 1M tokens')).toBeVisible();
+    expect(within(opusCard).getByText('109.2 元 / 1M tokens')).toBeVisible();
+  });
+
   it('counts all 35 managed models across seven providers and shows authoritative featured prices', async () => {
     renderProof(vi.fn(async (input: RequestInfo | URL) => input.toString().endsWith('/api/status')
       ? statusResponse() : jsonResponse(managedPublicPricing)));

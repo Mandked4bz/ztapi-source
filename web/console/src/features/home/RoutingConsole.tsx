@@ -5,14 +5,21 @@ import { RoutingCore } from '../../components/RoutingCore';
 import { CopyAction } from '../../components/CopyAction';
 import { GatewayMotion } from '../../components/GatewayMotion';
 import { useLocale } from '../../i18n/locale';
-import { claudeCodePosixExample } from '../guide/claude-example';
+import { claudeCodePosixExampleFor } from '../guide/claude-example';
 import { codexConfig, codexRootNotice } from '../guide/codex-setup';
+
+function pickHeroModel(models: string[], preferred: string, fallback: string) {
+  if (models.length === 0 || models.includes(preferred)) return preferred;
+  return models.includes(fallback) ? fallback : preferred;
+}
 
 export function RoutingConsole({ models }: { models: string[] }) {
   const { t } = useLocale();
+  const claudeModel = pickHeroModel(models, 'zt-claude-opus-5.6', 'zt-claude-sonnet-5');
+  const codexModel = pickHeroModel(models, 'zt-gpt-6.3-astra', 'zt-gpt-6.2-sol');
   const samples = [
-    ['Claude Code', 'Bash', claudeCodePosixExample],
-    ['Codex', 'config.toml', codexConfig('zt-gpt-6.2-sol', t(codexRootNotice))],
+    ['Claude Code', 'Bash', claudeCodePosixExampleFor(claudeModel)],
+    ['Codex', 'config.toml', codexConfig(codexModel, t(codexRootNotice))],
     ['Cursor', 'OpenAI Base URL', 'https://ztapi.vip/v1'],
     ['cURL', 'Bash', 'curl https://ztapi.vip/v1/models -H "Authorization: Bearer ${ZTAPI_API_KEY}"'],
   ];

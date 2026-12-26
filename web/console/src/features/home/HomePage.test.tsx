@@ -116,9 +116,11 @@ describe('ZTAPI public homepage', () => {
     expect(heroTitle).toHaveTextContent('面向 Claude Code、Cursor 与 Codex 的多协议直连 AI 网关');
     expect(hero.querySelector('.gateway-hero__visual')).toHaveAttribute('aria-label', '网关接入示例');
     expect(within(hero).getByRole('group', { name: '路由示意' })).toBeVisible();
+    expect(hero.querySelector('pre')).toHaveTextContent('claude --model zt-claude-opus-5.6');
     fireEvent.click(within(hero).getByRole('button', { name: 'Codex' }));
     expect(hero.querySelector('pre')).toHaveTextContent('env_key = "ZTAPI_API_KEY"');
     expect(hero.querySelector('pre')).toHaveTextContent('model_provider = "ztapi"');
+    expect(hero.querySelector('pre')).toHaveTextContent('model = "zt-gpt-6.3-astra"');
     expect(within(hero).getByRole('link', { name: '开始使用' })).toHaveAttribute('href', '/register');
     expect(within(hero).getByRole('link', { name: '查看模型价格' })).toHaveAttribute('href', '/models');
     expect(within(hero).getByRole('link', { name: '3 分钟接入文档' })).toHaveAttribute('href', '/docs/integration');

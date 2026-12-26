@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
-  "release_commit": "858851555009cd941c4f990de5ff0d6f8de2f2da",
+  "release_commit": "5ef2fa7d61c717d44bf46ba40353d01903bf6e2e",
   "source_repository": "https://github.com/Mandked4bz/ztapi-source",
-  "source_tag": "production-858851555009cd941c4f990de5ff0d6f8de2f2da",
+  "source_tag": "production-5ef2fa7d61c717d44bf46ba40353d01903bf6e2e",
   "files": [
     {
       "path": ".dockerignore",
@@ -51,7 +51,7 @@
     },
     {
       "path": "MODIFICATIONS.md",
-      "sha256": "6e3f995fa02fbc315b0582abb8856fee3cf11544973712851134fa1e1cfd8d63",
+      "sha256": "627429ef7c2dd24c3014dec414f2ff296d3b8ada02785a868ab78bcc4566a30f",
       "size": 695
     },
     {
@@ -66,7 +66,7 @@
     },
     {
       "path": "SOURCE-OFFER.md",
-      "sha256": "87ccdb75b59d5b2c60d0e1508dc21d5772a6de2fb0f6dd1aaa3191ce1481606e",
+      "sha256": "18409b760dd42fab27034b5491adda88cec8ba798cc9fd9699a2d386e0474918",
       "size": 945
     },
     {
@@ -15236,8 +15236,8 @@
     },
     {
       "path": "web/console/src/features/guide/claude-example.ts",
-      "sha256": "234709a6c5708d02e5c0961074ac8886ba5615b349c1e209ebaeebfddc26d84b",
-      "size": 284
+      "sha256": "c5599ba8f35bdc85349ad8aa39fd3368d5532e4335b9a2ab4f190d4c2f96e2b1",
+      "size": 389
     },
     {
       "path": "web/console/src/features/guide/client-setup.test.tsx",
@@ -15271,8 +15271,8 @@
     },
     {
       "path": "web/console/src/features/home/HomePage.test.tsx",
-      "sha256": "d71422d67057f1782f5f27b16577ef17b7718c094c810a6275e28a9cd781d320",
-      "size": 12840
+      "sha256": "07f426150f41b0dfbbd12d5e39a439dce56ac4e7f10ac2bdc4d79bf52966cf81",
+      "size": 13021
     },
     {
       "path": "web/console/src/features/home/HomePage.tsx",
@@ -15291,18 +15291,18 @@
     },
     {
       "path": "web/console/src/features/home/PublicModelProof.test.tsx",
-      "sha256": "5b13499c6975c56921b8d4acc2dd7ad36a5a872ea766ace588ce4c6e647723d4",
-      "size": 9796
+      "sha256": "d37077a42bcbd5e12d71799728222c6974e387a6fb2147b1da963b849b63dc75",
+      "size": 12516
     },
     {
       "path": "web/console/src/features/home/PublicModelProof.tsx",
-      "sha256": "22a9fd28dd80e2bf1836f4b1aece0597a4d96f947901223ba1d8f8663ff17131",
-      "size": 9219
+      "sha256": "1f45d4454710941dbeadb6f00caf06708aec93177908794e14345e9338f48944",
+      "size": 9342
     },
     {
       "path": "web/console/src/features/home/RoutingConsole.tsx",
-      "sha256": "c513ef2ab43f2a87e9a30e2d32e2c92ec6b2813969871b1d010acc829c8a6b2b",
-      "size": 3056
+      "sha256": "44df6d0972ef7e8e161709c63f334dfe41f27ffbaa298ee6c48a341b34358982",
+      "size": 3457
     },
     {
       "path": "web/console/src/features/home/home.css",

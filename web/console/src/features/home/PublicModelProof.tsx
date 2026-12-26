@@ -16,10 +16,10 @@ import { formatUnitPrice, modelPrices, type PriceDisplay } from '../models/prici
 import { PriceCurrencyControl, usePriceDisplay } from '../models/PriceCurrencyControl';
 
 const families = ['OpenAI', 'Claude', 'Gemini'] as const satisfies readonly PublicModelFamily[];
-const preferredModels: Record<(typeof families)[number], string> = {
-  OpenAI: 'zt-gpt-5.6-sol',
-  Claude: 'zt-claude-sonnet-5',
-  Gemini: 'zt-gemini-3.5-flash',
+const preferredModels: Record<(typeof families)[number], readonly string[]> = {
+  OpenAI: ['zt-gpt-6.3-astra', 'zt-gpt-5.6-sol'],
+  Claude: ['zt-claude-opus-5.6', 'zt-claude-sonnet-5'],
+  Gemini: ['zt-gemini-3.5-flash'],
 };
 const capabilities = ['文本模型', '图片生成', '视频生成'] as const;
 
@@ -28,8 +28,11 @@ function chooseFeaturedModels(models: PricingModel[]) {
     const familyModels = models
       .filter((model) => getPublicModelFamily(model.model_name, model.owner_by, model.provider_family) === family)
       .sort((a, b) => a.model_name.localeCompare(b.model_name));
-    const preferred = familyModels.find((model) => model.model_name === preferredModels[family]);
-    return preferred ? [preferred] : familyModels.slice(0, 1);
+    for (const candidate of preferredModels[family]) {
+      const preferred = familyModels.find((model) => model.model_name === candidate);
+      if (preferred) return [preferred];
+    }
+    return familyModels.slice(0, 1);
   });
 }
 
