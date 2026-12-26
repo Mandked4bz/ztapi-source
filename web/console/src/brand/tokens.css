@@ -292,12 +292,7 @@ svg {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  *,
-  *::before,
-  *::after {
-    animation-duration: 0.01ms !important;
-    animation-iteration-count: 1 !important;
-    transition-duration: 0.01ms !important;
+  html {
     scroll-behavior: auto !important;
   }
 }
@@ -508,8 +503,10 @@ svg {
   opacity:.75;
 }
 .q-beam { pointer-events:none; position:absolute; top:-1px; inset-inline:14px; height:2px; overflow:hidden; }
-.q-beam::before { content:""; display:block; height:100%; width:35%; background:linear-gradient(90deg,transparent,var(--cyan),var(--brand),transparent); animation:q-scan 6s ease-in-out infinite alternate; }
-@keyframes q-scan { to { transform:translateX(190%); } }
+.q-beam::before { content:""; display:block; height:100%; width:42%; background:linear-gradient(90deg,transparent,var(--cyan),#ffffff 50%,var(--violet),transparent); box-shadow:0 0 10px var(--cyan); animation:q-scan 4.2s ease-in-out infinite alternate; }
+.q-hud::after { content:""; pointer-events:none; position:absolute; bottom:-1px; inset-inline:18px; height:2px; background:linear-gradient(90deg,transparent,var(--violet),var(--cyan),transparent); background-size:40% 100%; background-repeat:no-repeat; animation:q-scan-bottom 5.4s ease-in-out infinite alternate; opacity:.85; }
+@keyframes q-scan { to { transform:translateX(150%); } }
+@keyframes q-scan-bottom { from { background-position:100% 0; } to { background-position:0% 0; } }
 [data-motion="pause"],[data-motion="pause"] *,[data-motion="pause"] *::before,[data-motion="pause"] *::after { animation-play-state:paused !important; }
 .q-copy { display:inline-flex; align-items:center; justify-content:center; gap:6px; min-height:32px; padding:4px 8px; border:1px solid var(--border-2); border-radius:6px; background:var(--surface); color:var(--text-2); font-size:12px; }
 .q-copy:hover { color:var(--brand); }
@@ -520,6 +517,3 @@ button .lucide-check path { stroke-dasharray:28; animation:q-check .24s ease-out
 @keyframes q-copy { from { transform:scale(.8); } }
 @keyframes q-check { from { stroke-dashoffset:28; } }
 .q-copy-error { position:absolute; right:0; top:100%; z-index:5; background:var(--surface); padding:6px; width:148px; white-space:normal; font-size:12px; color:var(--danger); box-shadow:var(--shadow-md); }
-@media (prefers-reduced-motion:reduce) {
-  [data-motion] *,[data-motion] *::before,[data-motion] *::after,button .lucide-check,button .lucide-check path { animation:none !important; }
-}

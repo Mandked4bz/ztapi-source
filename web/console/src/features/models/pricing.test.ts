@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { parsePricingEnvelope, type PricingModel } from '../../api/contracts';
 import { managedPublicPricing } from '../home/public-pricing.fixture';
-import { modelOfficialDiscount, modelPriceDetails } from './pricing';
+import { modelOfficialDiscount, modelPriceDetails, modelSavingsBadge } from './pricing';
 
 function details(overrides: Partial<PricingModel>) {
   const pricing = parsePricingEnvelope(managedPublicPricing);
@@ -70,5 +70,64 @@ describe('public price comparisons', () => {
   it('does not round a slight saving into an advertised official 10-fold discount', () => {
     const prices = details({ billing_dimensions: ['input_tokens'], sale_usd: { input_tokens: '9.999' }, official_usd: { input_tokens: '10' } });
     expect(modelOfficialDiscount(prices)).toBeNull();
+  });
+
+  it('computes exact savings badges for GPT 6.3 Astra, Claude 5.6, and 5-bucket Kimi K3', () => {
+    const astra63 = details({
+      token_price_rules: [
+        {
+          conditions: ['输入长度≤272K'],
+          sale_usd: { input_tokens: '5.0910000000', output_tokens: '25.4546000000', cache_read: '0.2546000000', cache_write: '6.3637000000' },
+          official_usd: { input_tokens: '8', output_tokens: '40', cache_read: '0.4', cache_write: '10' },
+        },
+        {
+          conditions: ['输入长度>272K'],
+          sale_usd: { input_tokens: '10.1820000000', output_tokens: '38.1819000000', cache_read: '0.5092000000', cache_write: '12.7274000000' },
+          official_usd: { input_tokens: '16', output_tokens: '60', cache_read: '0.8', cache_write: '20' },
+        },
+      ],
+    });
+    expect(modelSavingsBadge(astra63, { quoted: true })).toEqual({
+      kind: 'quoted_savings',
+      percent: 36,
+      minPercent: 36,
+      maxPercent: 36,
+    });
+
+    const opus56 = details({
+      token_price_rules: [{
+        conditions: [],
+        sale_usd: { input_tokens: '3.1200000000', output_tokens: '15.6000000000', cache_read: '0.1560000000', cache_write_5m: '3.9000000000', cache_write_1h: '6.2400000000' },
+        official_usd: { input_tokens: '4', output_tokens: '20', cache_read: '0.2', cache_write_5m: '5', cache_write_1h: '8' },
+      }],
+    });
+    expect(modelSavingsBadge(opus56, { quoted: true })).toEqual({
+      kind: 'quoted_savings',
+      percent: 22,
+      minPercent: 22,
+      maxPercent: 22,
+    });
+
+    const kimiK3 = details({
+      official_reference: {
+        url: 'https://www.kimi.com/resources/kimi-k3-1-pro-pricing',
+        checked_at: '2026-12-10',
+        kind: 'official_snapshot',
+        original_currency: 'CNY',
+        original_units_per_usd: '6.63',
+      },
+      token_price_rules: [{
+        conditions: [],
+        sale_usd: { input_tokens: '2.7450980392', output_tokens: '13.7254901961', cache_read: '0.2745098039', cache_write_5m: '2.7450980392', cache_write_1h: '5.4901960784' },
+        official_usd: { input_tokens: '3.0165912519', output_tokens: '15.0829562594', cache_read: '0.3016591252', cache_write_5m: '3.0165912519', cache_write_1h: '6.0331825038' },
+      }],
+    });
+    expect(modelSavingsBadge(kimiK3)).toEqual({
+      kind: 'official_savings',
+      percent: 9,
+      minPercent: 9,
+      maxPercent: 9,
+      officialDiscount: '9.1',
+    });
   });
 });

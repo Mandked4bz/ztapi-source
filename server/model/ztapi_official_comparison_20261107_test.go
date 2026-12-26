@@ -197,4 +197,102 @@ func TestZTAPIVerifiedOfficialReferenceFallbackSuppliesCurrencyMetadata(t *testi
 	require.Equal(t, "official_snapshot", sonnet55.OfficialReference.Kind)
 	require.Equal(t, "2", sonnet55.TokenPriceRules[0].OfficialUSD["input_tokens"])
 	require.Equal(t, "10", sonnet55.TokenPriceRules[0].OfficialUSD["output_tokens"])
+
+	astra63 := ZTAPIPublicCatalogItem{
+		ModelName: "zt-gpt-6.3-astra",
+		TokenPriceRules: []ZTAPIPublicTokenPriceRule{
+			{
+				Conditions: []string{"输入长度≤272K"},
+				SaleUSD: map[string]string{
+					"input_tokens":  "5.0910000000",
+					"output_tokens": "25.4546000000",
+					"cache_read":    "0.2546000000",
+					"cache_write":   "6.3637000000",
+				},
+			},
+			{
+				Conditions: []string{"输入长度>272K"},
+				SaleUSD: map[string]string{
+					"input_tokens":  "10.1820000000",
+					"output_tokens": "38.1819000000",
+					"cache_read":    "0.5092000000",
+					"cache_write":   "12.7274000000",
+				},
+			},
+		},
+	}
+	applyZTAPIVerifiedOfficialReferenceFallback("gpt-6.3-astra", &astra63)
+	require.NotNil(t, astra63.OfficialReference)
+	require.Equal(t, "supplier_quoted_official", astra63.OfficialReference.Kind)
+	require.Equal(t, "8", astra63.TokenPriceRules[0].OfficialUSD["input_tokens"])
+	require.Equal(t, "40", astra63.TokenPriceRules[0].OfficialUSD["output_tokens"])
+	require.Equal(t, "16", astra63.TokenPriceRules[1].OfficialUSD["input_tokens"])
+	require.Equal(t, "60", astra63.TokenPriceRules[1].OfficialUSD["output_tokens"])
+
+	opus56 := ZTAPIPublicCatalogItem{
+		ModelName: "zt-claude-opus-5.6",
+		TokenPriceRules: []ZTAPIPublicTokenPriceRule{
+			{
+				Conditions: []string{},
+				SaleUSD: map[string]string{
+					"input_tokens":   "3.1200000000",
+					"output_tokens":  "15.6000000000",
+					"cache_read":     "0.1560000000",
+					"cache_write_5m": "3.9000000000",
+					"cache_write_1h": "6.2400000000",
+				},
+			},
+		},
+	}
+	applyZTAPIVerifiedOfficialReferenceFallback("claude-opus-5-6", &opus56)
+	require.NotNil(t, opus56.OfficialReference)
+	require.Equal(t, "supplier_quoted_official", opus56.OfficialReference.Kind)
+	require.Equal(t, "4", opus56.TokenPriceRules[0].OfficialUSD["input_tokens"])
+	require.Equal(t, "20", opus56.TokenPriceRules[0].OfficialUSD["output_tokens"])
+	require.Equal(t, "8", opus56.TokenPriceRules[0].OfficialUSD["cache_write_1h"])
+
+	sonnet56 := ZTAPIPublicCatalogItem{
+		ModelName: "zt-claude-sonnet-5.6",
+		TokenPriceRules: []ZTAPIPublicTokenPriceRule{
+			{
+				Conditions: []string{},
+				SaleUSD: map[string]string{
+					"input_tokens":   "1.5600000000",
+					"output_tokens":  "7.8000000000",
+					"cache_read":     "0.0780000000",
+					"cache_write_5m": "1.9500000000",
+					"cache_write_1h": "3.1200000000",
+				},
+			},
+		},
+	}
+	applyZTAPIVerifiedOfficialReferenceFallback("claude-sonnet-5-6", &sonnet56)
+	require.NotNil(t, sonnet56.OfficialReference)
+	require.Equal(t, "supplier_quoted_official", sonnet56.OfficialReference.Kind)
+	require.Equal(t, "2", sonnet56.TokenPriceRules[0].OfficialUSD["input_tokens"])
+	require.Equal(t, "10", sonnet56.TokenPriceRules[0].OfficialUSD["output_tokens"])
+	require.Equal(t, "4", sonnet56.TokenPriceRules[0].OfficialUSD["cache_write_1h"])
+
+	kimiK3 := ZTAPIPublicCatalogItem{
+		ModelName: "zt-kimi-k3",
+		TokenPriceRules: []ZTAPIPublicTokenPriceRule{
+			{
+				Conditions: []string{},
+				SaleUSD: map[string]string{
+					"input_tokens":   "2.7450980392",
+					"output_tokens":  "13.7254901961",
+					"cache_read":     "0.2745098039",
+					"cache_write_5m": "2.7450980392",
+					"cache_write_1h": "5.4901960784",
+				},
+			},
+		},
+	}
+	applyZTAPIVerifiedOfficialReferenceFallback("kimi-k3", &kimiK3)
+	require.NotNil(t, kimiK3.OfficialReference)
+	require.Equal(t, "official_snapshot", kimiK3.OfficialReference.Kind)
+	require.Equal(t, "CNY", kimiK3.OfficialReference.OriginalCurrency)
+	require.Equal(t, "6.63", kimiK3.OfficialReference.OriginalUnitsPerUSD)
+	require.Equal(t, "3.0165912519", kimiK3.TokenPriceRules[0].OfficialUSD["cache_write_5m"])
+	require.Equal(t, "6.0331825038", kimiK3.TokenPriceRules[0].OfficialUSD["cache_write_1h"])
 }

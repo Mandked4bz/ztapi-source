@@ -28,8 +28,8 @@ export function RoutingCore({ models }: { models: string[] }) {
             <stop stopColor="var(--cyan)" /><stop offset=".48" stopColor="var(--brand)" /><stop offset="1" stopColor="var(--violet)" />
           </linearGradient></defs>
           {[22.5,67.5,112.5,157.5].map((y, i) => <g key={y} stroke={`url(#${gradient})`} fill="none">
-            <path id={`${gradient}-wire-${i}`} d={`M0 ${y} C55 ${y} 42 90 110 90 S165 ${y} 220 ${y}`} pathLength="100" opacity=".55" />
-            <use href={`#${gradient}-wire-${i}`} strokeWidth="2" strokeDasharray="8 92" style={{ animationDelay: `-${i * 0.72}s` }} />
+            <path className="routing-wire-base" id={`${gradient}-wire-${i}`} d={`M0 ${y} C55 ${y} 42 90 110 90 S165 ${y} 220 ${y}`} pathLength="100" />
+            <use className="routing-wire-pulse" href={`#${gradient}-wire-${i}`} strokeWidth="2.6" strokeLinecap="round" strokeDasharray="14 86" style={{ animationDelay: `-${i * 0.6}s` }} />
           </g>)}
         </svg>
       </div>

@@ -41,6 +41,19 @@
   background-image:linear-gradient(var(--border) 1px,transparent 1px),linear-gradient(90deg,var(--border) 1px,transparent 1px);
   background-size:46px 46px; mask-image:linear-gradient(100deg,transparent 22%,#000 76%,transparent);
 }
+.gateway-hero::after {
+  content:""; position:absolute; z-index:-1; inset:-12% -4% auto; height:86%; pointer-events:none;
+  background:
+    radial-gradient(36% 48% at 72% 38%, color-mix(in srgb, var(--cyan) 18%, transparent), transparent 72%),
+    radial-gradient(34% 46% at 84% 58%, color-mix(in srgb, var(--violet) 18%, transparent), transparent 72%),
+    radial-gradient(40% 50% at 32% 24%, var(--brand-soft), transparent 72%);
+  filter:blur(12px);
+  animation:gateway-aurora 11s ease-in-out infinite alternate;
+}
+@keyframes gateway-aurora {
+  from { transform:translate3d(-1.5%, -1%, 0) scale(0.98); opacity:.78; }
+  to { transform:translate3d(2%, 2%, 0) scale(1.05); opacity:1; }
+}
 .gateway-hero__eyebrow { color:var(--brand); font:600 12px/1.5 var(--font-mono); margin-bottom:16px; }
 .gateway-hero__title { font-size:48px; line-height:1.17; font-weight:750; text-wrap:balance; letter-spacing:0; }
 .gateway-hero__summary { color:var(--text-2); margin-block:18px 24px; line-height:1.75; font-size:16px; }
@@ -85,11 +98,6 @@
   .gateway-examples { gap:0; justify-content:space-between; }
   .gateway-examples button { font-size:12px; padding:9px 3px; }
   .directory-stats { display:grid; grid-template-columns:1fr 1fr; font-size:12px; }
-}
-@media(prefers-reduced-motion:reduce) {
-  .directory-tape button { display:none; }
-  .directory-window { overflow:auto; mask:none; }
-  .directory-roll > div[aria-hidden=true] { display:none; }
 }
 .home-disclosure-wrap {
   margin-top: clamp(44px, 6vw, 72px);
@@ -152,7 +160,12 @@
   height: 8px;
   border-radius: 50%;
   background: var(--success);
-  box-shadow: 0 0 0 4px var(--success-soft);
+  box-shadow: 0 0 0 0 var(--success-soft);
+  animation: gateway-signal-pulse 2.2s ease-out infinite;
+}
+@keyframes gateway-signal-pulse {
+  0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--success) 55%, transparent); }
+  75%, 100% { box-shadow: 0 0 0 7px transparent; }
 }
 
 /* ---------- Top-up promotion ---------- */

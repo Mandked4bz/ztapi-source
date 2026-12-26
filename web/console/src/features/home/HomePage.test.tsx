@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import postcss, { type AtRule, type Declaration, type Root, type Rule } from 'postcss';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -237,7 +237,8 @@ describe('ZTAPI public homepage', () => {
     expect(lastDeclaration(mobile, '.principles-band__heading h2', 'white-space')).toBe('normal');
     expect(lastDeclaration(reduced, '.model-proof__skeleton', 'animation')).toBe('none');
     const motion = readFileSync(resolve(process.cwd(), 'src/brand/tokens.css'), 'utf8');
-    expect(motion).toMatch(/prefers-reduced-motion:reduce[^}]*\[data-motion\][^}]*animation:none !important/);
+    expect(motion).toMatch(/\[data-motion="pause"\][^}]*animation-play-state:paused !important/);
+    expect(motion).not.toMatch(/prefers-reduced-motion:\s*reduce[^}]*animation-duration:\s*0\.01ms/);
   });
 
   it('does not ship the retired Three.js hero dependency from homepage code', () => {
@@ -246,5 +247,36 @@ describe('ZTAPI public homepage', () => {
     expect(source).not.toContain("from 'three'");
     expect(homeCss).not.toContain('.hero-scene');
     expect(homeCss).not.toContain('ztapi-hero-infrastructure.webp');
+  });
+
+  it('keeps gateway motion playing on OS reduced-motion hosts while pausing when offscreen', async () => {
+    const observerCallbacks: Array<(entries: Array<{ isIntersecting: boolean }>) => void> = [];
+    vi.stubGlobal('matchMedia', vi.fn().mockReturnValue({
+      matches: true,
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+    }));
+    vi.stubGlobal('IntersectionObserver', class {
+      private readonly cb: (entries: Array<{ isIntersecting: boolean }>) => void;
+      constructor(cb: (entries: Array<{ isIntersecting: boolean }>) => void) {
+        this.cb = cb;
+        observerCallbacks.push(cb);
+      }
+      observe() {
+        this.cb([{ isIntersecting: true }]);
+      }
+      disconnect() {}
+    });
+
+    const { container } = renderHomePage('/');
+    const motionConsole = container.querySelector('.gateway-console');
+    expect(motionConsole).toHaveAttribute('data-motion', 'play');
+
+    act(() => {
+      for (const cb of observerCallbacks) {
+        cb([{ isIntersecting: false }]);
+      }
+    });
+    await waitFor(() => expect(motionConsole).toHaveAttribute('data-motion', 'pause'));
   });
 });

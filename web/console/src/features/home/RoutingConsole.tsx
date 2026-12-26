@@ -53,7 +53,7 @@ export function CatalogStrip({ models, status }: { models: string[]; status?: Ru
     </div>
     {models.length > 0 && <div className="directory-tape" data-paused={paused}>
       <div className="directory-window">
-        <div className="directory-roll" style={{ animationDuration: `${models.length * 3}s` }}>
+        <div className="directory-roll" style={{ animationDuration: `${Math.max(28, Math.round(models.length * 1.15))}s` }}>
           {[0, 1].map(loop => <div key={loop} aria-hidden={loop === 1}>{models.map(id => <code key={id}>{id}</code>)}</div>)}
         </div>
       </div>

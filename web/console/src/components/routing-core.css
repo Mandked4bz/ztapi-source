@@ -7,16 +7,18 @@
 .routing-names svg { color:var(--cyan); flex:none; }
 .routing-destinations span { text-transform:capitalize; justify-content:center; text-align:center; }
 .routing-destinations span::before { content:""; flex:none; width:6px; height:6px; transform:rotate(45deg); background:var(--violet); }
-.routing-wires svg { width:100%; height:180px; }
-.routing-wires use { animation:q-flow 3.2s linear infinite; }
-.routing-hub { position:absolute; left:50%; top:50%; transform:translate(-50%,-50%); width:min(112px,37%); aspect-ratio:1; display:flex; flex-direction:column; justify-content:center; align-items:center; font:600 12px/1.2 var(--font-mono); background:var(--surface); border-radius:50%; box-shadow:0 0 32px var(--brand-line); }
+.routing-wires svg { width:100%; height:180px; overflow:visible; }
+.routing-wire-base { opacity:.36; }
+.routing-wires use { opacity:1; filter:drop-shadow(0 0 5px var(--cyan)); animation:q-flow 2.4s linear infinite; }
+.routing-hub { position:absolute; left:50%; top:50%; transform:translate(-50%,-50%); width:min(112px,37%); aspect-ratio:1; display:flex; flex-direction:column; justify-content:center; align-items:center; font:600 12px/1.2 var(--font-mono); background:var(--surface); border-radius:50%; box-shadow:0 0 32px var(--brand-line); animation:q-hub-pulse 3.2s ease-in-out infinite alternate; }
 .routing-hub b { font:800 22px/1.1 var(--font-sans); color:var(--brand); }
 .routing-hub svg { position:absolute; inset:0; width:100%; height:100%; z-index:-1; fill:none; stroke:var(--brand); }
 .routing-hub path { fill:var(--brand-soft); }
-.routing-hub circle { transform-origin:center; animation:q-spin 17s linear infinite; stroke:var(--cyan); }
-.routing-hub circle + circle { animation-direction:reverse; animation-duration:11s; stroke:var(--violet); }
+.routing-hub circle { transform-origin:center; stroke-width:1.4; animation:q-spin 12s linear infinite; stroke:var(--cyan); }
+.routing-hub circle + circle { animation-direction:reverse; animation-duration:8s; stroke:var(--violet); }
 @keyframes q-flow { to { stroke-dashoffset:-100; } }
 @keyframes q-spin { to { transform:rotate(360deg); } }
+@keyframes q-hub-pulse { from { box-shadow:0 0 22px var(--brand-line); } to { box-shadow:0 0 42px var(--cyan), 0 0 18px var(--violet); } }
 @container (max-width:490px) {
   .routing-names, .routing-caption { font-size:12px; }
   .routing-names span { justify-content:center; text-align:center; padding:3px; }

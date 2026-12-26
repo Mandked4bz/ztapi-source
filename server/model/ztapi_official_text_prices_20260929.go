@@ -143,6 +143,49 @@ var ztapiSupplementalOfficialBenchmarks20261128 = map[string]ztapiSupplementalOf
 			{"input_tokens": "1", "cache_read": "0.1", "cache_write_5m": "1.25", "cache_write_1h": "2", "output_tokens": "5"},
 		},
 	},
+	"claude-opus-5-6": {
+		PublicName: "zt-claude-opus-5.6",
+		Reference: ZTAPIPublicOfficialReference{
+			URL:                 "https://platform.claude.com/docs/en/about-claude/pricing",
+			CheckedAt:           "2026-12-24",
+			Kind:                "supplier_quoted_official",
+			Note:                "报价表列示的官网基准，非实时官网价格。",
+			OriginalCurrency:    "USD",
+			OriginalUnitsPerUSD: "1",
+		},
+		Tiers: []map[string]string{
+			{"input_tokens": "4", "output_tokens": "20", "cache_read": "0.2", "cache_write_5m": "5", "cache_write_1h": "8"},
+		},
+	},
+	"claude-sonnet-5-6": {
+		PublicName: "zt-claude-sonnet-5.6",
+		Reference: ZTAPIPublicOfficialReference{
+			URL:                 "https://platform.claude.com/docs/en/about-claude/pricing",
+			CheckedAt:           "2026-12-24",
+			Kind:                "supplier_quoted_official",
+			Note:                "报价表列示的官网基准，非实时官网价格。",
+			OriginalCurrency:    "USD",
+			OriginalUnitsPerUSD: "1",
+		},
+		Tiers: []map[string]string{
+			{"input_tokens": "2", "output_tokens": "10", "cache_read": "0.1", "cache_write_5m": "2.5", "cache_write_1h": "4"},
+		},
+	},
+	"gpt-6.3-astra": {
+		PublicName: "zt-gpt-6.3-astra",
+		Reference: ZTAPIPublicOfficialReference{
+			URL:                 "https://developers.openai.com/api/docs/pricing",
+			CheckedAt:           "2026-12-15",
+			Kind:                "supplier_quoted_official",
+			Note:                "报价表列示的官网基准，非实时官网价格。",
+			OriginalCurrency:    "USD",
+			OriginalUnitsPerUSD: "1",
+		},
+		Tiers: []map[string]string{
+			{"input_tokens": "8", "output_tokens": "40", "cache_read": "0.4", "cache_write": "10", "cache_write_1h": "20"},
+			{"input_tokens": "16", "output_tokens": "60", "cache_read": "0.8", "cache_write": "20", "cache_write_1h": "40"},
+		},
+	},
 	"gpt-6.2-astra": {
 		PublicName: "zt-gpt-6.2-astra",
 		Reference: ZTAPIPublicOfficialReference{
@@ -286,7 +329,13 @@ var ztapiSupplementalOfficialBenchmarks20261128 = map[string]ztapiSupplementalOf
 			OriginalUnitsPerUSD: "6.63",
 		},
 		Tiers: []map[string]string{
-			{"input_tokens": "3.0165912519", "cache_read": "0.3016591252", "output_tokens": "15.0829562594"},
+			{
+				"input_tokens":   "3.0165912519",
+				"cache_read":     "0.3016591252",
+				"cache_write_5m": "3.0165912519",
+				"cache_write_1h": "6.0331825038",
+				"output_tokens":  "15.0829562594",
+			},
 		},
 	},
 	"kimi-k3.1-pro": {
