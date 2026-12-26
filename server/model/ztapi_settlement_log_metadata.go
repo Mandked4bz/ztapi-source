@@ -34,6 +34,7 @@ type ztapiSettlementLogMetadata struct {
 	RequestPath               string                        `json:"request_path,omitempty"`
 	ClientUserAgent           string                        `json:"client_user_agent,omitempty"`
 	MeteringEvidence          *types.ZTAPIMeteringEvidence  `json:"ztapi_metering_evidence,omitempty"`
+	UnsolicitedSearch         *ZTAPIUnsolicitedSearchProof  `json:"unsolicited_upstream_web_search,omitempty"`
 	ImageSaleQuote            *types.ZTAPIImageSaleQuote    `json:"image_sale_quote,omitempty"`
 	SupplierCostStatus        string                        `json:"supplier_cost_status,omitempty"`
 }
@@ -102,6 +103,12 @@ func sanitizeZTAPISettlementLogMetadata(log *Log) error {
 	// Diagnostic fields are optional; a malformed one is dropped, not fatal.
 	if metadata.MeteringEvidence != nil {
 		metadata.MeteringEvidence = metadata.MeteringEvidence.Sanitized()
+	}
+	if p := metadata.UnsolicitedSearch; p != nil {
+		if (p.Source != ZTAPIUnsolicitedSearch && p.Source != ZTAPIUnsolicitedSearchInline) ||
+			p.Count < 1 || p.Count > 2 || p.Quota <= 0 || !ztapiPriceSourceChecksumPattern.MatchString(p.WireSHA256) || len(p.RequestID) > 200 {
+			return ErrZTAPISettlementLogInvalid
+		}
 	}
 	if !ztapiSettlementLogRequestPath.MatchString(metadata.RequestPath) {
 		metadata.RequestPath = ""

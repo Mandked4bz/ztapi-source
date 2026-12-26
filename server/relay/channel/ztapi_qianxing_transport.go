@@ -29,7 +29,7 @@ func isQianxingTextTransport(req *http.Request) bool {
 	default:
 		return false
 	}
-	return req.URL.Path == "/v1/responses" || req.URL.Path == "/v1/chat/completions"
+	return req.URL.Path == "/v1/responses" || req.URL.Path == "/v1/chat/completions" || req.URL.Path == "/v1/messages"
 }
 
 // Only the already constructed supplier request is touched. The client wire
@@ -43,8 +43,10 @@ func stripQianxingOutboundControls(req *http.Request, rewind bool, metering ...*
 	}
 	original := req.Body
 	defer original.Close()
+	allowedQuery := req.URL.RawQuery == "" ||
+		(req.URL.Path == "/v1/messages" && req.URL.RawQuery == "beta=true")
 	if req.Method != http.MethodPost || req.URL.User != nil || req.URL.EscapedPath() != req.URL.Path ||
-		(req.URL.Port() != "" && req.URL.Port() != "443") || req.URL.RawQuery != "" ||
+		(req.URL.Port() != "" && req.URL.Port() != "443") || !allowedQuery ||
 		req.URL.ForceQuery || req.URL.Fragment != "" {
 		return invalid()
 	}
@@ -96,7 +98,9 @@ func stripQianxingOutboundControls(req *http.Request, rewind bool, metering ...*
 		relaycommon.CaptureZTAPIOutboundRequestMetering(info, req.ContentLength)
 		if info != nil && info.ZTAPIMetering != nil && info.ChannelMeta != nil && info.ChannelId == 14 && info.ZTAPIPublicationSnapshot != nil &&
 			info.ZTAPIPublicationSnapshot.QianxingCostSourceID > 0 && req.URL.Scheme == "https" && req.URL.Host == "fast.qianxing.pro" &&
-			req.URL.RequestURI() == "/v1/messages" && req.Method == http.MethodPost && qianxingToolFreeWire(data, info.ZTAPIPublicationSnapshot.SourceModel) {
+			(req.URL.RequestURI() == "/v1/messages" || req.URL.RequestURI() == "/v1/messages?beta=true") &&
+			!guardFastBeta(req.Header.Values("Anthropic-Beta")) &&
+			req.Method == http.MethodPost && qianxingToolFreeWire(data, info.ZTAPIPublicationSnapshot.SourceModel) {
 			info.ZTAPIMetering.QianxingNoToolsWireSHA256 = common.HashZTAPIKey(string(data))
 		}
 	}
@@ -104,6 +108,9 @@ func stripQianxingOutboundControls(req *http.Request, rewind bool, metering ...*
 }
 
 // Only attest the final sent bytes, never an earlier DTO or a client claim.
+// Client-side custom function declarations (name + input_schema, optional type=="custom")
+// cannot trigger paid Anthropic server-side tools; any server tool type or unknown
+// top-level/tool control field fails closed and withholds attestation.
 func qianxingToolFreeWire(data []byte, source string) bool {
 	if !types.IsZTAPIQianxingClaudeModel(source) || common.RejectDuplicateJsonObjectMembers(bytes.NewReader(data)) != nil {
 		return false
@@ -112,21 +119,211 @@ func qianxingToolFreeWire(data []byte, source string) bool {
 	if body.Get("model").String() != source || !body.Get("messages").IsArray() || len(body.Get("messages").Array()) == 0 {
 		return false
 	}
+	var (
+		hasTools      bool
+		toolNames     map[string]bool
+		hasToolChoice bool
+		toolChoiceRaw gjson.Result
+	)
 	valid := true
 	body.ForEach(func(key, val gjson.Result) bool {
-		valid = func() bool {
-			switch strings.ToLower(key.String()) {
-			case "tools":
-				return key.String() == "tools" && val.IsArray() && len(val.Array()) == 0
-			case "model", "messages", "system", "max_tokens", "stream", "thinking", "output_config", "temperature", "top_k", "top_p", "stop_sequences", "metadata", "cache_control":
-				return key.String() == strings.ToLower(key.String())
-			default:
+		k := key.String()
+		if k != strings.ToLower(k) {
+			valid = false
+			return false
+		}
+		switch k {
+		case "tools":
+			names, ok := qianxingCustomToolsOnly(val)
+			if !ok {
+				valid = false
 				return false
 			}
-		}()
-		return valid
+			hasTools, toolNames = true, names
+		case "tool_choice":
+			hasToolChoice, toolChoiceRaw = true, val
+		case "model", "messages", "system", "max_tokens", "stream", "thinking", "output_config", "temperature", "top_k", "top_p", "stop_sequences", "metadata", "cache_control":
+		default:
+			valid = false
+			return false
+		}
+		return true
 	})
-	return valid
+	if !valid {
+		return false
+	}
+	if hasToolChoice && !qianxingClientToolChoice(toolChoiceRaw, toolNames, hasTools) {
+		return false
+	}
+	return true
+}
+
+func qianxingCustomToolsOnly(val gjson.Result) (map[string]bool, bool) {
+	if !val.IsArray() {
+		return nil, false
+	}
+	items := val.Array()
+	if len(items) > 512 {
+		return nil, false
+	}
+	names := make(map[string]bool, len(items))
+	for _, item := range items {
+		if !item.IsObject() {
+			return nil, false
+		}
+		var (
+			name      string
+			hasName   bool
+			hasSchema bool
+			ok        = true
+		)
+		item.ForEach(func(k, v gjson.Result) bool {
+			field := k.String()
+			if field != strings.ToLower(field) {
+				ok = false
+				return false
+			}
+			switch field {
+			case "name":
+				s := v.String()
+				if v.Type != gjson.String || s == "" || len(s) > 128 || strings.TrimSpace(s) != s {
+					ok = false
+					return false
+				}
+				name, hasName = s, true
+			case "description":
+				if v.Type != gjson.String {
+					ok = false
+					return false
+				}
+			case "input_schema":
+				if !v.IsObject() {
+					ok = false
+					return false
+				}
+				if schemaType := v.Get("type"); schemaType.Exists() && (schemaType.Type != gjson.String || schemaType.String() != "object") {
+					ok = false
+					return false
+				}
+				hasSchema = true
+			case "type":
+				if v.Type != gjson.String || v.String() != "custom" {
+					ok = false
+					return false
+				}
+			case "cache_control":
+				if !qianxingValidCacheControl(v) {
+					ok = false
+					return false
+				}
+			case "strict":
+				if v.Type != gjson.True && v.Type != gjson.False {
+					ok = false
+					return false
+				}
+			default:
+				ok = false
+				return false
+			}
+			return true
+		})
+		if !ok || !hasName || !hasSchema || names[name] {
+			return nil, false
+		}
+		names[name] = true
+	}
+	return names, true
+}
+
+func qianxingValidCacheControl(val gjson.Result) bool {
+	if val.Type == gjson.Null {
+		return true
+	}
+	if !val.IsObject() {
+		return false
+	}
+	var hasType bool
+	ok := true
+	val.ForEach(func(k, v gjson.Result) bool {
+		field := k.String()
+		if field != strings.ToLower(field) {
+			ok = false
+			return false
+		}
+		switch field {
+		case "type":
+			if v.Type != gjson.String || v.String() != "ephemeral" {
+				ok = false
+				return false
+			}
+			hasType = true
+		case "ttl":
+			if v.Type != gjson.String || (v.String() != "5m" && v.String() != "1h") {
+				ok = false
+				return false
+			}
+		default:
+			ok = false
+			return false
+		}
+		return true
+	})
+	return ok && hasType
+}
+
+func qianxingClientToolChoice(val gjson.Result, toolNames map[string]bool, hasTools bool) bool {
+	if !val.IsObject() {
+		return false
+	}
+	var (
+		choiceType string
+		choiceName string
+		ok         = true
+	)
+	val.ForEach(func(k, v gjson.Result) bool {
+		field := k.String()
+		if field != strings.ToLower(field) {
+			ok = false
+			return false
+		}
+		switch field {
+		case "type":
+			if v.Type != gjson.String {
+				ok = false
+				return false
+			}
+			choiceType = v.String()
+		case "name":
+			s := v.String()
+			if v.Type != gjson.String || s == "" || strings.TrimSpace(s) != s {
+				ok = false
+				return false
+			}
+			choiceName = s
+		case "disable_parallel_tool_use":
+			if v.Type != gjson.True && v.Type != gjson.False {
+				ok = false
+				return false
+			}
+		default:
+			ok = false
+			return false
+		}
+		return true
+	})
+	if !ok || choiceType == "" {
+		return false
+	}
+	switch choiceType {
+	case "none":
+		return choiceName == ""
+	case "auto", "any":
+		return choiceName == "" && hasTools && len(toolNames) > 0
+	case "tool":
+		return hasTools && len(toolNames) > 0 && choiceName != "" && toolNames[choiceName]
+	default:
+		return false
+	}
 }
 
 func qianxingMember(obj gjson.Result, name string) (key string, value gjson.Result, err error) {

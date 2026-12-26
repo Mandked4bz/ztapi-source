@@ -3,6 +3,7 @@ package service
 import (
 	"errors"
 	"fmt"
+	"math"
 	"net/http"
 	"slices"
 	"strings"
@@ -14,6 +15,7 @@ import (
 	"github.com/QuantumNous/new-api/logger"
 	"github.com/QuantumNous/new-api/model"
 	relaycommon "github.com/QuantumNous/new-api/relay/common"
+	"github.com/QuantumNous/new-api/types"
 	"github.com/gin-gonic/gin"
 )
 
@@ -54,23 +56,35 @@ func postZTAPIDurableTextQuota(c *gin.Context, info *relaycommon.RelayInfo, usag
 		validate = relaycommon.ValidateZTAPIWorkbenchSamePriceImageUsageDimensions
 	}
 	check := validate(c, ztapiUsageValidationInfo(info, selected), usage)
+	auditCheck := check
+	var (
+		inlineSearchProof *model.ZTAPIUnsolicitedSearchProof
+		auditReasons      []string
+	)
 	if check.Pending {
-		missing := append(append([]string{}, check.MissingDimensions...), check.InvalidDimensions...)
-		if check.UsageMissing {
-			missing = append(missing, "upstream_usage_missing")
+		if chargeCheck, resolvedAudit, proof, ok := resolveInlineQianxingUnsolicitedSearch(c, info, session, &snapshot, channel, usage, check); ok {
+			check = chargeCheck
+			auditCheck = resolvedAudit
+			inlineSearchProof = proof
+			auditReasons = []string{model.ZTAPIUnsolicitedSearchInline}
+		} else {
+			missing := append(append([]string{}, check.MissingDimensions...), check.InvalidDimensions...)
+			if check.UsageMissing {
+				missing = append(missing, "upstream_usage_missing")
+			}
+			if err := pendZTAPIBilling(info, usage, missing, check); err != nil {
+				logger.LogError(c, "managed billing pending handoff failed: "+err.Error())
+			}
+			return true
 		}
-		if err := pendZTAPIBilling(info, usage, missing, check); err != nil {
-			logger.LogError(c, "managed billing pending handoff failed: "+err.Error())
-		}
-		return true
 	}
 	quota, dims, err := calculateZTAPIFrozenCharge(&snapshot, channel, check)
 	if err != nil {
 		logger.LogError(c, "managed charge calculation requires reconciliation: "+err.Error())
-		_ = pendZTAPIBilling(info, usage, []string{"charge_calculation_invalid"}, check)
+		_ = pendZTAPIBilling(info, usage, []string{"charge_calculation_invalid"}, auditCheck)
 		return true
 	}
-	rawUsage, err := marshalZTAPIBillingUsageWithDimensions(info, usage, &check, nil)
+	rawUsage, err := marshalZTAPIBillingUsageWithSearchProof(info, usage, &auditCheck, auditReasons, inlineSearchProof)
 	if err != nil {
 		return true
 	}
@@ -84,7 +98,9 @@ func postZTAPIDurableTextQuota(c *gin.Context, info *relaycommon.RelayInfo, usag
 		return true
 	}
 	pendBeforeIntent := func(reason string) (*model.ZTAPIRequestSettlement, error) {
-		raw, err := marshalZTAPIBillingUsageWithDimensions(info, usage, &check, []string{reason})
+		fallbackCheck := auditCheck
+		fallbackCheck.Pending = true
+		raw, err := marshalZTAPIBillingUsageWithDimensions(info, usage, &fallbackCheck, []string{reason})
 		if err != nil {
 			return nil, err
 		}
@@ -142,6 +158,9 @@ func postZTAPIDurableTextQuota(c *gin.Context, info *relaycommon.RelayInfo, usag
 	if evidence := ztapiMeteringSnapshot(info, usage); evidence != nil {
 		otherInfo["ztapi_metering_evidence"] = evidence
 	}
+	if inlineSearchProof != nil {
+		otherInfo[model.ZTAPIUnsolicitedSearch] = inlineSearchProof
+	}
 	if tier != "" {
 		otherInfo["billing_tier"] = tier
 	}
@@ -176,6 +195,107 @@ func postZTAPIDurableTextQuota(c *gin.Context, info *relaycommon.RelayInfo, usag
 		logger.LogError(c, "managed billing log delivery deferred: "+err.Error())
 	}
 	return true
+}
+
+func resolveInlineQianxingUnsolicitedSearch(
+	c *gin.Context,
+	info *relaycommon.RelayInfo,
+	session *ztapiDurableBilling,
+	snapshot *relaycommon.ZTAPIPublicationSnapshot,
+	channel int,
+	usage *dto.Usage,
+	check relaycommon.ZTAPIUsageDimensionResult,
+) (relaycommon.ZTAPIUsageDimensionResult, relaycommon.ZTAPIUsageDimensionResult, *model.ZTAPIUnsolicitedSearchProof, bool) {
+	if info == nil || session == nil || snapshot == nil || usage == nil ||
+		check.UsageMissing || len(check.InvalidDimensions) != 0 ||
+		!slices.Equal(check.MissingDimensions, []string{"web_search"}) || check.UsageSemantic != "anthropic" ||
+		channel != 14 || snapshot.QianxingCostSourceID <= 0 ||
+		!types.IsZTAPIQianxingClaudeModel(snapshot.SourceModel) ||
+		!slices.Contains(snapshot.AllowedChannelIDs, 14) {
+		return relaycommon.ZTAPIUsageDimensionResult{}, relaycommon.ZTAPIUsageDimensionResult{}, nil, false
+	}
+	session.mu.Lock()
+	reservedQuota := session.row.ReservedQuota
+	var (
+		attemptNum        int
+		attemptChannel    int
+		attemptProtocol   string
+		attemptHTTPStatus int
+		attemptReqID      string
+	)
+	if session.attempt != nil {
+		attemptNum = session.attempt.Attempt
+		attemptChannel = session.attempt.ChannelID
+		attemptProtocol = session.attempt.Protocol
+		attemptHTTPStatus = session.attempt.HTTPStatus
+		attemptReqID = session.attempt.UpstreamRequestID
+	}
+	session.mu.Unlock()
+	if attemptNum != 1 || attemptChannel != 14 || reservedQuota <= 0 {
+		return relaycommon.ZTAPIUsageDimensionResult{}, relaycommon.ZTAPIUsageDimensionResult{}, nil, false
+	}
+	upstreamPath := attemptProtocol
+	if upstreamPath != "/v1/messages" {
+		return relaycommon.ZTAPIUsageDimensionResult{}, relaycommon.ZTAPIUsageDimensionResult{}, nil, false
+	}
+	dispatched := 0
+	for _, a := range relaycommon.SnapshotZTAPIBillingAttempts(c) {
+		if !a.Dispatched {
+			continue
+		}
+		dispatched++
+		if dispatched > 1 || a.Index != 1 || a.ChannelID != 14 || a.HTTPStatus != http.StatusOK {
+			return relaycommon.ZTAPIUsageDimensionResult{}, relaycommon.ZTAPIUsageDimensionResult{}, nil, false
+		}
+		if a.UpstreamRequestID != "" {
+			attemptReqID = a.UpstreamRequestID
+		}
+		attemptHTTPStatus = a.HTTPStatus
+	}
+	if dispatched == 0 && attemptHTTPStatus != 0 && attemptHTTPStatus != http.StatusOK {
+		return relaycommon.ZTAPIUsageDimensionResult{}, relaycommon.ZTAPIUsageDimensionResult{}, nil, false
+	}
+	counts := make(map[string]int64, len(check.Dimensions))
+	quotedDims := make([]relaycommon.ZTAPIUsageDimension, 0, len(check.Dimensions))
+	for _, d := range check.Dimensions {
+		if d.Quantity <= 0 || d.Quantity > math.MaxInt32 || counts[d.Dimension] != 0 {
+			return relaycommon.ZTAPIUsageDimensionResult{}, relaycommon.ZTAPIUsageDimensionResult{}, nil, false
+		}
+		switch d.Dimension {
+		case "web_search":
+			if d.Unit != "call" || d.QuoteState != relaycommon.ZTAPIQuoteStateMissing || d.Quantity < 1 || d.Quantity > 2 {
+				return relaycommon.ZTAPIUsageDimensionResult{}, relaycommon.ZTAPIUsageDimensionResult{}, nil, false
+			}
+		case "input_tokens", "output_tokens", "cache_read", "cache_write_5m", "cache_write_1h":
+			if d.Unit != "token" || d.QuoteState != relaycommon.ZTAPIQuoteStateQuoted {
+				return relaycommon.ZTAPIUsageDimensionResult{}, relaycommon.ZTAPIUsageDimensionResult{}, nil, false
+			}
+			quotedDims = append(quotedDims, d)
+		default:
+			return relaycommon.ZTAPIUsageDimensionResult{}, relaycommon.ZTAPIUsageDimensionResult{}, nil, false
+		}
+		counts[d.Dimension] = d.Quantity
+	}
+	if counts["web_search"] < 1 || len(quotedDims) == 0 {
+		return relaycommon.ZTAPIUsageDimensionResult{}, relaycommon.ZTAPIUsageDimensionResult{}, nil, false
+	}
+	chargeCheck := check
+	chargeCheck.Pending = false
+	chargeCheck.MissingDimensions = nil
+	chargeCheck.Dimensions = quotedDims
+	candQuota, _, err := calculateZTAPIFrozenCharge(snapshot, channel, chargeCheck)
+	if err != nil || candQuota <= 0 || int64(candQuota) > reservedQuota {
+		return relaycommon.ZTAPIUsageDimensionResult{}, relaycommon.ZTAPIUsageDimensionResult{}, nil, false
+	}
+	meter := ztapiMeteringSnapshot(info, usage)
+	proof, ok := model.BuildZTAPIQianxingInlineSearchProof(snapshot.SourceModel, channel, upstreamPath, meter, counts, int64(candQuota), attemptReqID)
+	if !ok {
+		return relaycommon.ZTAPIUsageDimensionResult{}, relaycommon.ZTAPIUsageDimensionResult{}, nil, false
+	}
+	auditCheck := check
+	auditCheck.Pending = false
+	auditCheck.MissingDimensions = nil
+	return chargeCheck, auditCheck, proof, true
 }
 
 func workbenchImagePendingReason(reserved, actual int64, attempt model.ZTAPIRequestAttempt, readErr error) string {

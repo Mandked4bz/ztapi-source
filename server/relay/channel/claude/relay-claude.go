@@ -1080,6 +1080,10 @@ func HandleClaudeResponseData(c *gin.Context, info *relaycommon.RelayInfo, claud
 		}
 		captureQianxingSearchEvidence(info, gjson.GetBytes(data, "usage").Raw)
 		relaycommon.CaptureZTAPIUpstreamUsageEvidence(info, data, "nonstream")
+	} else if info.ZTAPIPublicationSnapshot != nil &&
+		claudeResponse.Type == "message" && claudeResponse.Role == "assistant" && claudeResponse.Id != "" && claudeResponse.StopReason != "" {
+		captureQianxingSearchEvidence(info, gjson.GetBytes(data, "usage").Raw)
+		relaycommon.CaptureZTAPIUpstreamUsageEvidence(info, data, "nonstream")
 	}
 	maybeMarkClaudeRefusal(c, claudeResponse.StopReason)
 	if claudeInfo.Usage == nil {

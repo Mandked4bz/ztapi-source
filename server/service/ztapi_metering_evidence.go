@@ -8,6 +8,7 @@ import (
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/dto"
+	"github.com/QuantumNous/new-api/model"
 	relaycommon "github.com/QuantumNous/new-api/relay/common"
 	"github.com/QuantumNous/new-api/types"
 	"github.com/gin-gonic/gin"
@@ -61,7 +62,8 @@ func ztapiBillingEvidenceReason(reason string) bool {
 	case "usage_semantic", "usage_zero_unconfirmed", "upstream_usage_missing", "upstream_billing_unconfirmed",
 		"invalid_frozen_price", "token_tier_invalid", "charge_calculation_invalid", "dispatch_evidence_missing",
 		"attempt_evidence_conflict", "settlement_retry_required", "missing_quote", "invalid_quantity", "invalid_unit",
-		"invalid_quote", "unrecognized_dimension", "evidence_truncated", "duplicate_dimension", "workbench_wallet_cap_exceeded":
+		"invalid_quote", "unrecognized_dimension", "evidence_truncated", "duplicate_dimension", "workbench_wallet_cap_exceeded",
+		model.ZTAPIUnsolicitedSearch, model.ZTAPIUnsolicitedSearchInline:
 		return true
 	}
 	return false
@@ -206,6 +208,10 @@ func marshalZTAPIBillingUsage(info *relaycommon.RelayInfo, usage any) ([]byte, e
 }
 
 func marshalZTAPIBillingUsageWithDimensions(info *relaycommon.RelayInfo, usage any, check *relaycommon.ZTAPIUsageDimensionResult, reasons []string) ([]byte, error) {
+	return marshalZTAPIBillingUsageWithSearchProof(info, usage, check, reasons, nil)
+}
+
+func marshalZTAPIBillingUsageWithSearchProof(info *relaycommon.RelayInfo, usage any, check *relaycommon.ZTAPIUsageDimensionResult, reasons []string, searchProof *model.ZTAPIUnsolicitedSearchProof) ([]byte, error) {
 	textUsage, isText := usage.(*dto.Usage)
 	if value, ok := usage.(dto.Usage); ok {
 		textUsage, isText = &value, true
@@ -213,7 +219,7 @@ func marshalZTAPIBillingUsageWithDimensions(info *relaycommon.RelayInfo, usage a
 	if usage == nil && check != nil {
 		isText = true
 	}
-	if !isText || info == nil || (info.ZTAPIMetering == nil && check == nil) {
+	if !isText || info == nil || (info.ZTAPIMetering == nil && check == nil && searchProof == nil) {
 		return common.Marshal(usage)
 	}
 	evidence := ztapiMeteringSnapshot(info, textUsage)
@@ -246,7 +252,8 @@ func marshalZTAPIBillingUsageWithDimensions(info *relaycommon.RelayInfo, usage a
 	// persist the independently captured counters without changing client JSON.
 	return common.Marshal(struct {
 		*dto.Usage
-		Evidence   *relaycommon.ZTAPIMeteringEvidence `json:"ztapi_metering_evidence"`
-		Dimensions *ztapiBillingDimensionEvidence     `json:"ztapi_billing_dimension_evidence,omitempty"`
-	}{textUsage, evidence, dimensions})
+		Evidence          *relaycommon.ZTAPIMeteringEvidence `json:"ztapi_metering_evidence"`
+		Dimensions        *ztapiBillingDimensionEvidence     `json:"ztapi_billing_dimension_evidence,omitempty"`
+		UnsolicitedSearch *model.ZTAPIUnsolicitedSearchProof `json:"unsolicited_upstream_web_search,omitempty"`
+	}{textUsage, evidence, dimensions, searchProof})
 }
