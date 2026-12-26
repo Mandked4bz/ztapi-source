@@ -147,6 +147,37 @@ afterAll(() => {
 });
 
 describe('protected authentication routes', () => {
+  it('skips public refresh then restores a legacy cookie on SPA navigation exactly once', async () => {
+    const probe = vi.fn(() => jsonResponse(authResponse()));
+    mockGuestConsoleFetch(probe);
+    const { router } = renderRoute('/login');
+    await waitForLoginForm();
+    expect(probe).not.toHaveBeenCalled();
+    await act(async () => { await router.navigate('/console'); });
+    expect(await screen.findByRole('heading', { name: '看板' })).toBeVisible();
+    expect(probe).toHaveBeenCalledTimes(1);
+    expect(localStorage.getItem('ztapi.auth.has_session')).toBe('1');
+  });
+
+  it('does not loop after rejecting an old cookie, including a second protected visit', async () => {
+    const probe = vi.fn(() => jsonResponse({ success: false, message: 'unauthorized' }, 401));
+    mockGuestConsoleFetch(probe);
+    const { router } = renderRoute('/console');
+    await waitForLoginForm();
+    await act(async () => { await router.navigate('/console/wallet'); });
+    await waitForLoginForm();
+    expect(probe).toHaveBeenCalledTimes(1);
+  });
+
+  it('restores a hinted public session without a second protected-route refresh', async () => {
+    localStorage.setItem('ztapi.auth.has_session', '1');
+    const probe = vi.fn(() => jsonResponse(authResponse()));
+    mockGuestConsoleFetch(probe);
+    renderRoute('/login');
+    expect(await screen.findByRole('heading', { name: '看板' })).toBeVisible();
+    expect(probe).toHaveBeenCalledTimes(1);
+  });
+
   it('redirects an unauthenticated console visit to login', async () => {
     mockGuestConsoleFetch();
     // Commit the 401 and the resulting Navigate effect before inspecting the destination.
@@ -1029,8 +1060,8 @@ describe('protected authentication routes', () => {
     submitLogin();
     await screen.findByRole('heading', { name: '看板' });
 
-    expect(storageWrite).not.toHaveBeenCalled();
-    expect(localStorage.length).toBe(0);
+    expect(storageWrite.mock.calls).toEqual([['ztapi.auth.has_session', '1']]);
+    expect(Object.entries(localStorage)).toEqual([['ztapi.auth.has_session', '1']]);
     expect(sessionStorage.length).toBe(0);
     expect(document.body).not.toHaveTextContent(token);
   });
@@ -1550,6 +1581,7 @@ describe('protected authentication routes', () => {
   });
 
   it('redirects an authenticated login visit to the console', async () => {
+    localStorage.setItem('ztapi.auth.has_session', '1');
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(jsonResponse(authResponse())));
 
     renderRoute('/login');

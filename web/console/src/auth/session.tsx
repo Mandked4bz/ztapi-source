@@ -15,6 +15,7 @@ import {
   initializeAuthSession,
   portalHandoffFailed,
   portalHandoffInFlight,
+  portalHandoffLoginRequired,
   login as loginRequest,
   logoutSession,
   refreshSession,
@@ -27,7 +28,7 @@ import { consoleReturnTo, isWorkbenchDestination } from '../features/auth/return
 
 type AuthState =
   | { status: 'loading'; user: null }
-  | { status: 'unauthenticated'; user: null }
+  | { status: 'unauthenticated'; user: null; unprobed?: boolean }
   | { status: 'authenticated'; user: AuthUser };
 
 type AuthContextValue = AuthState & {
@@ -113,8 +114,12 @@ export function AuthProvider({ children }: PropsWithChildren) {
 
     void initializeAuthSession().then((session) => {
       if (active && getAuthSession() === session) {
-        setState({ status: 'authenticated', user: session.user });
-        scheduleProactiveRefresh();
+        if (session === null) {
+          setState({ status: 'unauthenticated', user: null, unprobed: true });
+        } else {
+          setState({ status: 'authenticated', user: session.user });
+          scheduleProactiveRefresh();
+        }
       }
     }).catch(() => {
       if (active) {
@@ -181,10 +186,20 @@ function SessionLoading() {
 }
 
 export function ProtectedRoute({ children }: { children: ReactNode }) {
-  const { status, passwordUpdated } = useAuth();
+  const auth = useAuth();
+  const { status, passwordUpdated } = auth;
   const location = useLocation();
+  const probe = auth.status === 'unauthenticated' && auth.unprobed && !portalHandoffLoginRequired();
 
-  if (status === 'loading') {
+  // Older HttpOnly cookies have no hint. The provider subscription consumes
+  // this state on either outcome, including when navigation leaves mid-probe.
+  useEffect(() => {
+    if (probe && !getAuthSession() && !portalHandoffInFlight() && !portalHandoffLoginRequired()) {
+      void refreshSession().catch(() => {});
+    }
+  }, [probe]);
+
+  if (status === 'loading' || probe) {
     return <SessionLoading />;
   }
 

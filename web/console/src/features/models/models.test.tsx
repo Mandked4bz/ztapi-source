@@ -3,6 +3,7 @@ import { RouterProvider } from 'react-router-dom';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { clearAuthSession } from '../../api/client';
 import { createZTAPIRouter } from '../../app/router';
+import { LocaleProvider } from '../../i18n/locale';
 import { managedPublicPricing } from '../home/public-pricing.fixture';
 import { publicPricingWithEmbeddings } from './public-models.fixture';
 import { modelOfficialDiscount, type ModelPriceDetail } from './pricing';
@@ -65,6 +66,22 @@ afterEach(() => {
 });
 
 describe('ZTAPI public model pricing', () => {
+  it.each(['zh-CN', 'en'])('discloses both bonuses only when public status proves Alipay at 5%% (%s)', async locale => {
+    localStorage.setItem('ztapi.locale', locale);
+    try {
+      for (const bonus of [undefined, 0, 20]) {
+        vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => input.toString().endsWith('/api/status')
+          ? jsonResponse({ success: true, data: { quota_per_unit: 250000, alipay_topup_cny_per_u: 7, alipay_topup_bonus_divisor: bonus } })
+          : jsonResponse(managedPublicPricing)));
+        const view = render(<LocaleProvider><RouterProvider router={createZTAPIRouter(['/models'])} /></LocaleProvider>);
+        await screen.findByText(managedPublicPricing.data[0].model_name);
+        const note = screen.getByText(locale === 'en' ? /Published rates exclude/ : /所有公示单价均未计入/);
+        expect(note).toHaveTextContent(/USDT.*5%/);
+        expect(note.textContent?.includes(locale === 'en' ? 'Alipay' : '支付宝')).toBe(bonus === 20);
+        view.unmount();
+      }
+    } finally { localStorage.removeItem('ztapi.locale'); }
+  });
   it('only discloses per-request rounding for prices that publish that rule', async () => {
     const original = managedPublicPricing.data[0];
     const guarded = { ...original, model_name: 'zt-claude-haiku-5.5', order_rounding: 'token_quota_guard_v1' };

@@ -82,7 +82,9 @@ export function ShowcasePage({ standalone = false }: { standalone?: boolean } = 
     canonicalPath: '/showcase', image: `https://ztapi.vip${base}ztapi-showcase-og-s74-2.png`,
     imageAlt: zh ? 'ZTAPI 实战案例馆的真实浏览器复现画面' : 'Browser captures of working ZTAPI showcase demos',
   });
-  const filtered = showcaseCases.filter((item) => category === 'all' || item.id === category);
+  const filtered = category === 'all'
+    ? [...showcaseCases.filter(item => item.id === 'team'), ...showcaseCases.filter(item => item.id !== 'team')]
+    : showcaseCases.filter(item => item.id === category);
   return <div className="showcase-page"><PublicHeader documentNavigation={standalone} />
     <main>
       <section className="showcase-hero" aria-labelledby="showcase-title">
@@ -119,14 +121,14 @@ export function ShowcasePage({ standalone = false }: { standalone?: boolean } = 
           {showcaseCases.map(item => <button type="button" key={item.id} aria-pressed={category === item.id} onClick={() => setCategory(item.id)}>{pick(item.category)}</button>)}
         </nav>
         <div className="showcase-grid">
-          {filtered.map(item => <button className="showcase-card" type="button" key={item.id} onClick={() => setSelected(item)} aria-label={`${zh ? '查看案例' : 'View case'} ${item.name}`}>
+          {filtered.map(item => <button className="showcase-card" data-case={item.id} type="button" key={item.id} onClick={() => setSelected(item)} aria-label={`${zh ? '查看案例' : 'View case'} ${item.name}`}>
             <div className="showcase-card__visual"><img src={imageOf(item.id)} alt={`${item.name} ${zh ? '成品实拍' : 'working demo capture'}`} loading="lazy" width={1600} height={1000}/><span className="showcase-card__label">{pick(item.category)}</span><span className="showcase-card__play"><Play size={15}/></span></div>
             <div className="showcase-card__copy"><p className="case-kicker">{item.name}</p><h3>{pick(item.title)}</h3><p>{pick(item.summary)}</p><span className="showcase-card__link">{zh ? '查看蜕变三幕剧' : 'View the three acts'}<ArrowRight size={16}/></span></div>
           </button>)}
         </div>
         <p className="case-disclaimer">{zh ? '案例为可运行的离线复现，追问与步骤为参考示例；历史参考耗费不构成价格承诺。' : 'Cases are working offline reproductions. Questions and steps are illustrative; reference costs are not price guarantees.'}</p>
       </section>
-      <section className="showcase-bottom"><div className="public-shell showcase-bottom__inner"><div><p className="case-kicker">ZTAPI WORKBENCH / RC73</p><h2>{zh ? '现在，轮到你的想法了。' : 'Now it is your idea.'}</h2></div><a href="/client" className="button-link button-link--primary">{zh ? '下载 Windows 桌面工作台' : 'Download the Windows Workbench'}<ArrowRight size={18}/></a></div></section>
+      <section className="showcase-bottom"><div className="public-shell showcase-bottom__inner"><div><p className="case-kicker">ZTAPI WORKBENCH / RC78</p><h2>{zh ? '现在，轮到你的想法了。' : 'Now it is your idea.'}</h2></div><a href="/client" className="button-link button-link--primary">{zh ? '下载 Windows 桌面工作台' : 'Download the Windows Workbench'}<ArrowRight size={18}/></a></div></section>
     </main>
     {selected && <CaseDetail key={selected.id} item={selected} dismiss={() => setSelected(null)}/>}
   </div>;

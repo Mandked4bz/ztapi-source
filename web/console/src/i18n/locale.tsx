@@ -1277,6 +1277,7 @@ const english: Record<string, string> = {
   '预估单次费用': 'Estimated call cost',
   '对比官网单次约省 {{amount}}': 'Saves ~{{amount}} per call vs. official',
   '所有公示单价均未计入充值赠金；使用 USDT 自动充值额外获赠 5% 可用额度。': 'Published rates exclude top-up bonuses; automatic USDT top-ups receive +5% extra credit.',
+  '所有公示单价均未计入充值赠金；支付宝扫码直充与 USDT 自动充值均额外获赠 5% 可用额度。': 'Published rates exclude bonuses. Both Alipay QR payments and automatic USDT top-ups give you 5% extra credit.',
   '仅输入计费': 'Input only',
   '接口端点': 'API endpoints',
   '已复制 {{name}}': 'Copied {{name}}',

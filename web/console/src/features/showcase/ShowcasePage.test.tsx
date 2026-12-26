@@ -19,6 +19,8 @@ describe('ShowcasePage', () => {
   it('lists seven actual demo links, filters, and opens the three acts', () => {
     mount();
     expect(screen.getAllByRole('button', { name: /^查看案例/ })).toHaveLength(7);
+    expect(screen.getAllByRole('button', { name: /^查看案例/ })[0]).toHaveAttribute('data-case', 'team');
+    expect(screen.getByText('ZTAPI WORKBENCH / RC78')).toBeVisible();
     fireEvent.click(screen.getByRole('button', { name: '办公与表格' }));
     expect(screen.getAllByRole('button', { name: /^查看案例/ })).toHaveLength(1);
     fireEvent.click(screen.getByRole('button', { name: '查看案例 LOCAL LEDGER' }));
@@ -48,6 +50,10 @@ describe('ShowcasePage', () => {
     expect(screen.getByTitle('TEAM RELAY 离线沙盒')).toHaveAttribute('srcdoc', sandboxDocument('team', 'zh'));
   });
   it('matches the exact CSP hashes and denies external resources and forms', () => {
+    expect(scriptHashes).toEqual({
+      legacy: 'b1MyfJ0/ZDaJxJe2qVVby0u7TNtQiRY0XrPjBQR4N9c=',
+      team: '/AsAZdXN27j2S0/0W2FqTWGPziRJUo/qTVl7MjKg1yg=',
+    });
     for (const kind of ['legacy', 'team'] as const) {
       expect(createHash('sha256').update(sandboxScripts[kind]).digest('base64')).toBe(scriptHashes[kind]);
     }

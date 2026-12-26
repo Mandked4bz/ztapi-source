@@ -3,13 +3,13 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="ZTAPI Workbench RC73 开放内测：从想法到真实的软件、桌面多模型协同、任务轨迹与本地画室。 Desktop AI Workbench for Windows.">
-  <title>ZTAPI Workbench · RC73 开放内测 | Desktop AI Workbench</title>
+  <meta name="description" content="ZTAPI Workbench RC78 开放内测：从想法到真实的软件、桌面多模型协同、任务轨迹与本地画室。 Desktop AI Workbench for Windows.">
+  <title>ZTAPI Workbench · RC78 开放内测 | Desktop AI Workbench</title>
   <link rel="canonical" href="https://ztapi.vip/client">
   <link rel="icon" href="/brand/showcase-20261221/showcase-favicon.png">
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="ZTAPI">
-  <meta property="og:title" content="ZTAPI Workbench · RC73 开放内测 | Desktop AI Workbench">
+  <meta property="og:title" content="ZTAPI Workbench · RC78 开放内测 | Desktop AI Workbench">
   <meta property="og:description" content="星云紫桌面工作台；单项目跨厂商多模型接力、独立互审，从只读探讨到本机执行。">
   <meta property="og:url" content="https://ztapi.vip/client">
   <meta property="og:image" content="https://ztapi.vip/brand/showcase-20261221/ztapi-client-og-s74-2.png">
@@ -19,42 +19,123 @@
   <meta property="og:image:alt" content="星云紫桌面客户端中文单项目跨模型接力界面">
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:image" content="https://ztapi.vip/brand/showcase-20261221/ztapi-client-og-s74-2.png">
-  <meta name="twitter:title" content="ZTAPI Workbench · RC73 Public Beta">
-  <meta name="twitter:description" content="RC73 desktop Workbench for ideas, local development, and multi-model collaboration.">
+  <meta name="twitter:title" content="ZTAPI Workbench · RC78 Public Beta">
+  <meta name="twitter:description" content="RC78 desktop Workbench for ideas, local development, and multi-model collaboration.">
   <meta name="twitter:image:alt" content="Desktop Workbench cross-model collaboration, actual interface with illustrative data">
   <link rel="stylesheet" href="/brand/showcase-20261221/client.css">
+  <style>
+    :root, :root[data-theme=dark] {
+      --bg:#06070b; --surface:#0d1017; --line:#2b344c; --text:#eef1f8; --muted:#b5bfd3;
+      --accent:#97aeff; --button:#3452d0; --button-text:#fff; --glass:rgba(6,7,11,.94);
+      --grid:rgba(130,151,215,.08); --edge:#566da8; --mist:rgba(98,106,247,.13);
+      --beam:linear-gradient(112deg,#4cc9f0,#5b83ff 48%,#9b7bff);
+    }
+    :root[data-theme=light] {
+      --bg:#f5f6fa; --surface:#fff; --line:#ccd4e6; --text:#0a0d14; --muted:#404c65;
+      --accent:#2043bb; --button:#224ac8; --glass:rgba(252,253,255,.95);
+      --grid:rgba(54,76,146,.06); --edge:#98a9da; --mist:rgba(91,117,235,.07);
+    }
+    html { scroll-padding-top:86px; }
+    .client-top { position:sticky; top:0; background:var(--glass); z-index:3; backdrop-filter:blur(18px); }
+    .client-top:after, .client-hero-figure:before, .downloads:before {
+      content:""; position:absolute; height:1px; inset:0 0 auto; background:var(--beam); pointer-events:none;
+    }
+    .client-top:after { inset:auto 0 -1px; opacity:.65; }
+    .client-language { position:absolute; width:1px; height:1px; clip-path:inset(50%); }
+    #client-english:not(:checked) ~ * [lang=en], #client-english:checked ~ * [lang=zh-CN] { display:none; }
+    label[for=client-english], #theme-toggle {
+      display:grid; place-items:center; height:34px; width:36px; cursor:pointer; color:var(--text);
+      border:1px solid var(--line); border-radius:6px; background:var(--surface); font:600 13px system-ui;
+    }
+    #client-english:focus-visible ~ header label { outline:2px solid var(--accent); outline-offset:2px; }
+    nav { gap:14px; }
+    .client-hero {
+      position:relative; padding:38px 0 24px;
+      background:linear-gradient(180deg,transparent 50%,var(--bg)),
+        linear-gradient(120deg,transparent 15%,var(--mist),transparent 90%),
+        linear-gradient(90deg,var(--grid) 1px,transparent 1px) center top / 52px 52px,
+        linear-gradient(var(--grid) 1px,transparent 1px) center top / 52px 52px;
+    }
+    .dot { background:var(--accent); }
+    .client-hero h1 { font-size:50px; margin-block:12px; }
+    .lead { max-width:740px; }
+    .build { font:500 13px/1.6 ui-monospace,Consolas,monospace; margin-block:12px 16px; }
+    .client-actions { gap:12px; margin-bottom:10px; }
+    .button { min-height:44px; padding:10px 18px; border-radius:7px; }
+    .button.primary { background:linear-gradient(110deg,#274ed0,#5134c6); border-color:#687fdf; box-shadow:0 5px 16px var(--mist); }
+    .button:hover { filter:none; border-color:var(--accent); box-shadow:0 0 0 3px var(--mist); }
+    .button.primary:hover { background:#314cce; }
+    .platform, .client-hero-figure figcaption { font-size:12px; }
+    .client-hero-figure { position:relative; margin-top:22px; }
+    .client-hero-figure:before { inset:0 14px auto; height:2px; }
+    .hero-shot, .shot { border-color:var(--edge); box-shadow:0 18px 48px var(--mist); }
+    .shot:hover, .case-teaser-images a:hover { outline:2px solid var(--accent); outline-offset:2px; }
+    .step { display:inline-block; padding:6px 10px; background:var(--mist); border-left:2px solid var(--accent); }
+    .case-teaser, .feature { padding-block:40px; }
+    .feature .copy { max-width:500px; }
+    .feature h3 { margin-top:16px; }
+    .copy p,.downloads p { line-height:1.8; }
+    .downloads { position:relative; background:linear-gradient(105deg,var(--surface),var(--bg)); }
+    .downloads-inner > div { min-width:0; }
+    details code { display:block; color:var(--text); padding:10px; border:1px solid var(--line); background:var(--bg); border-radius:5px; }
+    details summary { padding:6px 0; }
+    @media (prefers-reduced-motion:no-preference) {
+      .button, .shot, nav a { transition:box-shadow .18s,border-color .18s,color .18s; }
+    }
+    @media (prefers-reduced-motion:reduce) { html { scroll-behavior:auto; } }
+    @media (max-width:760px) {
+      .client-top-inner { gap:6px; }
+      .client-brand { gap:6px; }
+      nav { gap:9px; }
+      .client-hero { padding-top:22px; }
+      .client-hero h1 { font-size:32px; }
+      .build { gap:2px 12px; font-size:12px; }
+      .client-actions { gap:8px; }
+      .client-actions .button { width:100%; }
+      .client-hero-figure { margin-top:16px; }
+      .feature, .case-teaser { padding-block:26px; }
+      .feature .copy { max-width:none; }
+      .client-bottom .button { width:100%; }
+    }
+    @media (max-width:380px) {
+      .client-top { position:relative; }
+      .client-top-inner { justify-content:center; }
+      .client-hero h1 { font-size:27px; }
+    }
+  </style>
 </head>
 <body>
+  <input class="client-language" type="checkbox" id="client-english" aria-label="English / 中文">
   <header class="client-top"><div class="wrap client-top-inner">
     <a class="client-brand" href="/"><img src="/brand/showcase-20261221/showcase-mark.png" width="32" height="32" alt=""> ZTAPI <span>Workbench</span></a>
-    <nav aria-label="专题导航"><a href="/showcase">实战案例</a><a href="#features">核心能力</a><a href="#downloads">下载</a><button id="theme-toggle" type="button" aria-label="切换主题" title="切换主题">◐</button></nav>
+    <nav aria-label="专题导航"><a href="/showcase"><span lang="zh-CN">实战案例</span><span lang="en">Showcase</span></a><a href="#features"><span lang="zh-CN">核心能力</span><span lang="en">Features</span></a><a href="#downloads"><span lang="zh-CN">下载</span><span lang="en">Downloads</span></a><label for="client-english"><span lang="zh-CN">EN</span><span lang="en">中</span></label><button id="theme-toggle" type="button" aria-label="切换主题" title="切换主题">◐</button></nav>
   </div></header>
   <main>
     <section class="client-hero" aria-labelledby="product">
-      <div class="wrap client-hero-copy"><p class="eyebrow"><span class="dot"></span> 开放内测中 / PUBLIC BETA · RC73</p><h1 id="product">ZTAPI Workbench</h1><p class="lead">从一句话开始，和你的 AI 一起在本机做成真正的项目。</p>
-        <p class="build"><code>rc73-opencode-94b04b6c</code><span>releaseSeq = 50</span></p>
-        <div class="client-actions"><a class="button primary" href="https://4007875200.cdn.123clouddisk.com/4007875200/%E8%87%AA%E7%94%A8%E7%A9%BA%E9%97%B4/ztapi-client/ZTAPI-Workbench-Windows-rc73-94b04b6c.zip">下载 Windows 内测版 ↓</a><a class="button secondary" href="/showcase">浏览七大实战案例 →</a><a class="button secondary feedback" href="/console/support?category=client-beta&amp;version=rc62">提交内测反馈工单 ↗</a></div><p class="platform">Windows 10 / 11 x64 · 261.5 MB · 标准用户可安装</p>
+      <div class="wrap client-hero-copy"><p class="eyebrow"><span class="dot"></span><span lang="zh-CN"> 开放内测中 / PUBLIC BETA · RC78</span><span lang="en"> Public beta / RC78</span></p><h1 id="product">ZTAPI Workbench</h1><p class="lead"><span lang="zh-CN">从一句话开始，和你的 AI 一起在本机做成真正的项目。</span><span lang="en">Describe an idea. Build a real project with AI on your computer.</span></p>
+        <p class="build"><code>rc78-opencode-bc148a33</code><span>releaseSeq = 55</span></p>
+        <div class="client-actions"><a class="button primary" href="https://4007875200.cdn.123clouddisk.com/4007875200/%E8%87%AA%E7%94%A8%E7%A9%BA%E9%97%B4/ztapi-client/ZTAPI-Workbench-Windows-rc78-bc148a33.zip"><span lang="zh-CN">下载 Windows 内测版 ↓</span><span lang="en">Download for Windows ↓</span></a><a class="button secondary" href="/showcase"><span lang="zh-CN">浏览七大实战案例 →</span><span lang="en">Explore seven projects →</span></a><a class="button secondary feedback" href="/console/support?category=client-beta&amp;version=rc62"><span lang="zh-CN">提交内测反馈工单 ↗</span><span lang="en">Send beta feedback ↗</span></a></div><p class="platform"><span lang="zh-CN">Windows 10 / 11 x64 · 261.6 MB · 标准用户可安装</span><span lang="en">Windows 10 / 11 x64 · 261.6 MB · No administrator rights needed</span></p>
       </div>
-      <figure class="client-hero-figure"><img class="hero-shot" src="/brand/showcase-20261221/team-workbench-s74-2.png" width="1440" height="900" fetchpriority="high" alt="星云紫真实工作台：同一订单结算项目下大脑规划、主力开发与异构审计"><figcaption>真实 RC74 封存界面 · 中文离线示例会话（共同入口亦适用于 RC73，当前下载版本见上方清单）</figcaption></figure>
+      <figure class="client-hero-figure"><img class="hero-shot" src="/brand/showcase-20261221/team-workbench-s74-2.png" width="1440" height="900" fetchpriority="high" alt="星云紫真实工作台：同一订单结算项目下大脑规划、主力开发与异构审计"><figcaption><span lang="zh-CN">真实 RC74 封存界面 · 中文离线示例会话（当前下载版本见上方清单）</span><span lang="en">Archived RC74 interface with an offline sample conversation in Chinese. See the release above for the current version.</span></figcaption></figure>
     </section>
-    <section class="wrap beta"><div><p class="eyebrow">PUBLIC BETA / CO-CREATION</p><h2>开放内测，和我们一起打磨</h2><p>欢迎随时提问题、挑毛病或提新需求。我们会全力配合迭代，让大家都能用上最好的 AI 大模型、最开放的桌面客户端。</p></div><a class="button secondary" href="/console/support?category=client-beta&amp;version=rc62">提交内测反馈工单 ↗</a></section>
-    <section class="case-teaser wrap" aria-labelledby="case-heading"><div><p class="eyebrow">SHOWCASE / 07</p><h2 id="case-heading">不知道 AI 能帮你做什么？</h2><p>从霓虹街机、经营看板到跨厂商三角色组队。看看一句大白话怎么变成可操作的成品。</p><a class="button primary" href="/showcase">进入精品实战案例馆 →</a></div><div class="case-teaser-images"><a href="/showcase"><img src="/brand/showcase-20261221/neon.png" width="1600" height="1000" alt="NEON PULSE 可玩街机浏览器实拍" loading="lazy"></a><a href="/showcase?case=team"><img src="/brand/showcase-20261221/team-s74-2.png" width="1600" height="1000" alt="TEAM RELAY 订单回归沙盒浏览器实拍" loading="lazy"></a></div></section>
+    <section class="wrap beta"><div><p class="eyebrow">PUBLIC BETA / CO-CREATION</p><h2><span lang="zh-CN">开放内测，和我们一起打磨</span><span lang="en">Shape the public beta</span></h2><p><span lang="zh-CN">欢迎随时提问题、挑毛病或提新需求。我们会全力配合迭代，让大家都能用上最好的 AI 大模型、最开放的桌面客户端。</span><span lang="en">Report a problem, question a design decision or suggest a feature. Your feedback helps us bring powerful AI models to an open desktop workspace.</span></p></div><a class="button secondary" href="/console/support?category=client-beta&amp;version=rc62"><span lang="zh-CN">提交内测反馈工单 ↗</span><span lang="en">Send beta feedback ↗</span></a></section>
+    <section class="case-teaser wrap" aria-labelledby="case-heading"><div><p class="eyebrow">SHOWCASE / 07</p><h2 id="case-heading"><span lang="zh-CN">不知道 AI 能帮你做什么？</span><span lang="en">What can you build with AI?</span></h2><p><span lang="zh-CN">从霓虹街机、经营看板到跨厂商三角色组队。看看一句大白话怎么变成可操作的成品。</span><span lang="en">Try a neon arcade, a business dashboard or a cross-model team. See a plain-language idea become a working project.</span></p><a class="button primary" href="/showcase"><span lang="zh-CN">进入精品实战案例馆 →</span><span lang="en">Visit the showcase →</span></a></div><div class="case-teaser-images"><a href="/showcase"><img src="/brand/showcase-20261221/neon.png" width="1600" height="1000" alt="NEON PULSE 可玩街机浏览器实拍" loading="lazy"></a><a href="/showcase?case=team"><img src="/brand/showcase-20261221/team-s74-2.png" width="1600" height="1000" alt="TEAM RELAY 订单回归沙盒浏览器实拍" loading="lazy"></a></div></section>
     <section class="wrap features" id="features" aria-labelledby="features-title">
-      <div class="section-heading"><p class="eyebrow">NEBULA WORKSPACE</p><h2 id="features-title">一套本机工作台，完整的开发任务</h2><p>以下采用真实客户端封存界面与离线中文工程场景，非历史付费模型轨迹；示例账户、目录和余额不代表真实账户。在售模型、价格及余额以实时目录和实际账本为准。</p></div>
-      <article class="feature"><div class="copy"><span class="step">01 / 模型舱与画室</span><h3>旗舰模型，深度思考与创作</h3><p>现网 37 款模型目录，包括 19 款视觉、15 款纯文本与 3 款画室模型。能力与价格以实时目录为准。</p><p>模型舱支持按品牌分类、搜索及思考档位；配置向导提供常用 CLI 接入。</p><p class="fixture">模型舱展示已核对名称的离线示例目录，不代表在线模型数量。</p></div><a class="shot" href="/brand/showcase-20261221/team-models-s74-2.png"><img src="/brand/showcase-20261221/team-models-s74-2.png" width="1440" height="900" loading="lazy" alt="星云紫模型舱中文离线示例"></a></article>
-      <article class="feature"><div class="copy"><span class="step">02 / 三档权限</span><h3>先探讨，再动手；权限始终由你掌握</h3><p>只读先梳理需求，动手在工作区落地，全权模式下常规操作自动批准，高危操作仍单独确认。桌面截屏、键鼠、终端等能力受授权控制。</p><p>全局急停：<kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>.</kbd></p></div><a class="shot" href="/brand/showcase-20261221/team-permissions-s74-2.png"><img src="/brand/showcase-20261221/team-permissions-s74-2.png" width="1440" height="900" loading="lazy" alt="真实三档权限菜单"></a></article>
-      <article class="feature"><div class="copy"><span class="step">03 / 步骤与差异</span><h3>每一步都看得见，修改可以撤回</h3><p>实时任务步骤、当前执行动作与状态清晰呈现。通过文件差异和历史快照核查改动，也支持独立工作区并行。</p></div><a class="shot" href="/brand/showcase-20261221/team-workbench-s74-2.png"><img src="/brand/showcase-20261221/team-workbench-s74-2.png" width="1440" height="900" loading="lazy" alt="本地文件变更与任务执行轨迹"></a></article>
-      <article class="feature"><div class="copy"><span class="step">04 / 断点续跑</span><h3>不丢已有成果，从断点接着做</h3><p>保留完成的工具结果。遇到断流时，按实际账务契约恢复或明确确认新的有偿补跑，不静默重发新计费请求。</p></div><a class="shot" href="/brand/showcase-20261221/team-recovery-s74-2.png"><img src="/brand/showcase-20261221/team-recovery-s74-2.png" width="1440" height="900" loading="lazy" alt="中文离线断点续跑界面"></a></article>
-      <article class="feature"><div class="copy"><span class="step">05 / 研发工具链</span><h3>复杂 Web 全栈协议联调</h3><p>导入项目文件夹，打开终端，使用授权的 Chrome / Edge CDP 检查请求、响应、WebSocket 与 Source Map，辅助前端打包架构透视。</p><p>面向自有或获授权项目的安全研究与互操作性诊断，可按需配置本机工具链。</p></div><a class="shot" href="/brand/showcase-20261221/team-plan-s74-2.png"><img src="/brand/showcase-20261221/team-plan-s74-2.png" width="1440" height="900" loading="lazy" alt="真实工作台本地项目与只读工程方案"></a></article>
-      <article class="feature"><div class="copy"><span class="step">06 / 多代理与画室</span><h3>协作跑任务，独立创作空间</h3><p>单轮主代理与子代理分工，子代理默认继承当前主模型和思考强度，不自动降级。画室支持参考图、比例、画质与图像输出；本机精选连接器与敏感凭据隔离配合。</p><p>应用内更新验证签名与文件哈希。当前支持范围以客户端内实际配置为准。</p></div><a class="shot" href="/brand/showcase-20261221/team-studio-s74-2.png"><img src="/brand/showcase-20261221/team-studio-s74-2.png" width="1440" height="900" loading="lazy" alt="真实工作台画室界面"></a></article>
-      <article class="feature" id="multimodel-team"><div class="copy"><span class="step">07 / 跨厂商三角色组队</span><h3>一个本地项目，三个独立视角</h3><p>用 Claude 大脑只读规划，换 GPT 主力动手开发，再用 GLM 独立挑刺审计。用同项目多会话或同会话切模接力，文件始终留在本地项目。</p><p>勾选「找第二个模型挑刺互审」中的「对本会话的项目改动启用」，选择审阅模型和 1～3 轮；也可在预算舱按「想方案用 / 写代码用 / 总结打杂用」自动分工。</p><a class="button primary" href="/showcase?case=team">查看 TEAM RELAY 三模型组队实例 →</a></div><a class="shot" href="/brand/showcase-20261221/team-review-s74-2.png"><img src="/brand/showcase-20261221/team-review-s74-2.png" width="1440" height="900" loading="lazy" alt="真实高级协作挑刺互审面板"></a></article>
+      <div class="section-heading"><p class="eyebrow">NEBULA WORKSPACE</p><h2 id="features-title"><span lang="zh-CN">一套本机工作台，完整的开发任务</span><span lang="en">One local workspace for the whole project</span></h2><p><span lang="zh-CN">以下采用真实客户端封存界面与离线中文工程场景，非历史付费模型轨迹；示例账户、目录和余额不代表真实账户。在售模型、价格及余额以实时目录和实际账本为准。</span><span lang="en">Archived screens illustrate offline Chinese projects, not paid model calls. Sample accounts and balances are fictional. Check the live catalog and ledger for actual prices and balances.</span></p></div>
+      <article class="feature"><div class="copy"><span class="step"><span lang="zh-CN">01 / 模型舱与画室</span><span lang="en">01 / Models and studio</span></span><h3><span lang="zh-CN">旗舰模型，深度思考与创作</span><span lang="en">Reason, create and work with images</span></h3><p><span lang="zh-CN">现网 39 款公开模型目录：21 款视觉理解、15 款纯文本与 3 款画室生图模型。桌面项目会话开放 36 款对话模型 + 3 款画室模型，能力与价格以实时目录为准。</span><span lang="en">39 public models: 21 with vision, 15 text-only and 3 for image generation. Desktop projects offer 36 chat models + 3 studio models. See the live catalog for features and pricing.</span></p><p><span lang="zh-CN">模型舱支持按品牌分类、搜索及思考档位；配置向导提供常用 CLI 接入。</span><span lang="en">Browse by brand, search or choose reasoning effort. The setup wizard connects popular CLIs.</span></p><p class="fixture"><span lang="zh-CN">模型舱展示已核对名称的离线示例目录，不代表在线模型数量。</span><span lang="en">An offline catalog illustrates model names, not the live model count.</span></p></div><a class="shot" href="/brand/showcase-20261221/team-models-s74-2.png"><img src="/brand/showcase-20261221/team-models-s74-2.png" width="1440" height="900" loading="lazy" alt="星云紫模型舱中文离线示例"></a></article>
+      <article class="feature"><div class="copy"><span class="step"><span lang="zh-CN">02 / 三档权限</span><span lang="en">02 / Three permission levels</span></span><h3><span lang="zh-CN">先探讨，再动手；权限始终由你掌握</span><span lang="en">Plan first. Control what can run.</span></h3><p><span lang="zh-CN">只读先梳理需求，动手在工作区落地，全权模式下常规操作自动批准，高危操作仍单独确认。桌面截屏、键鼠、终端等能力受授权控制。</span><span lang="en">Discuss in read-only mode or allow workspace edits. Full access approves routine operations, but high-risk actions still need confirmation. Screen capture, input and terminals require authorization.</span></p><p><span lang="zh-CN">全局急停：</span><span lang="en">Emergency stop:</span><kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>.</kbd></p></div><a class="shot" href="/brand/showcase-20261221/team-permissions-s74-2.png"><img src="/brand/showcase-20261221/team-permissions-s74-2.png" width="1440" height="900" loading="lazy" alt="真实三档权限菜单"></a></article>
+      <article class="feature"><div class="copy"><span class="step"><span lang="zh-CN">03 / 步骤与差异</span><span lang="en">03 / Steps and diffs</span></span><h3><span lang="zh-CN">每一步都看得见，修改可以撤回</span><span lang="en">Inspect and undo edits</span></h3><p><span lang="zh-CN">实时任务步骤、当前执行动作与状态清晰呈现。通过文件差异和历史快照核查改动，也支持独立工作区并行。</span><span lang="en">Track actions and status. Compare diffs and snapshots, or work in parallel in separate workspaces.</span></p></div><a class="shot" href="/brand/showcase-20261221/team-workbench-s74-2.png"><img src="/brand/showcase-20261221/team-workbench-s74-2.png" width="1440" height="900" loading="lazy" alt="本地文件变更与任务执行轨迹"></a></article>
+      <article class="feature"><div class="copy"><span class="step"><span lang="zh-CN">04 / 断点续跑</span><span lang="en">04 / Recovery</span></span><h3><span lang="zh-CN">不丢已有成果，从断点接着做</span><span lang="en">Pick up where you left off</span></h3><p><span lang="zh-CN">保留完成的工具结果。遇到断流时，按实际账务契约恢复或明确确认新的有偿补跑，不静默重发新计费请求。</span><span lang="en">Keep completed tool results. Resume under the billing terms or explicitly confirm a new paid run after a disconnect. No silent paid retries.</span></p></div><a class="shot" href="/brand/showcase-20261221/team-recovery-s74-2.png"><img src="/brand/showcase-20261221/team-recovery-s74-2.png" width="1440" height="900" loading="lazy" alt="中文离线断点续跑界面"></a></article>
+      <article class="feature"><div class="copy"><span class="step"><span lang="zh-CN">05 / 研发工具链</span><span lang="en">05 / Developer tools</span></span><h3><span lang="zh-CN">复杂 Web 全栈协议联调</span><span lang="en">Debug full-stack web protocols</span></h3><p><span lang="zh-CN">导入项目文件夹，打开终端，使用授权的 Chrome / Edge CDP 检查请求、响应、WebSocket 与 Source Map，辅助前端打包架构透视。</span><span lang="en">Open a project folder and terminal. Inspect requests, responses, WebSockets, source maps and frontend bundles in authorized Chrome or Edge CDP sessions.</span></p><p><span lang="zh-CN">面向自有或获授权项目的安全研究与互操作性诊断，可按需配置本机工具链。</span><span lang="en">Configure local tools for security research and interoperability checks on projects you own or have permission to inspect.</span></p></div><a class="shot" href="/brand/showcase-20261221/team-plan-s74-2.png"><img src="/brand/showcase-20261221/team-plan-s74-2.png" width="1440" height="900" loading="lazy" alt="真实工作台本地项目与只读工程方案"></a></article>
+      <article class="feature"><div class="copy"><span class="step"><span lang="zh-CN">06 / 多代理与画室</span><span lang="en">06 / Agents and studio</span></span><h3><span lang="zh-CN">协作跑任务，独立创作空间</span><span lang="en">Delegate tasks. Create in the studio.</span></h3><p><span lang="zh-CN">单轮主代理与子代理分工，子代理默认继承当前主模型和思考强度，不自动降级。画室支持参考图、比例、画质与图像输出；本机精选连接器与敏感凭据隔离配合。</span><span lang="en">Subagents inherit the main model and reasoning effort by default without downgrading. The studio supports reference images, aspect ratios, quality controls and image output. Local connectors isolate credentials.</span></p><p><span lang="zh-CN">应用内更新验证签名与文件哈希。当前支持范围以客户端内实际配置为准。</span><span lang="en">Updates verify signatures and file hashes. See your installed configuration for current support.</span></p></div><a class="shot" href="/brand/showcase-20261221/team-studio-s74-2.png"><img src="/brand/showcase-20261221/team-studio-s74-2.png" width="1440" height="900" loading="lazy" alt="真实工作台画室界面"></a></article>
+      <article class="feature" id="multimodel-team"><div class="copy"><span class="step"><span lang="zh-CN">07 / 跨厂商三角色组队</span><span lang="en">07 / Cross-model team</span></span><h3><span lang="zh-CN">一个本地项目，三个独立视角</span><span lang="en">One local project, three perspectives</span></h3><p><span lang="zh-CN">用 Claude 大脑只读规划，换 GPT 主力动手开发，再用 GLM 独立挑刺审计。用同项目多会话或同会话切模接力，文件始终留在本地项目。</span><span lang="en">Plan with Claude in read-only mode, implement with GPT and review with GLM. Switch models in a chat or open several chats in the same local project.</span></p><p><span lang="zh-CN">勾选「找第二个模型挑刺互审」中的「对本会话的项目改动启用」，选择审阅模型和 1～3 轮；也可在预算舱按「想方案用 / 写代码用 / 总结打杂用」自动分工。</span><span lang="en">Enable second-model review for project changes, choose a reviewer and select 1 to 3 rounds. Or assign separate models for planning, coding and summaries in the budget panel.</span></p><a class="button primary" href="/showcase?case=team"><span lang="zh-CN">查看 TEAM RELAY 三模型组队实例 →</span><span lang="en">Explore TEAM RELAY →</span></a></div><a class="shot" href="/brand/showcase-20261221/team-review-s74-2.png"><img src="/brand/showcase-20261221/team-review-s74-2.png" width="1440" height="900" loading="lazy" alt="真实高级协作挑刺互审面板"></a></article>
     </section>
-    <section class="downloads" id="downloads" aria-labelledby="download-title"><div class="wrap downloads-inner"><div><p class="eyebrow">WINDOWS / RC73</p><h2 id="download-title">下载主力推荐 Windows 桌面旗舰版</h2><p>用 ZTAPI 账号登录、API 令牌直连，或连接你的本机 / 局域网模型。</p><a class="button primary" href="https://4007875200.cdn.123clouddisk.com/4007875200/%E8%87%AA%E7%94%A8%E7%A9%BA%E9%97%B4/ztapi-client/ZTAPI-Workbench-Windows-rc73-94b04b6c.zip">下载 Windows ZIP（123 云盘）</a>
-      <ul class="download-links"><li><a href="/client/artifacts/windows/676e1b9949770d55751350ff680efedb1abd4d502ded3c6756862c1cfae66bcc/ZTAPI-Workbench-Windows-rc73-94b04b6c.zip">香港源站 ZIP</a></li><li><a href="/client/artifacts/windows/676e1b9949770d55751350ff680efedb1abd4d502ded3c6756862c1cfae66bcc/ZTAPI-Workbench-rc73-opencode-94b04b6c.exe">香港源站 EXE</a></li><li><a href="/client/artifacts/windows/676e1b9949770d55751350ff680efedb1abd4d502ded3c6756862c1cfae66bcc/download.html?lang=zh-CN">下载指南</a></li></ul>
-      <details><summary>校验值与 macOS 旧版</summary><p>Windows ZIP SHA-256 <code>87b22118c2cc72295adb0f9c99cd153486036af2c10ebb120c1bbc8e103ad2f3</code></p><p>Windows EXE SHA-256 <code>676e1b9949770d55751350ff680efedb1abd4d502ded3c6756862c1cfae66bcc</code></p><p>macOS Apple Silicon RC40：<a href="https://4007875200.cdn.123clouddisk.com/4007875200/ztapi-client/ZTAPI-Workbench-rc40-macos-b4f385cd-arm64.dmg">123 云盘</a> · <a href="/client/artifacts/macos/arm64/b4f385cd2a310cba1518a9d5ea6c06c4c307766b4edad3255421314dbde09df4/ZTAPI-Workbench-rc40-macos-b4f385cd-arm64.dmg">香港源站</a> · <a href="/client/artifacts/macos/arm64/b4f385cd2a310cba1518a9d5ea6c06c4c307766b4edad3255421314dbde09df4/download.html?lang=zh-CN">下载指南</a> · <a href="/client/artifacts/macos/arm64/b4f385cd2a310cba1518a9d5ea6c06c4c307766b4edad3255421314dbde09df4/open-source.html">开源声明</a></p></details></div><a class="shot" href="/brand/showcase-20261221/team-workbench-s74-2.png"><img src="/brand/showcase-20261221/team-workbench-s74-2.png" width="1440" height="900" loading="lazy" alt="桌面工作台中文工程场景"></a></div></section>
-    <footer class="wrap client-bottom"><div><p class="eyebrow">PUBLIC BETA / RC73</p><h2>遇到问题，欢迎直接告诉我们</h2><p>复制客户端 5 行脱敏诊断信息，粘贴进内测反馈工单。未登录时先登录再回到工单。</p></div><a class="button secondary" href="/console/support?category=client-beta&amp;version=rc62">提交内测反馈工单 ↗</a></footer>
+    <section class="downloads" id="downloads" aria-labelledby="download-title"><div class="wrap downloads-inner"><div><p class="eyebrow">WINDOWS / RC78</p><h2 id="download-title"><span lang="zh-CN">下载主力推荐 Windows 桌面旗舰版</span><span lang="en">Download Workbench for Windows</span></h2><p><span lang="zh-CN">用 ZTAPI 账号登录、API 令牌直连，或连接你的本机 / 局域网模型。</span><span lang="en">Sign in with ZTAPI, connect via an API token or use a local or LAN model.</span></p><p><span lang="zh-CN">RC78 新增：全界面新手引导和更易懂的中文提示。连接 GitHub / Gitee 私仓时，可一键打开预选权限的令牌创建页。双模型协作提供「同台 PK」和「互相挑刺」两张引导卡，插件面板改为三栏布局，工具按级别收纳。</span><span lang="en">RC78 adds onboarding and clearer Chinese guidance. Open GitHub or Gitee token setup with permissions preselected for private repositories. Two cards introduce side-by-side comparison and peer review. The plugin panel organizes tools by level in three columns.</span></p><p><span lang="zh-CN">RC77 新增：通过 GitHub 或 Gitee 私有仓库同步代码，让端到端加密的对话在多台设备间接续。使用临时设备时，可开启清场模式。</span><span lang="en">RC77 introduced private GitHub or Gitee repository sync for code and end-to-end encrypted conversations across devices. Enable cleanup mode on temporary devices.</span></p><a class="button primary" href="https://4007875200.cdn.123clouddisk.com/4007875200/%E8%87%AA%E7%94%A8%E7%A9%BA%E9%97%B4/ztapi-client/ZTAPI-Workbench-Windows-rc78-bc148a33.zip"><span lang="zh-CN">下载 Windows ZIP（123 云盘）</span><span lang="en">Windows ZIP (123 Cloud)</span></a>
+      <ul class="download-links"><li><a href="/client/artifacts/windows/2e5c1e763eb9f51691e9dacb5da1e62371905029e1822d5e2d445f4ad72a02ef/ZTAPI-Workbench-Windows-rc78-bc148a33.zip"><span lang="zh-CN">香港源站 ZIP</span><span lang="en">Hong Kong ZIP</span></a></li><li><a href="/client/artifacts/windows/2e5c1e763eb9f51691e9dacb5da1e62371905029e1822d5e2d445f4ad72a02ef/ZTAPI-Workbench-rc78-opencode-bc148a33.exe"><span lang="zh-CN">香港源站 EXE</span><span lang="en">Hong Kong EXE</span></a></li><li><a href="/client/artifacts/windows/2e5c1e763eb9f51691e9dacb5da1e62371905029e1822d5e2d445f4ad72a02ef/download.html?lang=zh-CN"><span lang="zh-CN">下载指南</span><span lang="en">Download guide</span></a></li></ul>
+      <details><summary><span lang="zh-CN">校验值与 macOS 旧版</span><span lang="en">Checksums and earlier macOS release</span></summary><p><span lang="zh-CN">Windows ZIP（261,698,742 字节） SHA-256 </span><span lang="en">Windows ZIP (261,698,742 bytes) SHA-256 </span><code>8fc179014ad9f62b57ebc42fb5d64cf85193319880026210d3caffed14779634</code></p><p><span lang="zh-CN">Windows EXE（261,698,560 字节） SHA-256 </span><span lang="en">Windows EXE (261,698,560 bytes) SHA-256 </span><code>2e5c1e763eb9f51691e9dacb5da1e62371905029e1822d5e2d445f4ad72a02ef</code></p><p>macOS Apple Silicon RC40：<a href="https://4007875200.cdn.123clouddisk.com/4007875200/ztapi-client/ZTAPI-Workbench-rc40-macos-b4f385cd-arm64.dmg"><span lang="zh-CN">123 云盘</span><span lang="en">123 Cloud</span></a> · <a href="/client/artifacts/macos/arm64/b4f385cd2a310cba1518a9d5ea6c06c4c307766b4edad3255421314dbde09df4/ZTAPI-Workbench-rc40-macos-b4f385cd-arm64.dmg"><span lang="zh-CN">香港源站</span><span lang="en">Hong Kong mirror</span></a> · <a href="/client/artifacts/macos/arm64/b4f385cd2a310cba1518a9d5ea6c06c4c307766b4edad3255421314dbde09df4/download.html?lang=zh-CN"><span lang="zh-CN">下载指南</span><span lang="en">Download guide</span></a> · <a href="/client/artifacts/macos/arm64/b4f385cd2a310cba1518a9d5ea6c06c4c307766b4edad3255421314dbde09df4/open-source.html"><span lang="zh-CN">开源声明</span><span lang="en">Open-source notices</span></a></p></details></div><a class="shot" href="/brand/showcase-20261221/team-workbench-s74-2.png"><img src="/brand/showcase-20261221/team-workbench-s74-2.png" width="1440" height="900" loading="lazy" alt="桌面工作台中文工程场景"></a></div></section>
+    <footer class="wrap client-bottom"><div><p class="eyebrow">PUBLIC BETA / RC78</p><h2><span lang="zh-CN">遇到问题，欢迎直接告诉我们</span><span lang="en">Questions or suggestions?</span></h2><p><span lang="zh-CN">复制客户端 5 行脱敏诊断信息，粘贴进内测反馈工单。未登录时先登录再回到工单。</span><span lang="en">Copy the five redacted diagnostic lines from Workbench into your feedback ticket. Sign in if prompted to return to the ticket.</span></p></div><a class="button secondary" href="/console/support?category=client-beta&amp;version=rc62"><span lang="zh-CN">提交内测反馈工单 ↗</span><span lang="en">Send beta feedback ↗</span></a></footer>
   </main>
   <script defer src="/brand/showcase-20261221/client.js"></script>
-  <script defer src="/client/download-feedback-94b04b6c5000.js"></script>
+  <script defer src="/client/download-feedback-bc148a335500.js"></script>
 </body>
 </html>

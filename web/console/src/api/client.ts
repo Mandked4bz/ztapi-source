@@ -138,10 +138,26 @@ export function bootstrapPortalHandoff() {
   return true;
 }
 
-export function initializeAuthSession(): Promise<AuthSessionData> {
+const SESSION_HINT = 'ztapi.auth.has_session';
+
+function hasSessionHint() {
+  try { return window.localStorage.getItem(SESSION_HINT) === '1'; }
+  catch { return false; }
+}
+
+function rememberSession(present: boolean) {
+  try {
+    if (present) window.localStorage.setItem(SESSION_HINT, '1');
+    else window.localStorage.removeItem(SESSION_HINT);
+  } catch { /* Private storage is optional; protected routes still probe the cookie. */ }
+}
+
+// null means "not probed", not a rejected or expired session.
+export function initializeAuthSession(): Promise<AuthSessionData | null> {
   if (portalBootstrap !== null) return portalBootstrap;
   if (portalHandoffLoginRequired()) return Promise.reject(new AuthClientError('unauthorized', 401));
-  if (memorySession?.ephemeral === true) return Promise.resolve(memorySession);
+  if (memorySession !== null) return Promise.resolve(memorySession);
+  if (!refreshAttempt && storedPortalUser() === undefined && !hasSessionHint()) return Promise.resolve(null);
   return refreshSession();
 }
 
@@ -545,6 +561,12 @@ export function refreshSession(): Promise<AuthSessionData> {
       { method: 'POST', signal: controller.signal, headers },
     ),
   )
+    .catch((error: unknown) => {
+      // Only a real server rejection may remove the persistent account hint.
+      if (generation === sessionGeneration && !portal && error instanceof AuthClientError &&
+          error.status === 401 && error.kind === 'unauthorized') rememberSession(false);
+      throw error;
+    })
     .then((session) => {
       if ((expectedUser !== undefined && session.user.id !== expectedUser) || (portal && session.ephemeral !== true)) {
         throw new AuthClientError('unauthorized', 401);
@@ -555,6 +577,7 @@ export function refreshSession(): Promise<AuthSessionData> {
         memorySession = session;
         memorySessionIssuedAt = Date.now();
         persistPortalSession(session);
+        if (!portal && session.ephemeral !== true) rememberSession(true);
         requirePortalLogin(false);
         notifyAuthListeners();
       }
@@ -609,6 +632,7 @@ async function submitCredentials(
       throw new AuthClientError('unauthorized');
     }
 
+    if (session.ephemeral !== true) rememberSession(true);
     setAuthSession(session);
     return session;
   });
@@ -627,6 +651,9 @@ export function logoutSession(): Promise<void> {
     return logoutPromise;
   }
 
+  if (!memorySession?.ephemeral && storedPortalUser() === undefined && !portalHandoffLoginRequired()) {
+    rememberSession(false);
+  }
   clearAuthSession();
 
   const request = queueAuthMutation(() =>

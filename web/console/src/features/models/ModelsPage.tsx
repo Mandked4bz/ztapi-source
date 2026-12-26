@@ -111,6 +111,7 @@ export function ModelsPage() {
   const [quotaPerUnit, setQuotaPerUnit] = useState<number | null>(null);
   const [displayRate, setDisplayRate] = useState<number | undefined>();
   const [displayReference, setDisplayReference] = useState<DisplayFXReference>();
+  const [dualBonus, setDualBonus] = useState(false);
   const { display, setCurrency } = usePriceDisplay(displayRate, displayReference);
   const [status, setStatus] = useState<'loading' | 'ready' | 'error'>('loading');
 
@@ -139,6 +140,7 @@ export function ModelsPage() {
           setQuotaPerUnit(statusValue.quota_per_unit);
           setDisplayRate(statusValue.usd_exchange_rate);
           setDisplayReference(statusValue.display_fx);
+          setDualBonus(statusValue.alipay_topup_cny_per_u !== undefined && statusValue.alipay_topup_bonus_divisor === 20);
           setStatus('ready');
         }
       })
@@ -241,7 +243,9 @@ export function ModelsPage() {
             <strong>{t('逐项查看实际售价与官网参考')}</strong>
             <span>
               {t('售价以当前公开目录为准；不同规格、阶梯和缓存分别计价，不承诺全站统一折扣。')}{' '}
-              {t('所有公示单价均未计入充值赠金；使用 USDT 自动充值额外获赠 5% 可用额度。')}
+              {dualBonus
+                ? t('所有公示单价均未计入充值赠金；支付宝扫码直充与 USDT 自动充值均额外获赠 5% 可用额度。')
+                : t('所有公示单价均未计入充值赠金；使用 USDT 自动充值额外获赠 5% 可用额度。')}
             </span>
           </aside>
           <PriceCurrencyControl display={display} onChange={setCurrency} />
