@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
-  "release_commit": "44a1c19782b085ce935c2e2859a12f5c0c4a2974",
+  "release_commit": "f5de1187058c5a50787bd1bd7cd048b434cf0ca2",
   "source_repository": "https://github.com/Mandked4bz/ztapi-source",
-  "source_tag": "production-44a1c19782b085ce935c2e2859a12f5c0c4a2974",
+  "source_tag": "production-f5de1187058c5a50787bd1bd7cd048b434cf0ca2",
   "files": [
     {
       "path": ".dockerignore",
@@ -51,7 +51,7 @@
     },
     {
       "path": "MODIFICATIONS.md",
-      "sha256": "cb7c213b79e9fa1a3ee81ce930294b817265a29fe551d8a6a5494e3e996711fa",
+      "sha256": "1d9e6b0fc81e7fc45f961ad3ab8b79bbad0597053f595e26d1d352feb8f4e266",
       "size": 695
     },
     {
@@ -66,7 +66,7 @@
     },
     {
       "path": "SOURCE-OFFER.md",
-      "sha256": "c29091b25124320167c31c98c0724bf2fc6df2615d30028d54463ffda88a05a4",
+      "sha256": "71152c92636c84eb05964e236ca48112d02c498d0710ad9c1c394dd35a296259",
       "size": 945
     },
     {
@@ -4836,13 +4836,13 @@
     },
     {
       "path": "server/model/ztapi_xcloud_haiku_rounding.go",
-      "sha256": "528ba4069354e3ef45e5e2cd10998255cf15eefb4d5b705b2aa6ccb6c38e1ac5",
-      "size": 5812
+      "sha256": "026fac58f842078c9a7d2ab7e586e63fb2e224bb1ea9377798fa9c6cc2d3bde8",
+      "size": 6048
     },
     {
       "path": "server/model/ztapi_xcloud_haiku_rounding_test.go",
-      "sha256": "e7acfbdc6902dbfc30a535d3be44775f1ad20f7204dd72b53aa07829d2bc41d8",
-      "size": 6996
+      "sha256": "2d9100f11451ea93349efd5549b7a6e81f683e1994b341ab487583f8d46a5ef8",
+      "size": 9397
     },
     {
       "path": "server/model/ztapi_xcloud_identity_20261128.go",

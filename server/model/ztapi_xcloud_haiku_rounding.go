@@ -70,9 +70,13 @@ func haikuExactRoundingPass(s ZTAPIRequestSettlement, w xcloudSampleRequest) boo
 		cash = cash.Add(quotes[0].CashRates[d.Dimension].Mul(decimal.NewFromInt(n)))
 		booked += d.ChargedQuota
 	}
-	return booked == s.ChargedQuota && exact.Round(0).Equal(decimal.NewFromInt(booked)) &&
-		cash.Round(0).Equal(decimal.NewFromInt(w.CashMicroU)) &&
-		exact.Mul(eleven).GreaterThanOrEqual(decimal.NewFromInt(w.CashMicroU).Mul(seven))
+	// Compare like with like: exact prices on both sides, then the actual
+	// integer cash floor. Rounding must never excuse an unexplained debit.
+	charged, debited := decimal.NewFromInt(booked), decimal.NewFromInt(w.CashMicroU)
+	return booked == s.ChargedQuota && exact.Round(0).Equal(charged) &&
+		cash.Round(0).Equal(debited) &&
+		exact.Mul(eleven).GreaterThanOrEqual(cash.Mul(seven)) &&
+		charged.Mul(decimal.NewFromInt(18)).GreaterThanOrEqual(debited.Mul(eleven))
 }
 
 // Caller holds the credential-specific route lock. Corroborate the only
