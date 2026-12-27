@@ -415,6 +415,12 @@ func newM2MediaFixtureWithMarket(t *testing.T, target m2MediaRoute, setup func(*
 				seedWorkbenchRouterPublicTariff(t, db, v.channel, v.source, v.public, true)
 				pub, err = model.GetZTAPIRuntimePublication(v.public)
 				require.NoError(t, err)
+			case v.source == "kimi-k3":
+				pub = publishM2MediaTariff(t, db, v, 0, 1765, 1986, 14, 6)
+			case v.source == "kimi-k3.1-pro":
+				pub = publishM2MediaTariff(t, db, v, 0, 1674, 1929, 2, 1)
+			case v.source == "gpt-5.6-luna" && v.imageBound == 0:
+				pub = publishM2MediaTariff(t, db, v, 0, 1618, 1872, 53, 35)
 			case v.public == m2OpusRoute.public:
 				pub = publishM2MediaTariff(t, db, v, 0, 1659, 1914, 13, 2)
 			default:
@@ -499,6 +505,14 @@ func publishM2MediaTariff(t *testing.T, db *gorm.DB, v m2MediaRoute, configID in
 			// RC70 uses the genuine B-tier config identities when exercising
 			// either newly text-only GPT route with the local supplier fixture.
 			switch v.source {
+			case "kimi-k3":
+				cfg.ID = 32
+			case "kimi-k3.1-pro":
+				cfg.ID = 161
+			case "gpt-5.6-luna":
+				if priceVersion == 35 {
+					cfg.ID = 81
+				}
 			case "gpt-6-luna":
 				cfg.ID = 135
 			case "gpt-6.2-astra":
@@ -508,7 +522,13 @@ func publishM2MediaTariff(t *testing.T, db *gorm.DB, v m2MediaRoute, configID in
 				return err
 			}
 		}
-		price, err := m2PriceSource(v, cfg.ID, now, priceVersion)
+		var price model.ZTAPIModelPriceSource
+		var err error
+		if v.source == "gpt-5.6-luna" && priceVersion == 35 {
+			price = seedYunxinLunaRetail(t, tx)
+		} else {
+			price, err = m2PriceSource(v, cfg.ID, now, priceVersion)
+		}
 		if err != nil {
 			return err
 		}
@@ -581,7 +601,9 @@ func publishM2MediaTariff(t *testing.T, db *gorm.DB, v m2MediaRoute, configID in
 
 func m2PriceSource(v m2MediaRoute, configID int, now int64, priceVersion uint64) (model.ZTAPIModelPriceSource, error) {
 	switch v.source {
-	case "gpt-6-luna", "gpt-6.2-astra":
+	case "kimi-k3":
+		return model.BuildZTAPIYunxinKimiK3CacheSource20261219(1)
+	case "gpt-6-luna", "gpt-6.2-astra", "kimi-k3.1-pro":
 		return model.BuildZTAPIYunxinBTierPriceSource20261210(v.source, configID, 1)
 	case "kimi-k2.5":
 		input, output := "6", "12"

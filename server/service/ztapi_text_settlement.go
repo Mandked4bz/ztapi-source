@@ -84,7 +84,24 @@ func postZTAPIDurableTextQuota(c *gin.Context, info *relaycommon.RelayInfo, usag
 		_ = pendZTAPIBilling(info, usage, []string{"charge_calculation_invalid"}, auditCheck)
 		return true
 	}
+	if info.ZTAPIUsageLastSnapshot["yunxin_k3_omitted_write"] != 0 && !yunxinK3OmittedWriteProfitable(&snapshot, channel, check, quota, info.ZTAPIUsageLastSnapshot) {
+		auditCheck.Pending = true
+		_ = pendZTAPIBilling(info, usage, []string{"yunxin_cache_cost_unverified"}, auditCheck)
+		return true
+	}
+	var included *model.ZTAPIYunxinIncludedCost
+	if info.ZTAPIUsageLastSnapshot["yunxin_auto_write"] > 0 {
+		included = yunxinIncludedCost(&snapshot, channel, check, quota, info.ZTAPIUsageLastSnapshot, tier, selected)
+		if included == nil {
+			auditCheck.Pending = true
+			_ = pendZTAPIBilling(info, usage, []string{"yunxin_cache_cost_unverified"}, auditCheck)
+			return true
+		}
+	}
 	rawUsage, err := marshalZTAPIBillingUsageWithSearchProof(info, usage, &auditCheck, auditReasons, inlineSearchProof)
+	if err == nil && included != nil {
+		rawUsage, err = attachYunxinIncludedCost(rawUsage, included)
+	}
 	if err != nil {
 		return true
 	}

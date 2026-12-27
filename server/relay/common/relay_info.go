@@ -207,6 +207,7 @@ type RelayInfo struct {
 	*ClaudeConvertInfo
 	ZTAPIMetering              *ZTAPIMeteringEvidence
 	ZTAPIUsageLastSnapshot     map[string]int64
+	ZTAPIYunxinCachePath       string
 	ZTAPIResponsesReceiptDrain *ZTAPIResponsesReceiptDrain
 	*RerankerInfo
 	*ResponsesUsageInfo

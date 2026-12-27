@@ -522,6 +522,9 @@ func doRequest(c *gin.Context, req *http.Request, info *common.RelayInfo) (*http
 	}
 	req = req.WithContext(c.Request.Context())
 	workbench := service.IsZTAPIWorkbenchRelay(c)
+	if err := checkYunxinCacheWire(req, info); err != nil {
+		return nil, err
+	}
 	qianxing := isQianxingTextTransport(req)
 	safeReplay := info != nil && info.ChannelMeta != nil && service.ZTAPIQianxingSafeReplay(req, info.ChannelId)
 	if qianxing {
@@ -687,6 +690,15 @@ func doRequest(c *gin.Context, req *http.Request, info *common.RelayInfo) (*http
 		return nil, errors.New("resp is nil")
 	}
 	healthAttempt.WrapResponse(resp)
+	if info != nil && info.ZTAPIYunxinCachePath == "/hub/v1/responses" {
+		// The automatic 30m contract does not permit an additional Msh write split.
+		for name := range resp.Header {
+			if strings.HasPrefix(strings.ToLower(name), "msh-usage-cache-write-tokens-") {
+				common.RecordZTAPIUsageIntegrityFailure(c, info, "usage_unsupported_cache_field")
+				break
+			}
+		}
+	}
 	if err := service.ObserveZTAPIBillingResponse(info, resp); err != nil {
 		_ = resp.Body.Close()
 		return nil, types.NewError(err, types.ErrorCodeDoRequestFailed, types.ErrOptionWithSkipRetry())
