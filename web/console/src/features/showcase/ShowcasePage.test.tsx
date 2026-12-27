@@ -16,11 +16,12 @@ afterEach(() => { cleanup(); localStorage.clear(); });
 function mount() { return render(<MemoryRouter><LocaleProvider><ShowcasePage /></LocaleProvider></MemoryRouter>); }
 
 describe('ShowcasePage', () => {
-  it('lists seven actual demo links, filters, and opens the three acts', () => {
+  it('lists eight actual demo links with SUBTRACK featured first, filters, and opens the three acts', () => {
     mount();
-    expect(screen.getAllByRole('button', { name: /^查看案例/ })).toHaveLength(7);
-    expect(screen.getAllByRole('button', { name: /^查看案例/ })[0]).toHaveAttribute('data-case', 'team');
-    expect(screen.getByText('ZTAPI WORKBENCH / RC78')).toBeVisible();
+    expect(screen.getAllByRole('button', { name: /^查看案例/ })).toHaveLength(8);
+    expect(screen.getAllByRole('button', { name: /^查看案例/ })[0]).toHaveAttribute('data-case', 'subtrack');
+    expect(screen.getAllByRole('button', { name: /^查看案例/ })[1]).toHaveAttribute('data-case', 'team');
+    expect(screen.getByText('ZTAPI WORKBENCH / RC81')).toBeVisible();
     fireEvent.click(screen.getByRole('button', { name: '办公与表格' }));
     expect(screen.getAllByRole('button', { name: /^查看案例/ })).toHaveLength(1);
     fireEvent.click(screen.getByRole('button', { name: '查看案例 LOCAL LEDGER' }));
@@ -35,6 +36,24 @@ describe('ShowcasePage', () => {
     expect(frame).toHaveAttribute('srcdoc', sandboxDocument('ledger', 'zh'));
     fireEvent.click(screen.getByRole('button', { name: '关闭案例' }));
     expect(screen.queryByRole('dialog')).toBeNull();
+  });
+  it('runs the interactive SUBTRACK Opus 5.6 UI + GPT-6.3 Astra relay demo live', () => {
+    const url = window.location.href;
+    window.history.replaceState(null, '', '/showcase?case=subtrack');
+    try {
+      render(<MemoryRouter><LocaleProvider><ShowcasePage standalone /></LocaleProvider></MemoryRouter>);
+      expect(screen.getByRole('heading', { name: /Opus 5\.6 先画高颜值界面/, level: 2 })).toBeVisible();
+      fireEvent.click(screen.getByRole('button', { name: '在线互动试玩' }));
+      expect(screen.getByTestId('subtrack-monthly')).toHaveTextContent('¥237');
+      expect(screen.getByTestId('subtrack-saved')).toHaveTextContent('¥120');
+      fireEvent.click(screen.getByRole('switch', { name: '切换自动续费 腾讯视频 VIP' }));
+      expect(screen.getByTestId('subtrack-monthly')).toHaveTextContent('¥207');
+      expect(screen.getByTestId('subtrack-saved')).toHaveTextContent('¥480');
+      fireEvent.click(screen.getByRole('button', { name: '+ 新增一笔 ¥48 订阅' }));
+      expect(screen.getByTestId('subtrack-monthly')).toHaveTextContent('¥255');
+    } finally {
+      window.history.replaceState(null, '', url);
+    }
   });
   it('shows accurate model-role entries and the seventh case in both languages', () => {
     mount();

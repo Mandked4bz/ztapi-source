@@ -5,6 +5,7 @@ import { useLocale } from '../../i18n/locale';
 import { usePublicPageMeta } from '../../utils/pageMeta';
 import { showcaseCases, type ShowcaseCase } from './cases';
 import { sandboxDocument } from './sandbox';
+import { SubtrackDemo } from './SubtrackDemo';
 import './showcase.css';
 
 const base = '/brand/showcase-20261221/';
@@ -54,13 +55,13 @@ function CaseDetail({ item, dismiss }: { item: ShowcaseCase; dismiss: () => void
         <span className="case-act__number">02</span><div><h3>{zh ? '第二幕 · AI 追问与执行轨迹' : 'Act 2 · Questions and execution'}</h3>
           <div className="case-detail__columns"><div><h4>{zh ? '先探讨 · 只读' : 'Discuss · read-only'}</h4><ol className="case-questions">{item.questions.map((question) => <li key={question.en}>{pick(question)}</li>)}</ol></div>
           <div><h4>{zh ? '再动手 · 参考执行路径' : 'Build · reference workflow'}</h4><ol className="case-trace">{item.steps.map((step, i) => <li key={step.en}><span>{String(i + 1).padStart(2, '0')}</span>{pick(step)}</li>)}</ol></div></div>
-          <figure className="case-client-proof"><img src={`${base}team-workbench-s74-2.png`} alt={zh ? '真实客户端跨模型接力中文离线场景' : 'Actual client interface with an illustrative cross-model workflow'} loading="lazy"/><figcaption>{zh ? '真实客户端界面，中文离线示例会话，非原始历史模型轨迹。' : 'Actual client interface with an illustrative offline conversation, not a historical model trace.'}</figcaption></figure>
+          <figure className="case-client-proof"><img src={`${base}${item.id === 'subtrack' ? 'subtrack-workbench.png' : 'team-workbench-s74-2.png'}`} alt={item.id === 'subtrack' ? (zh ? 'RC81 真实客户端 Opus 5.6 静态界面与 GPT-6.3 Astra 同会话接力场景' : 'Actual RC81 Workbench capture showing Opus 5.6 static UI handoff to GPT-6.3 Astra') : (zh ? '真实客户端跨模型接力中文离线场景' : 'Actual client interface with an illustrative cross-model workflow')} loading="lazy"/><figcaption>{item.id === 'subtrack' ? (zh ? 'RC81 真实客户端三栏同框：右侧为 Opus 5.6 亲手绘出的静态预览，中间为其留下的 DOM 交接接口，底部原地切换 GPT-6.3 Astra 编写全套 JS 功能。' : 'Actual RC81 Workbench three-column capture: Opus 5.6 static preview on the right, DOM handoff hooks in the center, and GPT-6.3 Astra queued below to wire JS logic.') : (zh ? '真实客户端界面，中文离线示例会话，非原始历史模型轨迹。' : 'Actual client interface with an illustrative offline conversation, not a historical model trace.')}</figcaption></figure>
           <p className="case-reference"><code>{item.model}</code> · {pick(item.reference)}</p>
         </div>
       </section>
       <section className="case-act">
         <span className="case-act__number">03</span><div><h3>{zh ? '第三幕 · 落地成品' : 'Act 3 · The result'}</h3><p>{pick(item.outcome)}</p>
-          {play ? <iframe className="case-sandbox" title={`${item.name} ${zh ? '离线沙盒' : 'offline sandbox'}`} srcDoc={sandboxDocument(item.id, zh ? 'zh' : 'en')} sandbox="allow-scripts allow-downloads" referrerPolicy="no-referrer" /> : <img className="case-result" src={imageOf(item.id)} alt={`${item.name} ${zh ? '浏览器实拍' : 'browser capture'}`} />}
+          {play ? (item.id === 'subtrack' ? <SubtrackDemo locale={zh ? 'zh' : 'en'} /> : <iframe className="case-sandbox" title={`${item.name} ${zh ? '离线沙盒' : 'offline sandbox'}`} srcDoc={sandboxDocument(item.id, zh ? 'zh' : 'en')} sandbox="allow-scripts allow-downloads" referrerPolicy="no-referrer" />) : <img className="case-result" src={imageOf(item.id)} alt={`${item.name} ${zh ? '浏览器实拍' : 'browser capture'}`} />}
           {item.interactive && <button className="button-link button-link--primary case-play" type="button" onClick={() => setPlay(!play)}>{play ? <X size={16} /> : <Play size={16} />}{play ? (zh ? '关闭试玩' : 'Close demo') : (zh ? '在线互动试玩' : 'Try the interactive demo')}</button>}
           <p className="case-disclaimer">{zh ? '离线复现 · 使用示例数据，不调用付费模型、不读取本机文件。' : 'Offline reproduction · sample data only, no model calls or local file access.'}</p>
         </div>
@@ -76,14 +77,16 @@ export function ShowcasePage({ standalone = false }: { standalone?: boolean } = 
   const pick = (pair: Pair) => zh ? pair.zh : pair.en;
   const [category, setCategory] = useState('all');
   const [selected, setSelected] = useState<ShowcaseCase | null>(() => showcaseCases.find(item => item.id === new URLSearchParams(window.location.search).get('case')) ?? null);
+  const subtrackCase = showcaseCases.find(item => item.id === 'subtrack') ?? showcaseCases[showcaseCases.length - 1];
+  const teamCase = showcaseCases.find(item => item.id === 'team') ?? showcaseCases[6];
   usePublicPageMeta({
     title: zh ? 'ZTAPI 精品实战案例馆 | 从一句话到成品' : 'ZTAPI Showcase | From an idea to a working project',
-    description: zh ? '七个可运行的离线实战复现，从 AI 追问到本机开发与跨厂商多模型组队。' : 'Seven working offline demos, from AI clarification to local development and cross-model teamwork.',
+    description: zh ? '八个可运行的离线实战复现，涵盖 Opus 5.6 审美界面与 GPT-6.3 Astra 编码接力、本机开发及跨厂商组队。' : 'Eight working offline demos, featuring Opus 5.6 UI design + GPT-6.3 Astra coding relay, local development and cross-model teamwork.',
     canonicalPath: '/showcase', image: `https://ztapi.vip${base}ztapi-showcase-og-s74-2.png`,
     imageAlt: zh ? 'ZTAPI 实战案例馆的真实浏览器复现画面' : 'Browser captures of working ZTAPI showcase demos',
   });
   const filtered = category === 'all'
-    ? [...showcaseCases.filter(item => item.id === 'team'), ...showcaseCases.filter(item => item.id !== 'team')]
+    ? [subtrackCase, teamCase, ...showcaseCases.filter(item => item.id !== 'subtrack' && item.id !== 'team')]
     : showcaseCases.filter(item => item.id === category);
   return <div className="showcase-page"><PublicHeader documentNavigation={standalone} />
     <main>
@@ -91,10 +94,10 @@ export function ShowcasePage({ standalone = false }: { standalone?: boolean } = 
         <img className="showcase-hero__image" src={imageOf('neon')} alt="" fetchPriority="high" />
         <div className="showcase-hero__shade" />
         <div className="public-shell showcase-hero__body">
-          <p className="case-kicker">ZTAPI WORKBENCH / SHOWCASE / 01–07</p>
+          <p className="case-kicker">ZTAPI WORKBENCH / SHOWCASE / 01–08</p>
           <h1 id="showcase-title">{zh ? '精品实战案例馆' : 'The ZTAPI Showcase'}</h1>
-          <p>{zh ? '一句大白话，变成你能亲手操作的成品。七种浏览器离线实战，从想法到落地，再到跨厂商协同。' : 'Turn ordinary language into something you can actually use. Seven offline browser projects, from an idea to delivery and cross-model teamwork.'}</p>
-          <div className="showcase-hero__actions"><a href="#cases" className="button-link button-link--primary">{zh ? '浏览七个案例' : 'Explore seven cases'}<ArrowDown size={17}/></a><button type="button" className="showcase-featured" onClick={() => setSelected(showcaseCases[6])}><Play size={16} /> TEAM RELAY <ChevronRight size={15}/></button></div>
+          <p>{zh ? '一句大白话，变成你能亲手操作的成品。八种浏览器离线实战，从审美定调到全栈落地，再到跨厂商接力。' : 'Turn ordinary language into something you can actually use. Eight offline browser projects, from aesthetic UI design to full delivery and cross-model teamwork.'}</p>
+          <div className="showcase-hero__actions"><a href="#cases" className="button-link button-link--primary">{zh ? '浏览八个案例' : 'Explore eight cases'}<ArrowDown size={17}/></a><button type="button" className="showcase-featured" onClick={() => setSelected(subtrackCase)}><Play size={16} /> SUBTRACK · OPUS 5.6 × GPT-6.3 <ChevronRight size={15}/></button><button type="button" className="showcase-featured" onClick={() => setSelected(teamCase)}><Play size={16} /> TEAM RELAY <ChevronRight size={15}/></button></div>
         </div>
         <span className="showcase-hero__caption">01 / NEON PULSE · {zh ? '浏览器实拍' : 'Browser capture'}</span>
       </section>
@@ -111,11 +114,11 @@ export function ShowcasePage({ standalone = false }: { standalone?: boolean } = 
           <h3 className="team-entry-title">{zh ? '在 ZTAPI Workbench 中如何开启？' : 'How to start in ZTAPI Workbench'}</h3>
           <div className="team-entries">{entryModes.map(entry => <div key={entry.title.en}><h4>{pick(entry.title)}</h4><p>{pick(entry.copy)}</p></div>)}</div>
           <p className="team-note">{zh ? '这是跨会话、跨阶段的角色分工。单轮内部自动派生的子代理仍默认跟随本轮主模型与思考强度，不自动降级或擅自换模。' : 'These are roles across chats or stages. Within a single turn, automatically spawned subagents still inherit that turn’s primary model and reasoning effort by default; no automatic downgrade or model substitution.'}</p>
-          <button className="button-link button-link--primary" onClick={() => setSelected(showcaseCases[6])} type="button">{zh ? '查看 TEAM RELAY 三幕实战' : 'Explore TEAM RELAY in three acts'}<ArrowRight size={17}/></button>
+          <button className="button-link button-link--primary" onClick={() => setSelected(teamCase)} type="button">{zh ? '查看 TEAM RELAY 三幕实战' : 'Explore TEAM RELAY in three acts'}<ArrowRight size={17}/></button>
         </div>
       </section>
       <section className="public-shell showcase-gallery" id="cases" aria-labelledby="gallery-title">
-        <div className="showcase-section-heading showcase-gallery__heading"><div><p className="case-kicker">SELECTED PROJECTS / 07</p><h2 id="gallery-title">{zh ? '选一个与你有关的场景' : 'Find your kind of project'}</h2></div><span className="case-count"><Check size={15}/>{zh ? '七个离线复现 · 可互动' : 'Seven working offline demos'}</span></div>
+        <div className="showcase-section-heading showcase-gallery__heading"><div><p className="case-kicker">SELECTED PROJECTS / 08</p><h2 id="gallery-title">{zh ? '选一个与你有关的场景' : 'Find your kind of project'}</h2></div><span className="case-count"><Check size={15}/>{zh ? '八个离线复现 · 可互动' : 'Eight working offline demos'}</span></div>
         <nav className="showcase-filters" aria-label={zh ? '案例分类' : 'Case categories'}>
           <button type="button" aria-pressed={category === 'all'} onClick={() => setCategory('all')}>{zh ? '全部' : 'All'}</button>
           {showcaseCases.map(item => <button type="button" key={item.id} aria-pressed={category === item.id} onClick={() => setCategory(item.id)}>{pick(item.category)}</button>)}
@@ -128,7 +131,7 @@ export function ShowcasePage({ standalone = false }: { standalone?: boolean } = 
         </div>
         <p className="case-disclaimer">{zh ? '案例为可运行的离线复现，追问与步骤为参考示例；历史参考耗费不构成价格承诺。' : 'Cases are working offline reproductions. Questions and steps are illustrative; reference costs are not price guarantees.'}</p>
       </section>
-      <section className="showcase-bottom"><div className="public-shell showcase-bottom__inner"><div><p className="case-kicker">ZTAPI WORKBENCH / RC78</p><h2>{zh ? '现在，轮到你的想法了。' : 'Now it is your idea.'}</h2></div><a href="/client" className="button-link button-link--primary">{zh ? '下载 Windows 桌面工作台' : 'Download the Windows Workbench'}<ArrowRight size={18}/></a></div></section>
+      <section className="showcase-bottom"><div className="public-shell showcase-bottom__inner"><div><p className="case-kicker">ZTAPI WORKBENCH / RC81</p><h2>{zh ? '现在，轮到你的想法了。' : 'Now it is your idea.'}</h2></div><a href="/client" className="button-link button-link--primary">{zh ? '下载 Windows 桌面工作台' : 'Download the Windows Workbench'}<ArrowRight size={18}/></a></div></section>
     </main>
     {selected && <CaseDetail key={selected.id} item={selected} dismiss={() => setSelected(null)}/>}
   </div>;

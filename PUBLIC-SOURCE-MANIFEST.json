@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
-  "release_commit": "fb75f4e4506999404f2fc25f9dd29c118b1e4042",
+  "release_commit": "8acff99ce201f6a604ccbe10183396d18db0d302",
   "source_repository": "https://github.com/Mandked4bz/ztapi-source",
-  "source_tag": "production-fb75f4e4506999404f2fc25f9dd29c118b1e4042",
+  "source_tag": "production-8acff99ce201f6a604ccbe10183396d18db0d302",
   "files": [
     {
       "path": ".dockerignore",
@@ -51,7 +51,7 @@
     },
     {
       "path": "MODIFICATIONS.md",
-      "sha256": "09461cbe375e96cbcd9605647c5801c5521a59a1b32bbe2d35d4099339b887dd",
+      "sha256": "0fffd6011973cea51018b28127be554574540ff704e20339e304a389d688f95a",
       "size": 695
     },
     {
@@ -66,7 +66,7 @@
     },
     {
       "path": "SOURCE-OFFER.md",
-      "sha256": "aa8ae85cced43d89128ca9575f8f4d5a8172d42a6bca6d83566b18e0d13e210f",
+      "sha256": "7744be79719a75afb095609562152ec7acf82bc979f366b0a53de6ff674404ef",
       "size": 945
     },
     {
@@ -14785,6 +14785,16 @@
       "size": 285752
     },
     {
+      "path": "web/console/public/brand/showcase-20261221/subtrack-workbench.png",
+      "sha256": "eb1a94b529a7ac69d526b6b84c01472322363892d9a936c040ecd98b74a717e1",
+      "size": 825724
+    },
+    {
+      "path": "web/console/public/brand/showcase-20261221/subtrack.png",
+      "sha256": "335341836169c5867bf7c90a3c0610c2c4b750af59c782f48f5d791e54451f0a",
+      "size": 388608
+    },
+    {
       "path": "web/console/public/brand/showcase-20261221/team-models-s74-2.png",
       "sha256": "8fc4725affcfc580ad97c5eda70204ce51444b7d46a2d300d971ebf3770c8a05",
       "size": 1187426
@@ -15051,7 +15061,7 @@
     },
     {
       "path": "web/console/src/app/router.test.tsx",
-      "sha256": "5fbe66b27b0905836bb2e063fc528b48f33a02b72f8b844a55f75c81af7181b5",
+      "sha256": "773ff83c313d549572fd176a6a5b7fb9a91519d743cde422b8c8f93173c79975",
       "size": 10026
     },
     {
@@ -15786,18 +15796,23 @@
     },
     {
       "path": "web/console/src/features/showcase/ShowcasePage.test.tsx",
-      "sha256": "e0cf7c0de08eb7be3605708d6baad39a95ef44b7e5afe21ee409ccb7808d31b4",
-      "size": 5952
+      "sha256": "6c9f436e45fbf11a9b2ef42b5a5ce95e5ca5dc6857921581feb3ed79b46c2ac8",
+      "size": 7273
     },
     {
       "path": "web/console/src/features/showcase/ShowcasePage.tsx",
-      "sha256": "2f1aa10a19539dee443f2f991efc36b4a3e2cd6b2dbcbb546f77b47686194599",
-      "size": 16085
+      "sha256": "f1b5ddba5c9cca4c0ed13ca4997299621e9c42f86c92f5df0d9a8407ede4e364",
+      "size": 17321
+    },
+    {
+      "path": "web/console/src/features/showcase/SubtrackDemo.tsx",
+      "sha256": "faf20ce20bdd9d191f0fa092d2f96ff0130b325cf4ae3221a901469d191f26fe",
+      "size": 13855
     },
     {
       "path": "web/console/src/features/showcase/cases.ts",
-      "sha256": "e287664051582797c5494c520aabaadcd0f7186597995a0c65ffb680bd57f486",
-      "size": 13916
+      "sha256": "dd450b26fc8ecab8c2d00f9ce89bd23c854a309b01b2c18b6e7b337ba8fd9fcc",
+      "size": 18423
     },
     {
       "path": "web/console/src/features/showcase/client-page.html",
@@ -15821,8 +15836,8 @@
     },
     {
       "path": "web/console/src/features/showcase/showcase.css",
-      "sha256": "7b85debb7aae3a512ebdbf2e91e32b056ce3223a2f1584f1d94bf6883d506459",
-      "size": 15867
+      "sha256": "ddc0c22a0bd0cc354f1d4b33756c90cd7d8eb85bb345f520eda7a88451767c2d",
+      "size": 21116
     },
     {
       "path": "web/console/src/features/showcase/team-demo.js",

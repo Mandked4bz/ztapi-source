@@ -91,7 +91,26 @@ export const showcaseCases: ShowcaseCase[] = [
     questions: [c('并发请求如何避免双花，余额与流水如何原子更新？', 'How do concurrent requests avoid double spending and update the ledger atomically?'), c('半途断连是否能证明未交付、未扣费？', 'Does a disconnected stream prove no delivery or cost?'), c('退款、迟到结算与超时重试怎样保证幂等？', 'How are refunds, late settlement and retries made idempotent?')],
     steps: [c('只读规划：zt-claude-opus-5.5 梳理状态机、接口契约与验收边界。', 'Read-only planning: zt-claude-opus-5.5 defines the state machine and acceptance contract.'), c('动手 / 全权：zt-gpt-6.3-astra · 高 按方案实现事务及 28 项回归。', 'Build / full access: zt-gpt-6.3-astra · high implements the transaction and 28 regressions.'), c('异构审核：换 zt-glm-5.3 只读挑刺，发现超时重试与手动释放同时到达的竞态，补齐回归后对账。', 'Independent review: switch to zt-glm-5.3 read-only, identify the timeout/manual-release race, add regression checks and reconcile.')],
     outcome: c('实际运行 28 项确定性浏览器状态机检查，可重放超时、退款、迟到结算及无回执断流，观察余额恒等式。不是历史生产并发压测。', 'Run 28 deterministic browser state-machine checks; replay timeouts, refunds, late settlement and missing receipts. Not a historical production concurrency test.'),
-    reference: c('参考三角色分工与离线场景，不是实际付费模型轨迹。一个工作台可接入目录中的 37 款模型，无需为这三种模型分别订阅月费会员。', 'Illustrative roles and offline scenario, not a paid model trace. One Workbench connects to 37 catalog models without separate subscriptions for these three models.'),
+    reference: c('参考三角色分工与离线场景，不是实际付费模型轨迹。一个工作台可接入目录中的 39 款模型，无需为这三种模型分别订阅月费会员。', 'Illustrative roles and offline scenario, not a paid model trace. One Workbench connects to 39 catalog models without separate subscriptions for these three models.'),
     model: 'zt-claude-opus-5.5 / zt-gpt-6.3-astra / zt-glm-5.3', interactive: true,
+  },
+  {
+    id: 'subtrack', name: 'SUBTRACK', category: c('双模审美接力', 'Aesthetic + code relay'),
+    title: c('Opus 5.6 先画高颜值界面 · GPT-6.3 接手写活自动续费管家', 'Opus 5.6 crafts the visual UI · GPT-6.3 wires up the subscription tracker'),
+    summary: c('第一棒让 Claude Opus 5.6 亲手画出曜石黑+琥珀金静态 HTML/CSS 界面并留好 DOM 接口；第二棒同会话原地切 GPT-6.3 Astra 接通续费开关省钱重算、环形图与本地持久化。', 'Stage 1: Claude Opus 5.6 designs the obsidian-amber HTML/CSS interface and documents DOM hooks. Stage 2: switch in-place to GPT-6.3 Astra to wire live renewal toggles, savings math and persistence.'),
+    prompt: c('平时各种视频会员、网盘、iCloud、宽带自动续费太多了，老忘关被偷偷扣钱。帮我做个【自动续费与订阅账单管家小程序】：第一棒你审美最好，先把整个网页的高颜值静态画面（index.html 和 styles.css）画出来让我在右边预览看效果，后台添加删除那些 JS 功能留给下一个人写。', 'Too many streaming, cloud, iCloud and broadband subscriptions renew silently. Build a Subscription & Auto-Renewal Tracker: first craft the static visual HTML/CSS screen so I can preview the design on the right, and leave the interactive JS logic for the next model.'),
+    questions: [
+      c('为什么不让单个模型包办？审美模型专心画 HTML/CSS 皮囊告别廉价 AI 模板感，编码模型接手写 JS 状态机快准省（第二棒缓存命中 90%）。', 'Why split across two models? Aesthetic-first HTML/CSS avoids generic AI look, while the coding model implements JS state logic cleanly with 90% cache hit.'),
+      c('两个模型怎么无缝交接？同一本地文件夹、同一会话原地切模，Opus 画完主动写出 .switch.is-on 与 .chip.is-active 等 DOM 交接接口。', 'How do the two models hand off? Same folder and chat thread—Opus documents .switch.is-on and .chip.is-active DOM hooks for GPT-6.3 Astra.'),
+      c('月付、年付如何统一核算？自动折算月均固定支出与全年续费总额，拨动开关实时算出「暂停后预计年省」金额。', 'How are monthly and yearly plans reconciled? Normalize to monthly fixed burn and annual total; toggling a switch recalculates projected annual savings live.'),
+    ],
+    steps: [
+      c('第一棒（zt-claude-opus-5.6 · 低）：亲手写出 24 KB index.html 与 30.6 KB styles.css 纯静态曜石黑+琥珀金看板，右侧内置预览直接亮出画面并输出 DOM 接口说明。', 'Stage 1 (zt-claude-opus-5.6 · low): craft static obsidian-amber index.html + styles.css, preview live in the docked inspector and document DOM hooks.'),
+      c('第二棒（同会话切 zt-gpt-6.3-astra · 中）：零样式破坏新建 app.js 与同色系毛玻璃新增弹窗，接入续费开关重算、五段环形图、搜索筛选与导出账单。', 'Stage 2 (switch in-place to zt-gpt-6.3-astra · medium): preserve 100% of the CSS design, build app.js + frosted modal, live toggle math, 5-segment donut chart and filters.'),
+      c('浏览器实测验收：核对新增项目、关闭两项续费后月支出（¥237 → ¥186）与预计年省（¥120 → ¥732）毫秒级重算，零控制台错误与零横向溢出。', 'Browser verification: test adding items, pausing two renewals (monthly burn ¥237 → ¥186, annual savings ¥120 → ¥732), zero console errors and zero overflow.'),
+    ],
+    outcome: c('点击下方「在线互动试玩」可直接体验曜石黑+琥珀金成品：拨动任意会员的自动续费开关、切换按月/按年环形图、筛选或新增一笔订阅，观察月固定支出与「暂停后预计年省」实时跳动。', 'Click "Try the interactive demo" below to operate the obsidian-amber tracker: toggle auto-renewal switches, switch monthly/yearly breakdown, filter or add a subscription, and watch savings update live.'),
+    reference: c('本地 RC81 真机实操记录：第一棒 Opus 5.6 静态界面 3.1820 U + 第二棒 GPT-6.3 Astra 全功能逻辑 0.4677 U（缓存命中 90%）；实际消耗随思考档位与任务变化，不构成固定价格承诺。', 'Local RC81 Workbench log: Stage 1 Opus 5.6 static UI 3.1820 U + Stage 2 GPT-6.3 Astra full logic 0.4677 U (90% cache hit); actual usage varies by effort tier and task scope, not a price guarantee.'),
+    model: 'zt-claude-opus-5.6 → zt-gpt-6.3-astra', interactive: true,
   },
 ];
