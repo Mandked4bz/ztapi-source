@@ -124,7 +124,7 @@ func (b *book) read(tx *gorm.DB) error {
 			return load(tx.Model(&model.User{}).Unscoped().Select("id", "username", "role", "quota"), &users)
 		},
 		func() error {
-			return load(tx.Select("id", "source_model", "spend_tier", "currency", "price_policy", "input_per_million", "output_per_million", "cache_read_per_million",
+			return load(tx.Select("id", "version", "model_config_id", "source_model", "spend_tier", "currency", "price_policy", "input_per_million", "output_per_million", "cache_read_per_million",
 				"cache_write_per_million", "cache_write5m_per_million", "cache_write1h_per_million", "platform_cny_per_unit", "cny_per_usd",
 				"token_price_rules_json", "media_price_contract_json"), &priceSources)
 		},
@@ -232,7 +232,7 @@ func (b *book) read(tx *gorm.DB) error {
 	hasUsageJSON := tx.Table("ztapi_request_settlements").Migrator().HasColumn(&model.ZTAPIRequestSettlement{}, "usage_json")
 	usageProjection := "'' AS usage_json"
 	if hasUsageJSON {
-		usageProjection = "COALESCE(CASE WHEN l.source_type = 'usage_settlement' AND s.usage_json LIKE '%unsolicited_upstream_web_search%' THEN s.usage_json END,'') AS usage_json"
+		usageProjection = "COALESCE(CASE WHEN l.source_type = 'usage_settlement' AND (s.usage_json LIKE '%unsolicited_upstream_web_search%' OR s.usage_json LIKE '%yunxin_included_write%') THEN s.usage_json END,'') AS usage_json"
 	}
 	if err := replayPages(reportPageSize, reportRowLimit, func(after, size int) ([]ledgerEntry, error) {
 		var batch []ledgerEntry

@@ -63,7 +63,7 @@ func ztapiBillingEvidenceReason(reason string) bool {
 		"invalid_frozen_price", "token_tier_invalid", "charge_calculation_invalid", "dispatch_evidence_missing",
 		"attempt_evidence_conflict", "settlement_retry_required", "missing_quote", "invalid_quantity", "invalid_unit",
 		"invalid_quote", "unrecognized_dimension", "evidence_truncated", "duplicate_dimension",
-		model.ZTAPIUnsolicitedSearch, model.ZTAPIUnsolicitedSearchInline:
+		"yunxin_cache_cost_unverified", model.ZTAPIUnsolicitedSearch, model.ZTAPIUnsolicitedSearchInline:
 		return true
 	}
 	return false

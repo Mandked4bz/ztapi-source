@@ -37,6 +37,23 @@ type qianxingClaude56E2EFixture struct {
 
 func newQianxingClaude56E2EFixture(t *testing.T, publicName, sourceModel string, respond func(*http.Request, []byte) (*http.Response, error)) *qianxingClaude56E2EFixture {
 	t.Helper()
+	return newManagedStreamFixture(t, publicName, respond, func(db *gorm.DB) {
+		origin := "https://fast.qianxing.pro"
+		ch := model.Channel{
+			Id: 14, Name: "Qianxing Claude Max", Type: constant.ChannelTypeOpenAI,
+			Status: common.ChannelStatusEnabled, Key: "local-qianxing-14-key",
+			BaseURL: &origin, Models: sourceModel, Group: "default",
+			AutoBan: common.GetPointer(0), ZTAPIManaged: true, ZTAPIFamily: model.ZTAPIModelFamilyClaude,
+		}
+		require.NoError(t, db.Create(&ch).Error)
+		require.NoError(t, db.Create(&model.Ability{ChannelId: 14, Model: sourceModel, Group: "default", Enabled: true, Weight: 100}).Error)
+
+		seedClaude56Channel14Publication(t, db, publicName, sourceModel)
+	})
+}
+
+func newManagedStreamFixture(t *testing.T, publicName string, respond func(*http.Request, []byte) (*http.Response, error), seed func(*gorm.DB)) *qianxingClaude56E2EFixture {
+	t.Helper()
 	t.Setenv("ZTAPI_HEALTH_ENABLED", "true")
 	t.Setenv("ZTAPI_HEALTH_PROBE_USER_ID", "0")
 	t.Setenv("ZTAPI_UPSTREAM_MASTER_KEY", strings.Repeat("qianxing-s792-e2e-", 3))
@@ -93,17 +110,7 @@ func newQianxingClaude56E2EFixture(t *testing.T, publicName, sourceModel string,
 		"model_limits_enabled": true, "model_limits": publicName,
 	}).Error)
 
-	origin := "https://fast.qianxing.pro"
-	ch := model.Channel{
-		Id: 14, Name: "Qianxing Claude Max", Type: constant.ChannelTypeOpenAI,
-		Status: common.ChannelStatusEnabled, Key: "local-qianxing-14-key",
-		BaseURL: &origin, Models: sourceModel, Group: "default",
-		AutoBan: common.GetPointer(0), ZTAPIManaged: true, ZTAPIFamily: model.ZTAPIModelFamilyClaude,
-	}
-	require.NoError(t, db.Create(&ch).Error)
-	require.NoError(t, db.Create(&model.Ability{ChannelId: 14, Model: sourceModel, Group: "default", Enabled: true, Weight: 100}).Error)
-
-	seedClaude56Channel14Publication(t, db, publicName, sourceModel)
+	seed(db)
 	model.InitChannelCache()
 	model.InvalidatePricingCache()
 
@@ -149,7 +156,7 @@ func seedClaude56Channel14Publication(t *testing.T, db *gorm.DB, publicName, sou
 	cfg := model.ZTAPIModelConfig{
 		SourceModel: sourceModel, PublicName: &publicName,
 		Family: model.ZTAPIModelFamilyClaude, Protocol: model.ZTAPIProtocolOpenAICompatible,
-		ProviderFamily: model.ZTAPIProviderAnthropic,
+		ProviderFamily:      model.ZTAPIProviderAnthropic,
 		InputCostPerMillion: inCost, OutputCostPerMillion: outCost,
 		InputPricePerMillion: inSale, OutputPricePerMillion: outSale,
 		CacheReadRatio: 0.05, CacheCreationRatio: 1.25, CacheCreation5mRatio: 1.25, CacheCreation1hRatio: 2,

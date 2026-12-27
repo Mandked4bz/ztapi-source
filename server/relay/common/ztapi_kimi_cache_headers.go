@@ -3,6 +3,7 @@ package common
 import (
 	"math"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -21,6 +22,10 @@ func ObserveZTAPIOpenAIChatUsage(c *gin.Context, info *RelayInfo, raw []byte, he
 				evidence.KimiCacheWriteHeaders = &types.ZTAPIKimiCacheWriteHeaders{Tokens5m: five, Tokens1h: hour}
 			}
 		}
+	}
+	// nil is reserved for callers that did not inspect Chat headers.
+	if header == nil && ztapiIsKimiK3(info) {
+		header = http.Header{}
 	}
 	return observeZTAPIOpenAIUsage(c, info, raw, header)
 }
@@ -83,4 +88,37 @@ func parseZTAPIKimiCacheWriteHeaders(header http.Header) (five, hour int64, pres
 		return 0, 0, true, "usage_invalid_quantity"
 	}
 	return five, hour, hasFive && hasHour, ""
+}
+
+// A missing counter is not generally a zero. Only the pinned five-bucket
+// K3 Chat receipt can prove the no-write case from a complete, balanced bill.
+func yunxinK3OmittedWrite(info *RelayInfo, numbers map[string]int64, header http.Header, hasCreationObject bool) bool {
+	s := info.ZTAPIPublicationSnapshot
+	if header == nil || info.ChannelMeta == nil || info.ChannelId != 2 || strings.TrimRight(info.ChannelBaseUrl, "/") != "https://ai.yunxinapi.com/hub" ||
+		s.XcloudCostSourceID != 0 || s.QianxingCostSourceID != 0 || len(s.BillingDimensions) != 5 ||
+		(info.ZTAPIMetering != nil && info.ZTAPIMetering.KimiCacheWriteHeaders != nil) ||
+		info.UpstreamModelName != "kimi-k3-prime" || info.GetFinalRequestRelayFormat() != types.RelayFormatOpenAI ||
+		s.SourceModel != "kimi-k3" || s.PublicName != "zt-kimi-k3" || s.Modality != "text" ||
+		s.PricePolicy != types.ZTAPIYunxinBTierPolicy20261210 || s.PriceSourceVersion != 6 || s.PriceSourceID <= 0 ||
+		len(s.AllowedChannelIDs) != 1 || s.AllowedChannelIDs[0] != 2 || hasCreationObject {
+		return false
+	}
+	for _, dim := range []string{"input_tokens", "output_tokens", "cache_read", "cache_write_5m", "cache_write_1h"} {
+		if !slices.Contains(s.BillingDimensions, dim) {
+			return false
+		}
+	}
+	for name := range header {
+		if strings.HasPrefix(strings.ToLower(name), "msh-usage-cache-write-tokens-") {
+			return false
+		}
+	}
+	for _, name := range []string{"prompt_tokens", "completion_tokens", "total_tokens", "prompt_tokens_details.cached_tokens"} {
+		if _, present := numbers[name]; !present {
+			return false
+		}
+	}
+	p, c := numbers["prompt_tokens"], numbers["completion_tokens"]
+	return p+c == numbers["total_tokens"] && numbers["prompt_tokens_details.cached_tokens"] <= p &&
+		numbers["completion_tokens_details.reasoning_tokens"] <= c && numbers["output_tokens_details.reasoning_tokens"] <= c
 }

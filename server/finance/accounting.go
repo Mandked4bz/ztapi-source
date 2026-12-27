@@ -369,9 +369,11 @@ func (r *replay) buildXcloudEstimates(s Snapshot, names, baseURLs map[int]string
 		imageSale := isImageSaleSettlement(settlement)
 		estimatePrefix := "xcloud"
 		supplier, ok := xcloudChannels[channelID]
+		includedCache := false
 		if !ok && channelID == 2 && strings.TrimRight(baseURLs[channelID], "/") == yunxinPoolURL {
 			frozen, valid := readFrozenXcloudSource(settlement)
-			if valid && frozen.PricePolicy == string(model.ZTAPIPricePolicyXcloud20261114) && sources[frozen.PriceSourceID].ID > 0 {
+			includedCache = valid && strings.Contains(settlement.UsageJSON, `"yunxin_included_write"`)
+			if valid && (frozen.PricePolicy == string(model.ZTAPIPricePolicyXcloud20261114) || includedCache) && sources[frozen.PriceSourceID].ID > 0 {
 				supplier, ok, estimatePrefix = names[channelID], true, "yunxin"
 			}
 		}
@@ -416,7 +418,18 @@ func (r *replay) buildXcloudEstimates(s Snapshot, names, baseURLs map[int]string
 			row.Dimensions[dimension.Dimension] += dimension.Quantity
 		}
 		var estimate XcloudUsageEstimate
-		if imageSale {
+		if includedCache {
+			frozen, _ := readFrozenXcloudSource(settlement)
+			units := map[string]int64{}
+			for _, d := range dimensions {
+				units[d.Dimension] = d.Quantity
+			}
+			cost, valid := model.ReadZTAPIYunxinIncludedQuote(sources[frozen.PriceSourceID], settlement.PriceSnapshotJSON, settlement.UsageJSON, units)
+			if !valid || len(units) != len(dimensions) {
+				err = ErrXcloudQuoteMissing
+			}
+			estimate = XcloudUsageEstimate{SourceModel: sourceModel, SourceURL: yunxinPoolURL, CostUSDT: cost.String(), IsEstimate: true}
+		} else if imageSale {
 			estimate, err = estimateImageSaleUsage(settlement, dimensions)
 		} else {
 			estimate, err = estimateFrozenXcloudUsage(settlement, channelID, baseURLs[channelID], dimensions, sources)

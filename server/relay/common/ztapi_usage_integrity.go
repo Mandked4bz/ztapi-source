@@ -652,6 +652,8 @@ func observeZTAPIOpenAIUsage(c *gin.Context, info *RelayInfo, raw []byte, chatHe
 	qianxingCodex := ztapiQianxingCodexReceiptRoute(info)
 	qianxingClaudeChat := ztapiQianxingClaudeChatReceiptRoute(info)
 	numbers := make(map[string]int64)
+	var hasCreationObject, hasAutoTTL bool
+	var autoWrite int64
 	var readNumbers func(map[string]json.RawMessage, string)
 	readNumbers = func(fields map[string]json.RawMessage, prefix string) {
 		for name, value := range fields {
@@ -693,7 +695,12 @@ func observeZTAPIOpenAIUsage(c *gin.Context, info *RelayInfo, raw []byte, chatHe
 					}
 				}
 			case "cache_write_tokens_details":
-				if !ztapiVerifiedZeroCacheWriteDetails(info, prefix, fields, value) {
+				if prefix == "input_tokens_details." && yunxinIncludedRoute(info, true) {
+					autoWrite, hasAutoTTL = yunxinAutoTTL(value)
+					if !hasAutoTTL {
+						describeIncomplete("usage_unsupported_cache_field")
+					}
+				} else if !ztapiVerifiedZeroCacheWriteDetails(info, prefix, fields, value) {
 					describeIncomplete("usage_unsupported_cache_field")
 				}
 			case "prompt_tokens_details", "input_tokens_details", "completion_tokens_details", "output_tokens_details", "cache_creation":
@@ -716,6 +723,7 @@ func observeZTAPIOpenAIUsage(c *gin.Context, info *RelayInfo, raw []byte, chatHe
 					fail("usage_invalid_type")
 					continue
 				}
+				hasCreationObject = hasCreationObject || name == "cache_creation"
 				readNumbers(nested, path+".")
 			case "prompt_tokens", "completion_tokens", "input_tokens", "output_tokens", "total_tokens",
 				"cached_tokens", "cached_creation_tokens", "cache_write_tokens", "cache_creation_input_tokens", "cache_creation_tokens", "prompt_cache_hit_tokens", "prompt_cache_miss_tokens",
@@ -830,6 +838,7 @@ func observeZTAPIOpenAIUsage(c *gin.Context, info *RelayInfo, raw []byte, chatHe
 	_, pool5m := numbers["cache_write_5m_tokens"]
 	_, pool1h := numbers["cache_write_1h_tokens"]
 	strictCachePresence := ztapiIsKimiK3(info)
+	omittedWrite := strictCachePresence && !hasWrite && !has5m && !has1h && !hasEmbeddedBilling && yunxinK3OmittedWrite(info, numbers, chatHeader, hasCreationObject)
 	if strictCachePresence {
 		header5m, header1h, present, reason := parseZTAPIKimiCacheWriteHeaders(chatHeader)
 		if reason != "" {
@@ -849,6 +858,31 @@ func observeZTAPIOpenAIUsage(c *gin.Context, info *RelayInfo, raw []byte, chatHe
 			}
 		}
 	}
+	if yunxinIncludedRoute(info, false) {
+		write, present := numbers["prompt_tokens_details.cache_write_tokens"]
+		if yunxinHeaderConflict(chatHeader, write, present) || write1h != 0 || (!present && (hasWrite || write5m != 0)) {
+			fail("usage_unsupported_cache_field")
+		}
+		if present {
+			if chatHeader == nil || hasEmbeddedBilling || !yunxinIncludedCounters(numbers, false, write) {
+				fail("usage_alias_conflict")
+			}
+			autoWrite = write
+		}
+	} else if hasAutoTTL {
+		if hasEmbeddedBilling || hasCreationObject || !yunxinIncludedCounters(numbers, true, autoWrite) {
+			fail("usage_alias_conflict")
+		}
+	} else if yunxinIncludedRoute(info, true) && (cacheWrite != 0 || write5m != 0 || write1h != 0) {
+		fail("usage_unsupported_cache_field")
+	}
+	if autoWrite > 0 && !invalid {
+		cacheWrite, write5m, write1h = 0, 0, 0
+		hasWrite, has5m, has1h, pool5m, pool1h = false, false, false, false, false
+		if usage.InputTokensDetails != nil {
+			usage.InputTokensDetails.CachedCreationTokens = 0
+		}
+	}
 	if (pool5m || pool1h) && has5m != has1h {
 		describeIncomplete("usage_missing_cache_split")
 	}
@@ -860,7 +894,7 @@ func observeZTAPIOpenAIUsage(c *gin.Context, info *RelayInfo, raw []byte, chatHe
 		}
 		for _, dimension := range info.ZTAPIPublicationSnapshot.BillingDimensions {
 			if (dimension == "cache_read" && !hasRead) ||
-				((dimension == "cache_write" || dimension == "cache_write_5m" || dimension == "cache_write_1h") && !hasWrite && !has5m && !has1h) {
+				((dimension == "cache_write" || dimension == "cache_write_5m" || dimension == "cache_write_1h") && !hasWrite && !has5m && !has1h && !omittedWrite) {
 				fail("usage_incomplete")
 			}
 		}
@@ -993,6 +1027,12 @@ func observeZTAPIOpenAIUsage(c *gin.Context, info *RelayInfo, raw []byte, chatHe
 	}
 	if trustedInputDetails {
 		current["input_image_detail"] = image
+	}
+	if autoWrite > 0 {
+		current["yunxin_auto_write"] = autoWrite
+	}
+	if omittedWrite {
+		current["yunxin_k3_omitted_write"] = 1
 	}
 	for name, previous := range info.ZTAPIUsageLastSnapshot {
 		if current[name] < previous {

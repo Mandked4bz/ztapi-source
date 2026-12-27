@@ -130,7 +130,7 @@ func (r *Reader) Load(ctx context.Context, before time.Time) (Snapshot, error) {
 		}
 		if tx.Migrator().HasTable("ztapi_model_price_sources") {
 			if e := boundedSlice(tx, "ztapi_model_price_sources", xcloudPriceSourceColumns, "id ASC", &s.XcloudPriceSources,
-				"price_policy IN ? AND created_at < ?", []string{string(model.ZTAPIPricePolicyXcloud20261114), string(model.ZTAPIPricePolicyXcloud20261128), string(model.ZTAPIPricePolicyTokenQuotaGuardV1)}, before.Unix()); e != nil {
+				"price_policy IN ? AND created_at < ?", []string{string(model.ZTAPIPricePolicyXcloud20261114), string(model.ZTAPIPricePolicyXcloud20261128), string(model.ZTAPIPricePolicyTokenQuotaGuardV1), string(model.ZTAPIPricePolicyYunxinBTier20261210), string(model.ZTAPIPricePolicyReduction20261107), string(model.ZTAPIPricePolicyReferralFloor20261107)}, before.Unix()); e != nil {
 				// An older column grant must not take the existing report offline.
 				if !isFinanceReadPermissionError(e) {
 					return e

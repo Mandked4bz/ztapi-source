@@ -70,6 +70,18 @@ func quotedCost(s model.ZTAPIRequestSettlement, p *model.ZTAPIModelPriceSource, 
 	if json.Unmarshal([]byte(s.ChargeDimensionsJSON), &dims) != nil || len(dims) == 0 || len(dims) > 32 {
 		return quote{}
 	}
+	if provider == "Yunxin" && channel == 2 && strings.Contains(s.UsageJSON, `"yunxin_included_write"`) {
+		units := make(map[string]int64, len(dims))
+		for _, d := range dims {
+			n, err := strconv.ParseInt(d.Units, 10, 64)
+			if err != nil || n <= 0 || n > 1_000_000_000 || units[d.Dimension] != 0 {
+				return quote{}
+			}
+			units[d.Dimension] = n
+		}
+		value, valid := model.ReadZTAPIYunxinIncludedQuote(*p, s.PriceSnapshotJSON, s.UsageJSON, units)
+		return quote{value: value, present: valid}
+	}
 	var scale decimal.Decimal
 	switch {
 	case p.Currency == "CNY" && provider == "Yunxin":
