@@ -141,3 +141,32 @@ it.each([false, true])('sets or changes the password using current-password requ
   });
   expect(getAuthSession()).toBeNull();
 });
+
+it.each([
+  ['waiting', true, undefined, '首次成功使用后开始计 14 天'],
+  ['active', true, '2027-01-11T23:57:00.123Z', '体验期至'],
+  ['expired', true, '2026-01-02T04:03:00Z', '体验期至'],
+  ['active', true, 'malformed', '暂时无法读取体验到期时间'],
+  ['promoted', true, undefined, ''],
+  ['waiting', false, undefined, ''],
+] as const)('uses the server expiry for %s, delivery=%s, date=%s', async (state, delivery, expiry, expected) => {
+  vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
+    const url = urlOf(input);
+    if (url.endsWith('/auth/refresh')) return response({ success: true, data: {
+      access_token: 'test-access', expires_in: 900, user: { id: 7, username: 'example', role: 1, group: 'default' },
+    } });
+    return response({ success: true, data: { username: 'example', username_changes_remaining: 1,
+      trial_identity: { slot: 1, state, starts_on_delivery: delivery, expires_at: expiry } } });
+  }));
+  render(<AppProviders><RouterProvider router={createZTAPIRouter(['/console/account'])} /></AppProviders>);
+  await screen.findByText(/当前为体验账号/);
+  if (!expected) {
+    expect(screen.queryByText(/体验期至|首次成功使用|暂时无法读取体验/)).toBeNull();
+  } else if (expected === '体验期至') {
+    const stamp = screen.getByText(/体验期至/);
+    expect(stamp).toHaveAttribute('datetime', expiry);
+    expect(stamp).toHaveTextContent(/体验期至 \d{4}-\d\d-\d\d \d\d:\d\d（本地时间，UTC[+-]\d\d:\d\d）/);
+  } else {
+    expect(screen.getByText(expected)).toBeVisible();
+  }
+});

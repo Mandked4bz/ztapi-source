@@ -83,6 +83,61 @@ func testOperatingCashQuotes(t *testing.T, db *gorm.DB, now, t0 time.Time) {
 	require.Zero(t, result.Coverage.LedgerDiscontinuities)
 }
 
+func TestOperatingTrialRegrantNoCashOrProcurement(t *testing.T) {
+	for _, seats := range []int{9, 10} {
+		t.Run(strconv.Itoa(seats), func(t *testing.T) {
+			db := operatingTestDB(t)
+			now := time.Date(2026, 12, 28, 2, 0, 0, 0, time.UTC)
+			t0 := now.Add(-time.Hour)
+			require.NoError(t, db.Create(&[]model.User{
+				{Id: 701, Username: "business", AffCode: "b701", Role: 1, Quota: 3_000_000},
+				{Id: 702, Username: "qa_operating", AffCode: "b702", Role: 1, Quota: 2_000_000},
+			}).Error)
+			testOperatingCashQuotes(t, db, now, t0)
+			window, err := NewWindow("all", "", "", now)
+			require.NoError(t, err)
+			before, err := ReadReport(context.Background(), db, window)
+			require.NoError(t, err)
+			var entries []model.BalanceLedger
+			var funding []model.AdminAdjustmentFunding
+			appendEntry := func(id int, balance, delta int64) {
+				rowID := reportPageSize + 10 + len(entries)
+				entries = append(entries, model.BalanceLedger{ID: rowID, UserID: id, Delta: delta, BalanceBefore: balance,
+					BalanceAfter: balance + delta, SourceType: model.BalanceLedgerSourceAdmin, IdempotencyKey: "trial:" + strconv.Itoa(rowID), CreatedAt: t0})
+				funding = append(funding, model.AdminAdjustmentFunding{LedgerID: rowID, FundingClass: model.FundingFreeGrant, RequestedFundingClass: model.FundingFreeGrant})
+			}
+			for slot := 1; slot <= 100; slot++ {
+				id := 1000 + slot
+				quota := 5_000_000
+				if slot <= seats {
+					quota = 50_000_000
+				} else if slot >= 11 && slot <= 98 {
+					quota = 0
+				}
+				require.NoError(t, db.Omit("AffCode").Create(&model.User{Id: id, Role: 1, Username: "synthetic-" + strconv.Itoa(slot), Quota: quota}).Error)
+				appendEntry(id, 0, 5_000_000)
+			}
+			for slot := 11; slot <= 98; slot++ {
+				appendEntry(1000+slot, 5_000_000, -5_000_000)
+			}
+			for slot := 1; slot <= seats; slot++ {
+				appendEntry(1000+slot, 5_000_000, 45_000_000)
+			}
+			require.NoError(t, db.CreateInBatches(entries, 50).Error)
+			require.NoError(t, db.CreateInBatches(funding, 50).Error)
+			after, err := ReadReport(context.Background(), db, window)
+			require.NoError(t, err)
+			require.Equal(t, before.Totals.CashInU, after.Totals.CashInU)
+			require.Equal(t, before.Totals.PaidEarnedU, after.Totals.PaidEarnedU)
+			require.Equal(t, before.Totals.PaidLiabilityU, after.Totals.PaidLiabilityU)
+			require.Equal(t, before.Totals.QuotedCostU, after.Totals.QuotedCostU)
+			require.Equal(t, before.Totals.QuoteContribution, after.Totals.QuoteContribution)
+			require.Equal(t, before.Totals.QuoteCount, after.Totals.QuoteCount)
+			require.Zero(t, after.Coverage.LedgerDiscontinuities)
+		})
+	}
+}
+
 func TestOperatingCNYCreditAndRefundAtFrozenRate(t *testing.T) {
 	db := operatingTestDB(t)
 	credit := time.Date(2026, 12, 9, 8, 0, 0, 0, time.UTC)

@@ -376,6 +376,75 @@ func SettleUserBalanceDebit(userID int, amount int64, idempotencyKey string, req
 	}, true)
 }
 
+// Callers own the transaction and arrange cache invalidation only after commit.
+func applyBalanceAdjustmentTx(tx *gorm.DB, adjustment BalanceAdjustment, allowNegative bool, entry *BalanceLedger) (bool, error) {
+	var user User
+	if adjustment.adminOperatorRole != 0 {
+		var err error
+		user, err = lockAdminFundingTarget(tx, adjustment.UserID, adjustment.OperatorID, adjustment.adminOperatorRole)
+		if err != nil {
+			return false, err
+		}
+	}
+	if err := tx.Where("idempotency_key = ?", adjustment.IdempotencyKey).Take(entry).Error; err == nil {
+		return false, loadAdminAdjustmentReplay(tx, entry, adjustment)
+	} else if !errors.Is(err, gorm.ErrRecordNotFound) {
+		return false, err
+	}
+
+	var fundingClass FundingClass
+	if adjustment.adminOperatorRole == 0 {
+		locked, err := lockZTAPIUser(tx, adjustment.UserID)
+		if err != nil {
+			return false, err
+		}
+		user = *locked
+	} else {
+		var err error
+		fundingClass, err = adjustmentFundingClass(tx, user, adjustment.Reason, adjustment.FundingClass)
+		if err != nil {
+			return false, err
+		}
+	}
+
+	before := int64(user.Quota)
+	after, err := checkedBalanceLedgerSum(before, adjustment.Delta)
+	if allowNegative {
+		after, err = checkedSettlementBalanceLedgerSum(before, adjustment.Delta)
+	}
+	if err != nil {
+		return false, err
+	}
+	updates := balanceLedgerUserUpdates(user, after, allowNegative)
+	if err := tx.Model(&User{}).Where("id = ?", user.Id).Updates(updates).Error; err != nil {
+		return false, err
+	}
+
+	*entry = BalanceLedger{
+		UserID:         user.Id,
+		OperatorID:     adjustment.OperatorID,
+		Delta:          adjustment.Delta,
+		BalanceBefore:  before,
+		BalanceAfter:   after,
+		Reason:         adjustment.Reason,
+		IdempotencyKey: adjustment.IdempotencyKey,
+		RequestID:      adjustment.RequestID,
+		SourceType:     adjustment.SourceType,
+		CreatedAt:      time.Now().UTC(),
+		FundingClass:   fundingClass,
+	}
+	if err := tx.Create(entry).Error; err != nil {
+		return false, err
+	}
+	if adjustment.adminOperatorRole != 0 {
+		funding := AdminAdjustmentFunding{LedgerID: entry.ID, FundingClass: fundingClass, RequestedFundingClass: adjustment.FundingClass}
+		if err := tx.Create(&funding).Error; err != nil {
+			return false, err
+		}
+	}
+	return true, nil
+}
+
 func adjustUserBalance(adjustment BalanceAdjustment, allowNegative bool) (*BalanceLedger, bool, error) {
 	if adjustment.Delta == 0 {
 		return nil, false, ErrBalanceLedgerZeroDelta
@@ -403,72 +472,9 @@ func adjustUserBalance(adjustment BalanceAdjustment, allowNegative bool) (*Balan
 	var entry BalanceLedger
 	applied := false
 	err := DB.Transaction(func(tx *gorm.DB) error {
-		var user User
-		if adjustment.adminOperatorRole != 0 {
-			var err error
-			user, err = lockAdminFundingTarget(tx, adjustment.UserID, adjustment.OperatorID, adjustment.adminOperatorRole)
-			if err != nil {
-				return err
-			}
-		}
-		if err := tx.Where("idempotency_key = ?", adjustment.IdempotencyKey).Take(&entry).Error; err == nil {
-			return loadAdminAdjustmentReplay(tx, &entry, adjustment)
-		} else if !errors.Is(err, gorm.ErrRecordNotFound) {
-			return err
-		}
-
-		var fundingClass FundingClass
-		if adjustment.adminOperatorRole == 0 {
-			locked, err := lockZTAPIUser(tx, adjustment.UserID)
-			if err != nil {
-				return err
-			}
-			user = *locked
-		} else {
-			var err error
-			fundingClass, err = adjustmentFundingClass(tx, user, adjustment.Reason, adjustment.FundingClass)
-			if err != nil {
-				return err
-			}
-		}
-
-		before := int64(user.Quota)
-		after, err := checkedBalanceLedgerSum(before, adjustment.Delta)
-		if allowNegative {
-			after, err = checkedSettlementBalanceLedgerSum(before, adjustment.Delta)
-		}
-		if err != nil {
-			return err
-		}
-		updates := balanceLedgerUserUpdates(user, after, allowNegative)
-		if err := tx.Model(&User{}).Where("id = ?", user.Id).Updates(updates).Error; err != nil {
-			return err
-		}
-
-		entry = BalanceLedger{
-			UserID:         user.Id,
-			OperatorID:     adjustment.OperatorID,
-			Delta:          adjustment.Delta,
-			BalanceBefore:  before,
-			BalanceAfter:   after,
-			Reason:         adjustment.Reason,
-			IdempotencyKey: adjustment.IdempotencyKey,
-			RequestID:      adjustment.RequestID,
-			SourceType:     adjustment.SourceType,
-			CreatedAt:      time.Now().UTC(),
-			FundingClass:   fundingClass,
-		}
-		if err := tx.Create(&entry).Error; err != nil {
-			return err
-		}
-		if adjustment.adminOperatorRole != 0 {
-			funding := AdminAdjustmentFunding{LedgerID: entry.ID, FundingClass: fundingClass, RequestedFundingClass: adjustment.FundingClass}
-			if err := tx.Create(&funding).Error; err != nil {
-				return err
-			}
-		}
-		applied = true
-		return nil
+		var err error
+		applied, err = applyBalanceAdjustmentTx(tx, adjustment, allowNegative, &entry)
+		return err
 	})
 	if err != nil {
 		if errors.Is(err, ErrBalanceLedgerIdempotencyConflict) || errors.Is(err, ErrAdminUserForbidden) || errors.Is(err, ErrAdminFundingInternalOnly) {

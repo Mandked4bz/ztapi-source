@@ -35,11 +35,7 @@ func TestZTAPIClientTrialBatchAtomicReplayAndFreeFunding(t *testing.T) {
 	require.NoError(t, MigrateAdminFunding(db))
 	root := createBalanceLedgerTestUser(t, db, "trial-root", 0)
 	require.NoError(t, db.Model(&root).Update("role", common.RoleRootUser).Error)
-	accounts := make([]ZTAPIClientTrialSeedAccount, ZTAPIClientTrialBatchSize)
-	for i := range accounts {
-		accounts[i] = ZTAPIClientTrialSeedAccount{Username: fmt.Sprintf("zt_trial_%03d_abcdef0", i+1),
-			PasswordHash: "$argon2id$v=19$m=65536,t=3,p=2$" + strings.Repeat("A", 22) + "$" + strings.Repeat("B", 43)}
-	}
+	accounts := trialSeedFixtureAccounts()
 	digest := strings.Repeat("a", 64)
 	require.NoError(t, db.Exec(`CREATE TRIGGER trial_batch_error BEFORE INSERT ON users WHEN NEW.username LIKE 'zt_trial_080_%' BEGIN SELECT RAISE(ABORT, 'fixture'); END`).Error)
 	_, err := SeedZTAPIClientTrialBatch(root.Id, digest, accounts)
@@ -63,6 +59,15 @@ func TestZTAPIClientTrialBatchAtomicReplayAndFreeFunding(t *testing.T) {
 		Where("u.quota = l.balance_after AND l.delta = p.grant_quota AND l.source_type = ? AND f.funding_class = ?", BalanceLedgerSourceAdmin, FundingFreeGrant).
 		Count(&count).Error)
 	require.EqualValues(t, 100, count)
+}
+
+func trialSeedFixtureAccounts() []ZTAPIClientTrialSeedAccount {
+	accounts := make([]ZTAPIClientTrialSeedAccount, ZTAPIClientTrialBatchSize)
+	for i := range accounts {
+		accounts[i] = ZTAPIClientTrialSeedAccount{Username: fmt.Sprintf("zt_trial_%03d_abcdef0", i+1),
+			PasswordHash: "$argon2id$v=19$m=65536,t=3,p=2$" + strings.Repeat("A", 22) + "$" + strings.Repeat("B", 43)}
+	}
+	return accounts
 }
 
 func TestZTAPIClientTrialExpiryWaitsForHoldAndRecoversOnce(t *testing.T) {

@@ -80,8 +80,11 @@ func ClaimZTAPIUsername(previous *User, name string, now time.Time) error {
 }
 
 type ZTAPITrialIdentity struct {
-	Slot  int    `json:"slot"`
-	State string `json:"state"`
+	Slot             int        `json:"slot"`
+	State            string     `json:"state"`
+	StartsOnDelivery bool       `json:"starts_on_delivery,omitempty"`
+	ActivatedAt      *time.Time `json:"activated_at,omitempty"`
+	ExpiresAt        *time.Time `json:"expires_at,omitempty"`
 }
 
 func ReadZTAPITrialIdentity(userID int) (*ZTAPITrialIdentity, error) {
@@ -103,5 +106,11 @@ func ReadZTAPITrialIdentity(userID int) (*ZTAPITrialIdentity, error) {
 	} else if p.ActivatedAt != nil {
 		state = "active"
 	}
-	return &ZTAPITrialIdentity{Slot: p.Slot, State: state}, nil
+	identity := &ZTAPITrialIdentity{Slot: p.Slot, State: state}
+	identity.StartsOnDelivery = p.isResultTrial() && p.PromotedAt == nil
+	if identity.StartsOnDelivery && p.ActivatedAt != nil && p.ExpiresAt != nil {
+		start, end := p.ActivatedAt.UTC(), p.ExpiresAt.UTC()
+		identity.ActivatedAt, identity.ExpiresAt = &start, &end
+	}
+	return identity, nil
 }

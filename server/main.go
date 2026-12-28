@@ -49,6 +49,13 @@ var classicBuildFS embed.FS
 var classicIndexPage []byte
 
 func main() {
+	if len(os.Args) > 1 && os.Args[1] == "s813-regrant" {
+		if err := model.RunTrialRegrantCLI(os.Args[2:], os.Stdout); err != nil {
+			fmt.Fprintln(os.Stderr, "trial regrant failed; verify the audited batch before retrying")
+			os.Exit(1)
+		}
+		return
+	}
 	startTime := time.Now()
 	adminOnly := os.Getenv("ZTAPI_ADMIN_SERVE_ONLY") == "1"
 	if adminOnly && os.Getenv("NODE_TYPE") != "slave" {

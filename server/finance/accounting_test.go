@@ -80,6 +80,44 @@ func TestGiftedFundingRecognizesCashNotQuota(t *testing.T) {
 	require.Equal(t, int64(10500000), r.ChargedQuota)
 }
 
+func TestTrialRegrantNeedsAuditedGiftAndCorrectionFacts(t *testing.T) {
+	s := fixture()
+	before := calculate(t, s, facts())
+	s.Users = append(s.Users, User{ID: 2, Username: "gift-a"}, User{ID: 3, Username: "gift-b"})
+	for i, change := range []struct {
+		user          int
+		before, delta int64
+	}{
+		{2, 0, 5_000_000}, {3, 0, 5_000_000}, {3, 5_000_000, -5_000_000}, {2, 5_000_000, 45_000_000},
+	} {
+		l := ledger(i+3, change.delta, change.before, "admin_adjustment", "", "trial")
+		l.UserID = change.user
+		s.Ledgers = append(s.Ledgers, l)
+	}
+	verified := facts()
+	for i, ref := range []string{"ledger:3", "ledger:4", "ledger:5", "ledger:6"} {
+		if i == 2 {
+			incomplete := calculate(t, s, verified)
+			require.False(t, incomplete.Confirmed)
+			require.Nil(t, incomplete.Revenue)
+			require.Equal(t, before.KnownRevenue, incomplete.KnownRevenue)
+		}
+		f := Funding{Kind: "gift", Amount: "0", Evidence: "synthetic grant proof"}
+		if i == 2 {
+			require.False(t, validSourceReference(s, Submission{Kind: "funding", Ref: ref, Funding: &f}))
+			f.Kind = "correction"
+		}
+		require.True(t, validSourceReference(s, Submission{Kind: "funding", Ref: ref, Funding: &f}))
+		verified = append(verified, Fact{ID: uint(i + 3), Kind: "funding", Ref: ref, Payload: f})
+	}
+	after := calculate(t, s, verified)
+	require.True(t, after.Confirmed, "%+v", after.Issues)
+	require.Equal(t, before.Receipts, after.Receipts)
+	require.Equal(t, before.Revenue, after.Revenue)
+	require.Equal(t, before.ActualCost, after.ActualCost)
+	require.Equal(t, before.GrossProfit, after.GrossProfit)
+}
+
 func TestBasisConservesCashAndClearsMissingEvidenceOnlyOnDepletion(t *testing.T) {
 	p := basis{quota: decimal.NewFromInt(1000000), cash: decimal.NewFromInt(100), unverified: true}
 	cash := decimal.Zero

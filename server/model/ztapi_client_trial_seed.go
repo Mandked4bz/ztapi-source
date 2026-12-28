@@ -77,9 +77,15 @@ func SeedZTAPIClientTrialBatch(operatorID int, digest string, accounts []ZTAPICl
 			}
 			for i, trial := range existing {
 				var owner User
-				if trial.BatchSHA256 != digest || trial.Slot != i+1 || trial.GrantQuota != quota ||
+				if trial.BatchSHA256 != digest || trial.Slot != i+1 ||
 					tx.Unscoped().Select("id", "username").First(&owner, trial.UserID).Error != nil || owner.Username != accounts[i].Username {
 					return errZTAPIClientTrialBatchConflict
+				}
+				if trial.GrantQuota != quota {
+					if _, err := verifiedTrialSupplement(tx, &trial); err != nil || quota != trialSeedQuota {
+						return errZTAPIClientTrialBatchConflict
+					}
+					continue
 				}
 				var ledger BalanceLedger
 				if err := tx.Where("idempotency_key = ? AND user_id = ? AND delta = ? AND source_type = ?",

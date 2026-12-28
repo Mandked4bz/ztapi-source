@@ -75,6 +75,10 @@ func MigrateLogDBZTAPISettlementLogs(db *gorm.DB) error {
 // transaction. The caller supplies sanitized billing metadata, never request
 // prompts, generated output, credentials, or raw provider responses.
 func EnqueueZTAPISettlementLogTx(tx *gorm.DB, row *ZTAPIRequestSettlement, log Log) error {
+	return enqueueZTAPISettlementLogTx(tx, row, log, false)
+}
+
+func enqueueZTAPISettlementLogTx(tx *gorm.DB, row *ZTAPIRequestSettlement, log Log, private bool) error {
 	if tx == nil || tx.Statement == nil || row == nil {
 		return ErrZTAPISettlementLogInvalid
 	}
@@ -83,6 +87,10 @@ func EnqueueZTAPISettlementLogTx(tx *gorm.DB, row *ZTAPIRequestSettlement, log L
 	}
 	// The request's final attempt, not caller-supplied log metadata, owns the
 	// upstream correlation ID. Absence remains explicit, never guessed.
+	if private && (row.FinalAttempt < 1 || strings.TrimSpace(row.WorkbenchTaskID) == "" || log.UpstreamRequestId != "") {
+		return ErrZTAPISettlementLogConflict
+	}
+	var privateID string
 	log.UpstreamRequestId = ""
 	if row.FinalAttempt > 0 {
 		var attempt ZTAPIRequestAttempt
@@ -90,11 +98,18 @@ func EnqueueZTAPISettlementLogTx(tx *gorm.DB, row *ZTAPIRequestSettlement, log L
 		if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
 			return err
 		}
+		if private && (err != nil || strings.TrimSpace(attempt.UpstreamRequestID) == "" || len(attempt.UpstreamRequestID) > 200) {
+			return ErrZTAPISettlementLogConflict
+		}
 		if err == nil {
 			if attempt.ChannelID != log.ChannelId {
 				return ErrZTAPISettlementLogConflict
 			}
-			log.UpstreamRequestId = attempt.UpstreamRequestID
+			if private {
+				privateID = attempt.UpstreamRequestID
+			} else {
+				log.UpstreamRequestId = attempt.UpstreamRequestID
+			}
 		}
 	}
 	if strings.TrimSpace(row.OperationID) == "" || len(row.OperationID) > 64 ||
@@ -116,6 +131,10 @@ func EnqueueZTAPISettlementLogTx(tx *gorm.DB, row *ZTAPIRequestSettlement, log L
 	}
 	if len(payload) > 65536 {
 		return ErrZTAPISettlementLogInvalid
+	}
+	// Even an otherwise allowed diagnostic field must not publish a private ID.
+	if privateID != "" && strings.Contains(string(payload), privateID) {
+		return ErrZTAPISettlementLogConflict
 	}
 	job := ZTAPISettlementLogOutbox{
 		OperationID: row.OperationID, PayloadJSON: string(payload),

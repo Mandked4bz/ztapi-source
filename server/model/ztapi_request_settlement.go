@@ -37,6 +37,7 @@ var (
 type ZTAPIRequestSettlement struct {
 	ID                    uint      `gorm:"primaryKey" json:"id"`
 	OperationID           string    `gorm:"type:varchar(64);not null;uniqueIndex" json:"operation_id"`
+	WorkbenchTaskID       string    `gorm:"->;-:migration" json:"-"` // Owned by WB, never created or written by Main.
 	RequestID             string    `gorm:"type:varchar(128);not null;uniqueIndex" json:"request_id"`
 	UserID                int       `gorm:"not null;index" json:"user_id"`
 	TokenID               int       `gorm:"not null" json:"token_id"`
@@ -494,9 +495,10 @@ func releaseZTAPIUndispatchedSettlementTx(tx *gorm.DB, row *ZTAPIRequestSettleme
 }
 
 type ZTAPISettlementEvidence struct {
-	FinalAttempt   int
-	UpstreamTaskID string
-	ConsumeLog     Log
+	FinalAttempt             int
+	UpstreamTaskID           string
+	ConsumeLog               Log
+	PrivateUpstreamRequestID bool `json:",omitempty"`
 }
 
 type ztapiSettlementMutationHook func(*gorm.DB, *ZTAPIRequestSettlement) error
@@ -534,6 +536,10 @@ func finalizeZTAPIRequestSettlement(op string, actual int64, usage, dimensions s
 }
 
 func finalizeZTAPIRequestSettlementWithOptions(op string, actual int64, usage, dimensions string, evidence *ZTAPISettlementEvidence, fromIntent bool, options ztapiSettlementFinalizeOptions) (*ZTAPIRequestSettlement, error) {
+	// Only a digest-checked WB intent may opt out of publishing its wire ID.
+	if evidence != nil && evidence.PrivateUpstreamRequestID {
+		return nil, ErrZTAPISettlementInvalid
+	}
 	if actual < 0 || actual > maxBalanceLedgerQuota || len(usage) > 65536 || len(dimensions) > 65536 || !validZTAPISettlementJSON(usage) || !validZTAPISettlementJSON(dimensions) {
 		return nil, ErrZTAPISettlementInvalid
 	}
@@ -545,6 +551,9 @@ func finalizeZTAPIRequestSettlementWithOptions(op string, actual int64, usage, d
 			intent, savedEvidence, err = loadZTAPISettlementFinalizationIntentTx(tx, row)
 			if err != nil {
 				return err
+			}
+			if savedEvidence.PrivateUpstreamRequestID && (!fromIntent || options.directEvidence) {
+				return ErrZTAPISettlementConflict
 			}
 			actual, usage, dimensions, evidence = intent.ActualQuota, intent.UsageJSON, intent.ChargeDimensionsJSON, &savedEvidence
 		}
@@ -591,6 +600,9 @@ func finalizeZTAPIRequestSettlementWithOptions(op string, actual int64, usage, d
 		user, token, err := ztapiSettlementOwners(tx, row)
 		if err != nil {
 			return err
+		}
+		if evidence != nil && evidence.PrivateUpstreamRequestID && !token.WorkbenchOnly {
+			return ErrZTAPISettlementConflict
 		}
 		entry, err := ztapiSettlementWalletDeltaTx(tx, user, row.ReservedQuota-actual, row.RequestID, "ztapi:"+op+":settle", "managed request actual usage settlement", BalanceLedgerSourceUsageSettlement, true)
 		if err != nil {
@@ -651,7 +663,7 @@ func finalizeZTAPIRequestSettlementWithOptions(op string, actual int64, usage, d
 					return err
 				}
 			}
-			if err = EnqueueZTAPISettlementLogTx(tx, row, evidence.ConsumeLog); err != nil {
+			if err = enqueueZTAPISettlementLogTx(tx, row, evidence.ConsumeLog, evidence.PrivateUpstreamRequestID); err != nil {
 				return err
 			}
 			if err = SyncZTAPIAttemptBillingReviewsTx(tx, row); err != nil {
@@ -705,7 +717,7 @@ func loadZTAPISettlementFinalizationIntentTx(tx *gorm.DB, row *ZTAPIRequestSettl
 	if err := tx.Where("operation_id = ?", row.OperationID).Take(&intent).Error; err != nil {
 		return nil, evidence, err
 	}
-	if intent.RequestID != row.RequestID || intent.ActualQuota < 0 || intent.ActualQuota > maxBalanceLedgerQuota ||
+	if intent.OperationID != row.OperationID || intent.RequestID != row.RequestID || intent.ActualQuota < 0 || intent.ActualQuota > maxBalanceLedgerQuota ||
 		intent.PayloadSHA256 != ztapiSettlementIntentDigest(&intent) || common.UnmarshalJsonStr(intent.EvidenceJSON, &evidence) != nil ||
 		evidence.ConsumeLog.UserId != row.UserID || evidence.ConsumeLog.TokenId != row.TokenID || evidence.ConsumeLog.RequestId != row.RequestID ||
 		evidence.ConsumeLog.ModelName != row.PublicModel || int64(evidence.ConsumeLog.Quota) != intent.ActualQuota {
@@ -730,7 +742,22 @@ func canonicalZTAPISettlementEvidenceTx(tx *gorm.DB, row *ZTAPIRequestSettlement
 		(log.UpstreamRequestId != "" && log.UpstreamRequestId != attempts[0].UpstreamRequestID) {
 		return evidence, ErrZTAPISettlementConflict
 	}
-	log.UpstreamRequestId = attempts[0].UpstreamRequestID
+	if evidence.PrivateUpstreamRequestID {
+		if strings.TrimSpace(row.WorkbenchTaskID) == "" || !row.Dispatched ||
+			strings.TrimSpace(attempts[0].UpstreamRequestID) == "" || log.UpstreamRequestId != "" {
+			return evidence, ErrZTAPISettlementConflict
+		}
+		var token Token
+		err := tx.Unscoped().Select("workbench_only").Where("id = ? AND user_id = ?", row.TokenID, row.UserID).Take(&token).Error
+		if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
+			return evidence, err
+		}
+		if !token.WorkbenchOnly {
+			return evidence, ErrZTAPISettlementConflict
+		}
+	} else {
+		log.UpstreamRequestId = attempts[0].UpstreamRequestID
+	}
 	if err := sanitizeZTAPISettlementLogMetadata(log); err != nil {
 		return evidence, err
 	}
@@ -738,6 +765,9 @@ func canonicalZTAPISettlementEvidenceTx(tx *gorm.DB, row *ZTAPIRequestSettlement
 }
 
 func saveZTAPISettlementFinalizationIntent(op string, actual int64, usage, dimensions string, evidence ZTAPISettlementEvidence) error {
+	if evidence.PrivateUpstreamRequestID {
+		return ErrZTAPISettlementInvalid
+	}
 	if actual < 0 || actual > maxBalanceLedgerQuota || len(usage) > 65536 || len(dimensions) > 65536 || !validZTAPISettlementJSON(usage) {
 		return ErrZTAPISettlementInvalid
 	}
@@ -765,7 +795,9 @@ func saveZTAPISettlementFinalizationIntent(op string, actual int64, usage, dimen
 			return guardErr
 		}
 		if err == nil {
-			if original.ActualQuota != actual || original.UsageJSON != usage || original.ChargeDimensionsJSON != canonicalDims || saved.FinalAttempt != evidence.FinalAttempt || saved.UpstreamTaskID != evidence.UpstreamTaskID {
+			if original.ActualQuota != actual || original.UsageJSON != usage || original.ChargeDimensionsJSON != canonicalDims ||
+				saved.FinalAttempt != evidence.FinalAttempt || saved.UpstreamTaskID != evidence.UpstreamTaskID ||
+				saved.PrivateUpstreamRequestID != evidence.PrivateUpstreamRequestID {
 				return ErrZTAPISettlementConflict
 			}
 			return matchZTAPISettlementLogEvidence(saved.ConsumeLog, evidence.ConsumeLog)
@@ -855,6 +887,23 @@ func validateZTAPISettlementReplayEvidenceTx(tx *gorm.DB, row *ZTAPIRequestSettl
 	if job.PayloadSHA256 != fmt.Sprintf("%x", sha256.Sum256([]byte(job.PayloadJSON))) || common.UnmarshalJsonStr(job.PayloadJSON, &saved) != nil ||
 		saved.UserId != row.UserID || saved.TokenId != row.TokenID || saved.RequestId != row.RequestID || saved.ModelName != row.PublicModel || int64(saved.Quota) != row.ChargedQuota {
 		return ErrZTAPISettlementConflict
+	}
+	if evidence.PrivateUpstreamRequestID {
+		if saved.UpstreamRequestId != "" {
+			return ErrZTAPISettlementConflict
+		}
+		if _, err := canonicalZTAPISettlementEvidenceTx(tx, row, row.ChargedQuota, *evidence); err != nil {
+			return err
+		}
+	} else if row.WorkbenchTaskID != "" && saved.UpstreamRequestId == "" {
+		// A retry from Main must not silently downgrade a sealed private intent.
+		_, original, err := loadZTAPISettlementFinalizationIntentTx(tx, row)
+		if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
+			return err
+		}
+		if original.PrivateUpstreamRequestID {
+			return ErrZTAPISettlementConflict
+		}
 	}
 	if err := matchZTAPISettlementLogEvidence(saved, evidence.ConsumeLog); err != nil {
 		return err

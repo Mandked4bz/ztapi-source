@@ -13,12 +13,16 @@ type AccountProfile = {
   usernameChangesRemaining?: number;
   usernameChanged?: boolean;
   trialState?: string;
+  startsOnDelivery?: boolean;
+  trialExpiry?: string;
 };
 
 function parseAccountProfile(value: unknown): AccountProfile {
   const candidate = typeof value === 'object' && value !== null
     ? value as Record<string, unknown>
     : {};
+  const trial = candidate.trial_identity && typeof candidate.trial_identity === 'object'
+    ? candidate.trial_identity as Record<string, unknown> : undefined;
   const email = typeof candidate.email === 'string' ? candidate.email : '';
   const pendingEmail = typeof candidate.pending_email === 'string'
     ? candidate.pending_email
@@ -32,7 +36,9 @@ function parseAccountProfile(value: unknown): AccountProfile {
     username: typeof candidate.username === 'string' ? candidate.username : undefined,
     usernameChangesRemaining: typeof candidate.username_changes_remaining === 'number' ? candidate.username_changes_remaining : undefined,
     usernameChanged: typeof candidate.username_changed_at === 'number' && candidate.username_changed_at > 0,
-    trialState: candidate.trial_identity && typeof candidate.trial_identity === 'object' && 'state' in candidate.trial_identity && typeof candidate.trial_identity.state === 'string' ? candidate.trial_identity.state : undefined,
+    trialState: typeof trial?.state === 'string' ? trial.state : undefined,
+    startsOnDelivery: trial?.starts_on_delivery === true,
+    trialExpiry: typeof trial?.expires_at === 'string' ? trial.expires_at : undefined,
   };
 }
 
@@ -148,7 +154,29 @@ function LoginPasswordPanel({ hasPassword }: { hasPassword: boolean }) {
   );
 }
 
+function TrialExpiry({ profile }: { profile: AccountProfile }) {
+  const { t } = useLocale();
+  if (!profile.startsOnDelivery || profile.trialState === 'promoted') return null;
+  if (profile.trialState === 'waiting' && !profile.trialExpiry) {
+    return <div>{t('首次成功使用后开始计 14 天')}</div>;
+  }
+  const raw = profile.trialExpiry;
+  const expiry = raw && /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?Z$/.test(raw) ? new Date(raw) : null;
+  if (!expiry || !Number.isFinite(expiry.getTime())) return <div>{t('暂时无法读取体验到期时间')}</div>;
+  const pad = (n: number) => String(n).padStart(2, '0');
+  const local = `${expiry.getFullYear()}-${pad(expiry.getMonth() + 1)}-${pad(expiry.getDate())} ${pad(expiry.getHours())}:${pad(expiry.getMinutes())}`;
+  const offset = -expiry.getTimezoneOffset();
+  const zone = `UTC${offset < 0 ? '-' : '+'}${pad(Math.floor(Math.abs(offset) / 60))}:${pad(Math.abs(offset) % 60)}`;
+  return <div><time dateTime={raw}>{t('体验期至 {{date}}（本地时间，{{zone}}）', { date: local, zone })}</time></div>;
+}
+
 export function AccountPage() {
+  const { user } = useAuth();
+  // A handoff can replace the account in the same tab. Drop the entire old form.
+  return <AccountDetails key={user?.id} />;
+}
+
+function AccountDetails() {
   const { t } = useLocale();
   const [profile, setProfile] = useState<AccountProfile | null>(null);
   const [email, setEmail] = useState('');
@@ -238,7 +266,12 @@ export function AccountPage() {
         <p>{t('补充并验证邮箱后，可通过邮件找回密码。未验证邮箱不能用于重置密码。')}</p>
       </header>
 
-      {profile?.trialState && (profile.trialState !== 'promoted' || profile.usernameChangesRemaining === 1) && <div className="console-alert">{t('当前为体验账号：您可自定义专属用户名（限改 1 次）、修改密码并绑定邮箱；完成任意支付宝或 USDT 充值后，剩余额度永久保留，并自动解锁全站 37 款模型与通用 API。')}</div>}
+      {profile?.trialState && (profile.trialState !== 'promoted' || profile.usernameChangesRemaining === 1) && (
+        <div className="console-alert">
+          <div>{t('当前为体验账号：您可自定义专属用户名（限改 1 次）、修改密码并绑定邮箱；完成任意支付宝或 USDT 充值后，剩余额度永久保留，并自动解锁全站 37 款模型与通用 API。')}</div>
+          <TrialExpiry profile={profile} />
+        </div>
+      )}
 
       <section className="console-panel" aria-labelledby="account-email-heading">
         <div className="console-panel__heading">

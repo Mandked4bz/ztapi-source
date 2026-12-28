@@ -78,12 +78,18 @@ func recoverZTAPIClientTrial(userID int, now time.Time) error {
 			[]string{ZTAPISettlementReserved, ZTAPISettlementPending}).Count(&open).Error; err != nil || open != 0 {
 			return err
 		}
-		// Preserve any credits other than the original grant and normal hold returns.
+		// Exclude only proven trial grants and normal hold returns.
+		credits := tx.Model(&BalanceLedger{}).Where("user_id = ? AND delta > 0 AND source_type NOT IN ? AND idempotency_key <> ?", userID,
+			[]string{BalanceLedgerSourceUsageReservation, BalanceLedgerSourceUsageSettlement}, trialGrantKey(p.Batch, p.Slot))
+		if p.Batch == ZTAPIClientTrialBatch && p.GrantQuota > trialSeedQuota {
+			supplementID, err := verifiedTrialSupplement(tx, p)
+			if err != nil {
+				return err
+			}
+			credits = credits.Where("id <> ?", supplementID)
+		}
 		var protected int64
-		if err := tx.Model(&BalanceLedger{}).Select("COALESCE(SUM(delta), 0)").
-			Where("user_id = ? AND delta > 0 AND source_type NOT IN ? AND idempotency_key <> ?", userID,
-				[]string{BalanceLedgerSourceUsageReservation, BalanceLedgerSourceUsageSettlement}, trialGrantKey(p.Batch, p.Slot)).
-			Scan(&protected).Error; err != nil {
+		if err := credits.Select("COALESCE(SUM(delta), 0)").Scan(&protected).Error; err != nil {
 			return err
 		}
 		recoverQuota := max(int64(0), min(p.GrantQuota, int64(user.Quota)-protected))
