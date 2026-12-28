@@ -9,6 +9,7 @@ import (
 )
 
 type ZTAPIRequestAttempt struct {
+	TrialGrantID           int                          `gorm:"-" json:"-"` // In-process binding from the locked WB dispatch only.
 	ID                     uint                         `gorm:"primaryKey" json:"id"`
 	SettlementID           uint                         `gorm:"not null;uniqueIndex:ztapi_request_attempt_seq;uniqueIndex:ztapi_request_attempt_channel" json:"settlement_id"`
 	Attempt                int                          `gorm:"not null;uniqueIndex:ztapi_request_attempt_seq" json:"attempt"`

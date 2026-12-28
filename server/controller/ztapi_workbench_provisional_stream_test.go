@@ -60,7 +60,9 @@ func TestWorkbenchSSETruncationWaitsForSettlement(t *testing.T) {
 		s := newWorkbenchResumableStream(c.Writer, context.Background(), nil, "test-hold", "response.completed", "")
 		require.NoError(t, s.consume([]byte(frame)))
 		require.NotContains(t, r.Body.String(), "response.incomplete")
-		require.Equal(t, paid, s.finish(func() bool { return paid }))
+		result := s.finish(func() bool { return paid }, false)
+		require.Equal(t, paid, result.verified)
+		require.Equal(t, paid, result.written)
 		require.Equal(t, paid, bytes.Contains(r.Body.Bytes(), []byte("response.incomplete")))
 	}
 	require.True(t, workbenchBufferedTerminal([]byte(frame), "response.completed"))

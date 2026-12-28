@@ -218,6 +218,7 @@ func OaiResponsesStreamHandler(c *gin.Context, info *relaycommon.RelayInfo, resp
 	var responseTextBuilder strings.Builder
 	var streamErr, downstreamErr *types.NewAPIError
 	var reportedUsage, completed bool
+	observeTrial := service.TrialResultObserver(info)
 	clientCtx := c.Request.Context()
 	drain := info.ZTAPIResponsesReceiptDrain
 	seenHosted := make(map[string]string)
@@ -395,6 +396,9 @@ func OaiResponsesStreamHandler(c *gin.Context, info *relaycommon.RelayInfo, resp
 			}
 			if err == nil {
 				err = helper.FlushWriter(c)
+			}
+			if err == nil && observeTrial != nil && event.Error == nil {
+				observeTrial(&streamResponse)
 			}
 			if err != nil {
 				downstreamErr = types.NewOpenAIError(err, types.ErrorCodeBadResponse, http.StatusBadGateway, types.ErrOptionWithSkipRetry())

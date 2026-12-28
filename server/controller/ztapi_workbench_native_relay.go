@@ -117,14 +117,26 @@ func relayZTAPIWorkbench(c *gin.Context, path string, format types.RelayFormat, 
 			hold, task, c.GetInt("id"), c.GetInt("token_id")).Take(&row).Error == nil &&
 			row.Status == model.ZTAPISettlementSettled && row.Dispatched && row.FinalAttempt == 1
 	}
+	activate := func(written, cached bool) {
+		if !written && !cached {
+			return
+		}
+		if err := service.ActivateDeliveredTrial(c, hold, written); err != nil {
+			logger.LogError(c, "workbench trial activation deferred until next successful delivery")
+		}
+	}
 	if buffer.stream != nil {
+		buffer.stream.trialDelivery = service.HasTrialDelivery(c)
 		verified := buffer.stream.finish(settled)
+		activate(verified && httpCtx.Err() == nil, false)
 		if verified || outer.Written() || httpCtx.Err() != nil {
 			return // HTTP already started. An unverified stream intentionally ends without a terminal event.
 		}
 	}
 	if buffer.resumable != nil {
-		verified := buffer.resumable.finish(settled)
+		delivery := buffer.resumable.finish(settled, service.HasTrialDelivery(c))
+		verified := delivery.verified
+		activate(delivery.written, delivery.cached)
 		failureStatus := supplierStatus
 		if failureStatus == 0 {
 			failureStatus = buffer.status
@@ -160,7 +172,15 @@ func relayZTAPIWorkbench(c *gin.Context, path string, format types.RelayFormat, 
 		return
 	}
 	c.Header("X-ZTAPI-Budget-Hold", hold)
-	c.Data(http.StatusOK, "text/event-stream", buffer.body.Bytes())
+	if !service.HasTrialDelivery(c) {
+		c.Data(http.StatusOK, "text/event-stream", buffer.body.Bytes())
+		return
+	}
+	c.Header("Content-Type", "text/event-stream")
+	c.Status(http.StatusOK)
+	if n, err := outer.Write(buffer.body.Bytes()); err == nil && n == buffer.body.Len() && flushWorkbenchWrite(outer) {
+		activate(httpCtx.Err() == nil, false)
+	}
 }
 
 func workbenchBufferedTerminal(body []byte, expected string) bool {

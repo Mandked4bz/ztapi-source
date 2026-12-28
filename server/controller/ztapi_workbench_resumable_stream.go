@@ -44,6 +44,7 @@ type workbenchResumableStream struct {
 	started            bool
 	clientDisconnected bool
 	storeFailed        bool
+	trialDelivery      bool
 	publishedBytes     int
 	invalid            bool
 	closed             bool
@@ -271,17 +272,31 @@ func (s *workbenchResumableStream) writeDownstreamBestEffort(formatted []byte) {
 		s.clientDisconnected = true
 		return
 	}
-	s.writer.Flush()
+	if !s.trialDelivery {
+		s.writer.Flush()
+	} else if !flushWorkbenchWrite(s.writer) {
+		s.clientDisconnected = true
+		return
+	}
 	s.lastWrite = time.Now()
 }
 
-func (s *workbenchResumableStream) finish(settled func() bool) bool {
+// A committed charge is not proof of delivery. Keep the HTTP disposition
+// separate from the two paths that can actually deliver the terminal.
+type workbenchDelivery struct {
+	verified bool
+	written  bool
+	cached   bool
+}
+
+func (s *workbenchResumableStream) finish(settled func() bool, trial bool) workbenchDelivery {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.closed {
-		return false
+		return workbenchDelivery{}
 	}
 	s.closed = true
+	s.trialDelivery = trial
 
 	store := service.ActiveWorkbenchStreamStore()
 	markEnd := func(state string) {
@@ -299,14 +314,23 @@ func (s *workbenchResumableStream) finish(settled func() bool) bool {
 			state = service.WorkbenchStreamStateCancelled
 		}
 		markEnd(state)
-		return false
+		return workbenchDelivery{}
 	}
 	if err := s.publishFrame(s.receipt, true); err != nil {
 		markEnd(service.WorkbenchStreamStateFailed)
-		return false
+		return workbenchDelivery{}
 	}
-	markEnd(service.WorkbenchStreamStateCompleted)
-	return true
+	if s.trialDelivery && s.storeFailed {
+		// A partial stream must not advertise a replayable terminal.
+		markEnd(service.WorkbenchStreamStateFailed)
+	} else {
+		markEnd(service.WorkbenchStreamStateCompleted)
+	}
+	return workbenchDelivery{
+		verified: true,
+		written:  !s.clientDisconnected && s.httpCtx.Err() == nil,
+		cached:   !s.storeFailed,
+	}
 }
 
 type workbenchStreamBinding struct {

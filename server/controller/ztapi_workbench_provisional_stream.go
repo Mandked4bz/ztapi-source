@@ -22,20 +22,21 @@ var errWorkbenchStream = errors.New("workbench stream invalid or interrupted")
 // The hold header identifies the attempt, not a settlement. Only the terminal
 // event released by finish proves durable settlement.
 type workbenchProvisionalStream struct {
-	mu        sync.Mutex
-	writer    gin.ResponseWriter
-	ctx       context.Context
-	hold      string
-	terminal  string
-	pending   []byte
-	receipt   []byte
-	scanned   int
-	lineStart int
-	total     int
-	started   bool
-	invalid   bool
-	closed    bool
-	done      bool
+	mu            sync.Mutex
+	writer        gin.ResponseWriter
+	ctx           context.Context
+	hold          string
+	terminal      string
+	pending       []byte
+	receipt       []byte
+	scanned       int
+	lineStart     int
+	total         int
+	started       bool
+	invalid       bool
+	closed        bool
+	done          bool
+	trialDelivery bool
 }
 
 func newWorkbenchProvisionalStream(w gin.ResponseWriter, ctx context.Context, hold, terminal string) *workbenchProvisionalStream {
@@ -169,6 +170,18 @@ func (s *workbenchProvisionalStream) frame(raw []byte) error {
 	return s.emit(raw)
 }
 
+// Gin's Flush drops transport errors. Prefer net/http's FlushError after
+// a successful write; keep the usual flusher path for test/legacy writers.
+func flushWorkbenchWrite(w gin.ResponseWriter) bool {
+	if outer, ok := w.(interface{ Unwrap() http.ResponseWriter }); ok {
+		if f, ok := outer.Unwrap().(interface{ FlushError() error }); ok {
+			return f.FlushError() == nil
+		}
+	}
+	w.Flush()
+	return true
+}
+
 func (s *workbenchProvisionalStream) emit(raw []byte) error {
 	if s.ctx.Err() != nil {
 		return nil
@@ -187,7 +200,11 @@ func (s *workbenchProvisionalStream) emit(raw []byte) error {
 	if n, err := s.writer.Write(raw); err != nil || n != len(raw) {
 		return errWorkbenchStream
 	}
-	s.writer.Flush()
+	if !s.trialDelivery {
+		s.writer.Flush()
+	} else if !flushWorkbenchWrite(s.writer) {
+		return errWorkbenchStream
+	}
 	return nil
 }
 

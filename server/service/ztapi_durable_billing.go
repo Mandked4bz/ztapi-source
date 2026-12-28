@@ -23,6 +23,7 @@ import (
 )
 
 type ztapiDurableBilling struct {
+	trialResultGrantID      int
 	qianxingReceiptAttempts map[int]bool
 	mu                      sync.Mutex
 	row                     *model.ZTAPIRequestSettlement

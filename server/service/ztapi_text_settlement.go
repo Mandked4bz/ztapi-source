@@ -189,8 +189,8 @@ func postZTAPIDurableTextQuota(c *gin.Context, info *relaycommon.RelayInfo, usag
 		elapsed = max(0, int(time.Since(info.StartTime).Seconds()))
 	}
 	logEntry := model.Log{UserId: info.UserId, TokenId: info.TokenId, RequestId: info.RequestId, ChannelId: session.attempt.ChannelID, ModelName: info.OriginModelName, Type: model.LogTypeConsume, Quota: quota, PromptTokens: usage.PromptTokens, CompletionTokens: usage.CompletionTokens, CreatedAt: time.Now().Unix(), Username: c.GetString("username"), TokenName: c.GetString("token_name"), IsStream: info.IsStream, Group: info.UsingGroup, UseTime: elapsed, Other: string(other)}
-	row, err := model.FinalizeZTAPIRequestSettlementWithEvidence(session.row.OperationID, int64(quota), string(rawUsage), string(rawDimensions),
-		model.ZTAPISettlementEvidence{FinalAttempt: session.attempt.Attempt, ConsumeLog: logEntry, PrivateUpstreamRequestID: session.workbenchSSEReceipt != nil})
+	evidence := model.ZTAPISettlementEvidence{FinalAttempt: session.attempt.Attempt, ConsumeLog: logEntry, PrivateUpstreamRequestID: session.workbenchSSEReceipt != nil}
+	row, err := model.FinalizeZTAPIRequestSettlementWithEvidence(session.row.OperationID, int64(quota), string(rawUsage), string(rawDimensions), evidence)
 	if err != nil {
 		logger.LogError(c, fmt.Sprintf("managed settlement failed request=%s: %v", info.RequestId, err))
 		// An existing intent requires byte-identical usage for its durable retry.
@@ -203,6 +203,11 @@ func postZTAPIDurableTextQuota(c *gin.Context, info *relaycommon.RelayInfo, usag
 			session.row = pending
 		}
 		return true
+	}
+	// Keep this proof strictly request-local: an intent retry is not delivery.
+	if quota > 0 && session.trialResultGrantID > 0 && session.trialResultGrantID == session.attempt.TrialGrantID &&
+		!session.safetyOutcome && info.StreamStatus != nil && info.StreamStatus.IsNormalEnd() && !info.StreamStatus.HasErrors() {
+		c.Set(trialDeliveryKey, trialDelivery{row.OperationID, row.UserID, row.TokenID, session.trialResultGrantID})
 	}
 	session.row = row
 	session.usageJSON = string(rawUsage)

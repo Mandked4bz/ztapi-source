@@ -418,7 +418,7 @@ func claimZTAPIWorkbenchNativeAttempt(taskID string, userID, tokenID int, operat
 		}
 	}
 	var attempt ZTAPIRequestAttempt
-	err := claimZTAPIWorkbenchDispatch(taskID, userID, tokenID, operationID, pilot, func(tx *gorm.DB, row *ZTAPIRequestSettlement, user *User, token *Token) error {
+	err := claimZTAPIWorkbenchDispatch(taskID, userID, tokenID, operationID, pilot, func(tx *gorm.DB, row *ZTAPIRequestSettlement, user *User, token *Token, grantID int) error {
 		if channelID != ztapiClientTrialChannel || path != "/v1/responses" {
 			if p, err := ztapiTrialPolicy(tx, user.Id, true); err != nil {
 				return err
@@ -438,7 +438,7 @@ func claimZTAPIWorkbenchNativeAttempt(taskID string, userID, tokenID int, operat
 		if err := trackSampleDispatch(tx, row, channelID, 0, credential); err != nil {
 			return err
 		}
-		attempt = ZTAPIRequestAttempt{SettlementID: row.ID, Attempt: 1, ChannelID: channelID, CredentialVersion: credential, Protocol: path}
+		attempt = ZTAPIRequestAttempt{SettlementID: row.ID, Attempt: 1, ChannelID: channelID, CredentialVersion: credential, Protocol: path, TrialGrantID: grantID}
 		return tx.Create(&attempt).Error
 	})
 	if err != nil {
@@ -447,7 +447,7 @@ func claimZTAPIWorkbenchNativeAttempt(taskID string, userID, tokenID int, operat
 	return &attempt, nil
 }
 
-func claimZTAPIWorkbenchDispatch(taskID string, userID, tokenID int, operationID string, pilot []ZTAPIWorkbenchPilotPolicy, recordAttempt func(*gorm.DB, *ZTAPIRequestSettlement, *User, *Token) error) error {
+func claimZTAPIWorkbenchDispatch(taskID string, userID, tokenID int, operationID string, pilot []ZTAPIWorkbenchPilotPolicy, recordAttempt func(*gorm.DB, *ZTAPIRequestSettlement, *User, *Token, int) error) error {
 	if !workbenchTaskPattern.MatchString(taskID) || userID < 1 || tokenID < 1 || operationID == "" || len(operationID) > 64 {
 		return ErrZTAPISettlementInvalid
 	}
@@ -495,11 +495,17 @@ func claimZTAPIWorkbenchDispatch(taskID string, userID, tokenID int, operationID
 		if err != nil {
 			return err
 		}
+		var grantID int
 		if p, err := ztapiTrialPolicy(tx, user.Id, true); err != nil {
 			return err
 		} else if p != nil {
 			if err := p.checkFrozen(row, recordAttempt != nil && ztapiClientTrialNativeHold(row, token), false, time.Now().UTC()); err != nil {
 				return err
+			}
+			if p.awaitsPaidResult() {
+				if grantID, err = verifiedTrialSupplement(tx, p); err != nil {
+					return err
+				}
 			}
 		}
 		// An exact reservation exhausts the key, but this row has already paid for dispatch.
@@ -542,7 +548,7 @@ func claimZTAPIWorkbenchDispatch(taskID string, userID, tokenID int, operationID
 			}
 		}
 		if recordAttempt != nil {
-			if err = recordAttempt(tx, row, user, token); err != nil {
+			if err = recordAttempt(tx, row, user, token, grantID); err != nil {
 				return err
 			}
 		}
