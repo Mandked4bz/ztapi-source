@@ -88,10 +88,13 @@ func (r *Reader) loadReferrals(ctx context.Context, before time.Time) *ReferralS
 			}
 		}
 		s.Supported = true
-		if err := boundedSlice(tx, "ztapi_referral_ledger_entries", referralLedgerColumns, "id ASC", &s.Entries, "created_at < ?", before.Unix()); err != nil {
+		batch := r.batchSize()
+		if err := cursorSliceID(ctx, tx, batch, "ztapi_referral_ledger_entries", referralLedgerColumns, "id", "id ASC",
+			func(row ReferralLedgerEntry) int64 { return row.ID }, &s.Entries, "created_at < ?", before.Unix()); err != nil {
 			return err
 		}
-		if err := boundedSlice(tx, "ztapi_referral_withdrawals", activeReferralWithdrawalColumns(), "id ASC", &s.Withdrawals, "created_at < ?", before.Unix()); err != nil {
+		if err := cursorSliceID(ctx, tx, batch, "ztapi_referral_withdrawals", activeReferralWithdrawalColumns(), "id", "id ASC",
+			func(row ReferralWithdrawal) int64 { return row.ID }, &s.Withdrawals, "created_at < ?", before.Unix()); err != nil {
 			return err
 		}
 		s.Status, s.Reason = "available", ""

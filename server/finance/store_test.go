@@ -2,6 +2,7 @@ package finance
 
 import (
 	"context"
+	"fmt"
 	"github.com/glebarez/sqlite"
 	"github.com/stretchr/testify/require"
 	"gorm.io/gorm"
@@ -77,4 +78,59 @@ func TestSameSupplierCreditCannotBeDeductedOnTwoChannels(t *testing.T) {
 	in.IdempotencyKey = "unique-cost-key-2"
 	_, e = s.Append(context.Background(), in, 1, now)
 	require.ErrorIs(t, e, ErrConflict)
+}
+
+func TestStoreSupportsOverTenThousandFactsAndCursorPages(t *testing.T) {
+	s := newStore(t)
+	now := moment("2026-10-26T00:00:00Z").UTC()
+	const total = 10050
+	records := make([]factRecord, 0, 500)
+	for i := 1; i <= total; i++ {
+		records = append(records, factRecord{
+			Kind:           "funding",
+			Ref:            fmt.Sprintf("ledger:%d", i),
+			PreviousID:     0,
+			IdempotencyKey: fmt.Sprintf("bulk-funding-%d", i),
+			Payload:        `{"kind":"gift","amount":"0","currency":"","rate":"","received_at":0,"evidence":"bulk-clean-trial"}`,
+			PayloadHash:    fmt.Sprintf("%064x", i),
+			OperatorID:     1,
+			CreatedAt:      now,
+		})
+		if len(records) == 500 || i == total {
+			require.NoError(t, s.db.Create(&records).Error)
+			records = records[:0]
+		}
+	}
+	all, err := s.List(context.Background())
+	require.NoError(t, err)
+	require.Len(t, all, total)
+	require.Equal(t, "ledger:1", all[0].Ref)
+	require.Equal(t, fmt.Sprintf("ledger:%d", total), all[total-1].Ref)
+
+	var collected []Fact
+	var cursor uint
+	pages := 0
+	for {
+		page, hasMore, nextCursor, err := s.ListPage(context.Background(), cursor, 1000)
+		require.NoError(t, err)
+		collected = append(collected, page...)
+		pages++
+		cursor = nextCursor
+		if !hasMore {
+			break
+		}
+	}
+	require.Equal(t, 11, pages)
+	require.Len(t, collected, total)
+	require.Equal(t, all[total-1].ID, collected[total-1].ID)
+
+	// Appending a monthly cost fact above 10,000 existing facts also succeeds.
+	costFact, err := s.Append(context.Background(), Submission{
+		Kind:           "cost",
+		Ref:            "2026-09:14",
+		Cost:           &Cost{Month: "2026-09", ChannelID: 14, Supplier: "Qianxing", Gross: "12.5", Refund: "0", Currency: "USDT", Rate: "1", Complete: true, Evidence: "qx-202609-inv"},
+		IdempotencyKey: "cost-over-10k",
+	}, 1, now)
+	require.NoError(t, err)
+	require.Equal(t, uint(total+1), costFact.ID)
 }

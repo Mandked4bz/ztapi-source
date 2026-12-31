@@ -19,6 +19,8 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"runtime"
+	"strings"
 	"syscall"
 	"time"
 	_ "time/tzdata"
@@ -41,6 +43,117 @@ func financeReadOnly(next http.Handler) http.Handler {
 		next.ServeHTTP(w, r)
 	})
 }
+
+func isReadOnlySQLiteURI(raw string) bool {
+	if !strings.HasPrefix(raw, "file:") {
+		return false
+	}
+	u, err := url.Parse(raw)
+	if err != nil {
+		return strings.Contains(raw, "mode=ro")
+	}
+	return u.Query().Get("mode") == "ro"
+}
+
+func resolveSQLiteFilePath(raw string) (string, error) {
+	if strings.HasPrefix(raw, "file:") {
+		u, err := url.Parse(raw)
+		if err != nil {
+			return "", errors.New("invalid finance store URI")
+		}
+		p := u.Path
+		if p == "" {
+			p = u.Opaque
+		}
+		if p == "" || p == ":memory:" || u.Query().Get("mode") == "memory" {
+			return "", errors.New("finance writer requires a file store")
+		}
+		if runtime.GOOS == "windows" && len(p) >= 3 && p[0] == '/' && p[2] == ':' {
+			p = p[1:]
+		}
+		return filepath.Abs(filepath.FromSlash(p))
+	}
+	if raw == "" || raw == ":memory:" {
+		return "", errors.New("finance writer requires a file store")
+	}
+	return filepath.Abs(raw)
+}
+
+func openFinancePrivateStore(path string, reportOnly bool) (*finance.Store, func(), error) {
+	readOnly := reportOnly || isReadOnlySQLiteURI(path)
+	dsn := path
+	var unlock func()
+	if readOnly {
+		if !strings.HasPrefix(path, "file:") {
+			absolute, err := filepath.Abs(path)
+			if err != nil {
+				return nil, nil, errors.New("private finance store path unavailable")
+			}
+			filename := (&url.URL{Path: filepath.ToSlash(absolute)}).EscapedPath()
+			dsn = "file:" + filename + "?mode=ro&_pragma=query_only(1)&_pragma=busy_timeout(5000)"
+		}
+	} else {
+		filePath, err := resolveSQLiteFilePath(path)
+		if err != nil {
+			return nil, nil, err
+		}
+		unlock, err = lockStore(filePath + ".writer.lock")
+		if err != nil {
+			return nil, nil, errors.New("another finance writer owns the private store")
+		}
+	}
+	cleanupOnErr := func() {
+		if unlock != nil {
+			unlock()
+		}
+	}
+	private, e := gorm.Open(sqlite.Open(dsn), &gorm.Config{Logger: logger.Default.LogMode(logger.Silent)})
+	if e != nil {
+		cleanupOnErr()
+		return nil, nil, errors.New("private finance store unavailable")
+	}
+	storeDB, e := private.DB()
+	if e != nil {
+		cleanupOnErr()
+		return nil, nil, e
+	}
+	storeDB.SetMaxOpenConns(1)
+	storeDB.SetMaxIdleConns(1)
+	storeDB.SetConnMaxLifetime(0)
+	closeAll := func() {
+		_ = storeDB.Close()
+		if unlock != nil {
+			unlock()
+		}
+	}
+	if readOnly {
+		store, err := finance.NewReadOnlyStore(private)
+		if err != nil {
+			closeAll()
+			return nil, nil, err
+		}
+		return store, closeAll, nil
+	}
+	for _, pragma := range []string{
+		"PRAGMA journal_mode=WAL",
+		"PRAGMA synchronous=NORMAL",
+		"PRAGMA busy_timeout=5000",
+		"PRAGMA wal_autocheckpoint=1000",
+		"PRAGMA journal_size_limit=67108864",
+	} {
+		if private.Exec(pragma).Error != nil {
+			closeAll()
+			return nil, nil, errors.New("finance store WAL durability unavailable")
+		}
+	}
+	store, err := finance.NewStore(private)
+	if err != nil {
+		closeAll()
+		return nil, nil, err
+	}
+	return store, closeAll, nil
+}
+
 func run() error {
 	// This entry point intentionally does not call main.InitResources/model.InitDB.
 	if e := service.ConfigureZTAPISessionSigningKeyFromEnv(); e != nil {
@@ -79,29 +192,21 @@ func run() error {
 	sqlDB.SetMaxOpenConns(2)
 	sqlDB.SetMaxIdleConns(1)
 	sqlDB.SetConnMaxLifetime(5 * time.Minute)
-	private, e := gorm.Open(sqlite.Open(path), &gorm.Config{Logger: logger.Default.LogMode(logger.Silent)})
-	if e != nil {
-		return errors.New("private finance store unavailable")
-	}
-	storeDB, e := private.DB()
+	reportOnly := os.Getenv("FINANCE_REPORT_ONLY") == "true"
+	store, closeStore, e := openFinancePrivateStore(path, reportOnly)
 	if e != nil {
 		return e
 	}
-	defer storeDB.Close()
-	storeDB.SetMaxOpenConns(1)
-	store, e := finance.NewStore(private)
-	if e != nil {
-		return e
-	}
+	defer closeStore()
 	address := os.Getenv("FINANCE_LISTEN")
 	if address == "" {
 		address = "127.0.0.1:3011"
 	}
 	var handler http.Handler = finance.NewHandlerWithSupportReader(&finance.Reader{DB: read, QuotaPerUnit: 500000, SourceCommit: os.Getenv("FINANCE_SOURCE_COMMIT")}, store, origin, nil, financeSupportReaders(os.Getenv("FINANCE_SUPPORT_STORE"), os.Getenv("FINANCE_TELEGRAM_SUPPORT_STORE")))
-	if os.Getenv("FINANCE_REPORT_ONLY") == "true" {
+	if reportOnly {
 		handler = financeReadOnly(handler)
 	}
-	server := &http.Server{Addr: address, Handler: handler, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 10 * time.Second, WriteTimeout: 15 * time.Second, IdleTimeout: 30 * time.Second, MaxHeaderBytes: 16384}
+	server := &http.Server{Addr: address, Handler: handler, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 10 * time.Second, WriteTimeout: 30 * time.Second, IdleTimeout: 30 * time.Second, MaxHeaderBytes: 16384}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	go func() {

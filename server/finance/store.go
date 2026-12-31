@@ -55,9 +55,15 @@ type directCostIdentity struct {
 
 func (directCostIdentity) TableName() string { return "financial_direct_cost_identities" }
 
+const (
+	factCursorBatchSize = 2000
+	MaxHistoryPageSize  = 1000
+)
+
 type Store struct {
-	db *gorm.DB
-	mu sync.Mutex
+	db       *gorm.DB
+	mu       sync.Mutex
+	readOnly bool
 }
 
 func NewStore(db *gorm.DB) (*Store, error) {
@@ -68,6 +74,13 @@ func NewStore(db *gorm.DB) (*Store, error) {
 		return nil, e
 	}
 	return &Store{db: db}, nil
+}
+
+func NewReadOnlyStore(db *gorm.DB) (*Store, error) {
+	if db == nil {
+		return nil, ErrInvalid
+	}
+	return &Store{db: db, readOnly: true}, nil
 }
 
 func validVerificationTestCostIdentity(c *TestCost) bool {
@@ -213,25 +226,88 @@ func unpack(row factRecord) (Fact, error) {
 	}
 	return f, nil
 }
-func (s *Store) List(ctx context.Context) ([]Fact, error) {
-	var rows []factRecord
-	if e := s.db.WithContext(ctx).Order("id").Limit(10001).Find(&rows).Error; e != nil {
-		return nil, e
+func scanFactBatches(ctx context.Context, tx *gorm.DB, batchSize int, where string, args []any, visit func([]factRecord) error) error {
+	if batchSize <= 0 {
+		batchSize = factCursorBatchSize
 	}
-	if len(rows) > 10000 {
-		return nil, errors.New("financial fact limit exceeded")
-	}
-	facts := make([]Fact, 0, len(rows))
-	for _, row := range rows {
-		f, e := unpack(row)
-		if e != nil {
-			return nil, e
+	var lastID uint
+	for {
+		if err := ctx.Err(); err != nil {
+			return err
 		}
-		facts = append(facts, f)
+		var page []factRecord
+		query := tx.WithContext(ctx).Where("id > ?", lastID)
+		if where != "" {
+			query = query.Where(where, args...)
+		}
+		if e := query.Order("id ASC").Limit(batchSize).Find(&page).Error; e != nil {
+			return e
+		}
+		if len(page) == 0 {
+			return nil
+		}
+		if e := visit(page); e != nil {
+			return e
+		}
+		if len(page) < batchSize {
+			return nil
+		}
+		lastID = page[len(page)-1].ID
+	}
+}
+
+func (s *Store) List(ctx context.Context) ([]Fact, error) {
+	var facts []Fact
+	err := scanFactBatches(ctx, s.db, factCursorBatchSize, "", nil, func(rows []factRecord) error {
+		if facts == nil {
+			facts = make([]Fact, 0, len(rows))
+		}
+		for _, row := range rows {
+			f, e := unpack(row)
+			if e != nil {
+				return e
+			}
+			facts = append(facts, f)
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	if facts == nil {
+		facts = []Fact{}
 	}
 	return facts, nil
 }
+
+func (s *Store) ListPage(ctx context.Context, afterID uint, limit int) ([]Fact, bool, uint, error) {
+	if limit <= 0 || limit > MaxHistoryPageSize {
+		return nil, false, 0, ErrInvalid
+	}
+	var rows []factRecord
+	if e := s.db.WithContext(ctx).Where("id > ?", afterID).Order("id ASC").Limit(limit + 1).Find(&rows).Error; e != nil {
+		return nil, false, 0, e
+	}
+	hasMore := len(rows) > limit
+	if hasMore {
+		rows = rows[:limit]
+	}
+	facts := make([]Fact, 0, len(rows))
+	nextAfterID := afterID
+	for _, row := range rows {
+		f, e := unpack(row)
+		if e != nil {
+			return nil, false, 0, e
+		}
+		facts = append(facts, f)
+		nextAfterID = row.ID
+	}
+	return facts, hasMore, nextAfterID, nil
+}
 func (s *Store) Append(ctx context.Context, in Submission, operator int, now time.Time) (Fact, error) {
+	if s.readOnly {
+		return Fact{}, errors.New("financial store is read-only")
+	}
 	if operator <= 0 {
 		return Fact{}, ErrInvalid
 	}
@@ -361,18 +437,16 @@ func (s *Store) Append(ctx context.Context, in Submission, operator int, now tim
 			}
 		}
 		if in.Kind == "cost" {
-			var costs []factRecord
-			if err = tx.Where("kind = ?", "cost").Limit(10001).Find(&costs).Error; err != nil {
-				return err
-			}
-			if len(costs) > 10000 {
-				return ErrInvalid
-			}
 			latestCosts := map[string]factRecord{}
-			for _, row := range costs {
-				if row.ID > latestCosts[row.Ref].ID {
-					latestCosts[row.Ref] = row
+			if err = scanFactBatches(ctx, tx, factCursorBatchSize, "kind = ?", []any{"cost"}, func(costs []factRecord) error {
+				for _, row := range costs {
+					if row.ID > latestCosts[row.Ref].ID {
+						latestCosts[row.Ref] = row
+					}
 				}
+				return nil
+			}); err != nil {
+				return err
 			}
 			for _, row := range latestCosts {
 				if row.Ref == in.Ref {
@@ -398,19 +472,17 @@ func (s *Store) Append(ctx context.Context, in Submission, operator int, now tim
 			credit = in.TestCost.RefundEvidence
 		}
 		if credit != "" {
-			var rows []factRecord
-			if err = tx.Where("kind IN ?", []string{"cost", "test_cost"}).Limit(10001).Find(&rows).Error; err != nil {
-				return err
-			}
-			if len(rows) > 10000 {
-				return ErrInvalid
-			}
 			current := map[string]factRecord{}
-			for _, row := range rows {
-				key := row.Kind + ":" + row.Ref
-				if row.ID > current[key].ID {
-					current[key] = row
+			if err = scanFactBatches(ctx, tx, factCursorBatchSize, "kind IN ?", []any{[]string{"cost", "test_cost"}}, func(rows []factRecord) error {
+				for _, row := range rows {
+					key := row.Kind + ":" + row.Ref
+					if row.ID > current[key].ID {
+						current[key] = row
+					}
 				}
+				return nil
+			}); err != nil {
+				return err
 			}
 			for _, row := range current {
 				if row.Kind == in.Kind && row.Ref == in.Ref {

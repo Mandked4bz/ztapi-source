@@ -3,6 +3,7 @@ package finance
 import (
 	"crypto/sha256"
 	"fmt"
+	"os"
 	"regexp"
 	"slices"
 	"strings"
@@ -12,6 +13,8 @@ import (
 )
 
 const directDiagnosticApprovalEnv = "FINANCE_DIRECT_DIAGNOSTIC_APPROVAL_SHA256"
+
+func getDirectDiagnosticApproval() string { return os.Getenv(directDiagnosticApprovalEnv) }
 
 var directDiagnosticID = regexp.MustCompile(`^[a-zA-Z0-9_-]{8,128}$`)
 

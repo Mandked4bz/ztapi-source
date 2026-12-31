@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
-  "release_commit": "b68082b8a7405bb17d57d416b725746fe4e4c7df",
+  "release_commit": "e0d07845e564776a9fe4e5ee65aff9dac903a4a8",
   "source_repository": "https://github.com/Mandked4bz/ztapi-source",
-  "source_tag": "production-b68082b8a7405bb17d57d416b725746fe4e4c7df",
+  "source_tag": "production-e0d07845e564776a9fe4e5ee65aff9dac903a4a8",
   "files": [
     {
       "path": ".dockerignore",
@@ -51,7 +51,7 @@
     },
     {
       "path": "MODIFICATIONS.md",
-      "sha256": "1f26c39e9a7bf9f19354d1216357f6a8329498a6b4c31e39ba297a9b01ab1d4d",
+      "sha256": "d09a9dd8c620f15de3d1b641efecddb2ce6bb764f9338645575434a8f8611980",
       "size": 695
     },
     {
@@ -66,7 +66,7 @@
     },
     {
       "path": "SOURCE-OFFER.md",
-      "sha256": "3a2f014797b4a4f16c7bf9254780451038cc3c7175c6cd605cd864258e959e55",
+      "sha256": "dd81b4b41aa19d013a68a4a04b2f3b77c2109842230c469bb77a6c8459978761",
       "size": 945
     },
     {
@@ -555,9 +555,19 @@
       "size": 4808
     },
     {
+      "path": "server/cmd/ztapi-finance/lock_unix.go",
+      "sha256": "fe01c41345b7411b4e437a792c3bb5c05191f73dc82744157560a817dc9cbf0c",
+      "size": 557
+    },
+    {
+      "path": "server/cmd/ztapi-finance/lock_windows.go",
+      "sha256": "dc72beb1db9eca4592d9685fa6582c9dc816898ca54f902b343a6384d640b195",
+      "size": 694
+    },
+    {
       "path": "server/cmd/ztapi-finance/main.go",
-      "sha256": "446eb28ca55597aa2c313564ca108598b36e3d305a21e162923d98e50a9da647",
-      "size": 6550
+      "sha256": "858d9b55062f7ab5d7294148108539be61fb7c19e90fece6403ccc7687fd5698",
+      "size": 9208
     },
     {
       "path": "server/cmd/ztapi-finance/mysql_timezone_test.go",
@@ -571,8 +581,8 @@
     },
     {
       "path": "server/cmd/ztapi-finance/readonly_mode_test.go",
-      "sha256": "6918bca391bc5f0a7d129bee08e4b223e8d2f61e776ebd7883184fcd944f3f16",
-      "size": 866
+      "sha256": "d53be1405521801df83d49b5d3f2793cdd883e1d4c57a001ad2d3bf9e0fea54d",
+      "size": 3419
     },
     {
       "path": "server/cmd/ztapi-finance/support_usage_test.go",
@@ -2936,8 +2946,8 @@
     },
     {
       "path": "server/finance/direct_cost.go",
-      "sha256": "ca98a96421f78a309eb38576e4fc46a1c3631301d7926315a31f3ab960fe778e",
-      "size": 4922
+      "sha256": "e0d7e64b1ca7e49d97f7a3a9221a1b8f8aed235dacbdae829c80c05f50bdc581",
+      "size": 5021
     },
     {
       "path": "server/finance/direct_cost_test.go",
@@ -2961,13 +2971,13 @@
     },
     {
       "path": "server/finance/http.go",
-      "sha256": "1fdb5aa3cf0a89ee55d6b1fe20772155888b27fc998c12765f929e148b887ff3",
-      "size": 16858
+      "sha256": "cdf5b4f7afbf9382f8beca7e1feb762b51417276498c802f0b52674695d20260",
+      "size": 18998
     },
     {
       "path": "server/finance/http_test.go",
-      "sha256": "f119843415b42600369a1f6fafef23b1e3d310ea8758381e6b152d818a0aa5a5",
-      "size": 6091
+      "sha256": "37d23969027ee003ab8936c081cb1afa69bdc76401c5b2a6b2b17955c150f26c",
+      "size": 11951
     },
     {
       "path": "server/finance/image_sale_referral.go",
@@ -3006,8 +3016,8 @@
     },
     {
       "path": "server/finance/referral_cost.go",
-      "sha256": "82878f2c0ba6724f37d5ee5afd6947a72b97bf510daa27b48ac839e970a8d1c2",
-      "size": 8478
+      "sha256": "d789e141625eb0e7d956a5386c33e3c0828f33c947392aea2d2c0b67efa40060",
+      "size": 8656
     },
     {
       "path": "server/finance/referral_cost_test.go",
@@ -3046,13 +3056,13 @@
     },
     {
       "path": "server/finance/source.go",
-      "sha256": "2ef46973271e2333294679bda172dad86ec0058d70ed3ea98de6dfacb63347ce",
-      "size": 7350
+      "sha256": "e3c63b1e6a0b18a383b731ab781b89304266b72d9951c53bcabdc75f8b24a249",
+      "size": 17371
     },
     {
       "path": "server/finance/source_test.go",
-      "sha256": "d65b69101b0d1dbb20c8290bef7d55fc028f4bdc25a9f907a047ab40943b55ad",
-      "size": 6305
+      "sha256": "f210073d9a1edc07453c74c9b7eae90feedfa672d378bbedf4fdafec7899ef71",
+      "size": 10096
     },
     {
       "path": "server/finance/sqlite_process_test.go",
@@ -3061,13 +3071,13 @@
     },
     {
       "path": "server/finance/store.go",
-      "sha256": "3ba715ae7232cf66bd48b78d22dce8cb9858548d520ec11019f3df962d2ccc98",
-      "size": 14894
+      "sha256": "56c13b9073d93b1afa87517c0e690b7aa36c238dec55a5520126ccc928104926",
+      "size": 16586
     },
     {
       "path": "server/finance/store_test.go",
-      "sha256": "c24c5a23c337241aa0cc5fecfb5e87cd0481180bcb882c861dd4b7ee24d3dfd7",
-      "size": 3508
+      "sha256": "fa69e78ba31f4f7f381bb72730640555abfb155fe85bb76dab3733a85ff5f6a0",
+      "size": 5374
     },
     {
       "path": "server/finance/supplier_bill_test.go",

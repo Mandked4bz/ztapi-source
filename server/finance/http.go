@@ -16,15 +16,20 @@ import (
 	"time"
 )
 
-const prefix = "/api/admin/finance-reporting/"
+const (
+	prefix               = "/api/admin/finance-reporting/"
+	reportHandlerTimeout = 25 * time.Second
+	metaHandlerTimeout   = 10 * time.Second
+)
 
 type handler struct {
-	source  Source
-	support SupportUsageReader
-	store   *Store
-	origin  string
-	now     func() time.Time
-	slots   chan struct{}
+	source    Source
+	support   SupportUsageReader
+	store     *Store
+	origin    string
+	now       func() time.Time
+	slots     chan struct{}
+	metaSlots chan struct{}
 }
 
 func NewHandler(source Source, store *Store, origin string, now func() time.Time) http.Handler {
@@ -35,7 +40,15 @@ func NewHandlerWithSupportReader(source Source, store *Store, origin string, now
 	if now == nil {
 		now = time.Now
 	}
-	return &handler{source: source, support: support, store: store, origin: origin, now: now, slots: make(chan struct{}, 2)}
+	return &handler{
+		source:    source,
+		support:   support,
+		store:     store,
+		origin:    origin,
+		now:       now,
+		slots:     make(chan struct{}, 2),
+		metaSlots: make(chan struct{}, 4),
+	}
 }
 func sendJSON(w http.ResponseWriter, status int, data any) {
 	raw, e := common.Marshal(data)
@@ -67,7 +80,16 @@ func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	ctx, cancel := context.WithTimeout(r.Context(), 8*time.Second)
+	timeout := metaHandlerTimeout
+	sem := h.metaSlots
+	if r.URL.Path == prefix+"report" || r.URL.Path == prefix+"export" {
+		timeout = reportHandlerTimeout
+		sem = h.slots
+	}
+	if sem == nil {
+		sem = h.slots
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), timeout)
 	defer cancel()
 	r = r.WithContext(ctx)
 	auth := r.Header.Get("Authorization")
@@ -95,8 +117,8 @@ func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	select {
-	case h.slots <- struct{}{}:
-		defer func() { <-h.slots }()
+	case sem <- struct{}{}:
+		defer func() { <-sem }()
 	default:
 		failure(w, 429, "finance_busy")
 		return
@@ -149,6 +171,45 @@ func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		sendJSON(w, 200, map[string]any{"success": true, "data": report})
 	case r.Method == "GET" && r.URL.Path == prefix+"history":
+		q := r.URL.Query()
+		rawAfter := q.Get("after_id")
+		rawLimit := q.Get("limit")
+		if rawAfter != "" || rawLimit != "" {
+			var afterID uint
+			if rawAfter != "" {
+				parsedAfter, err := strconv.ParseUint(rawAfter, 10, 64)
+				if err != nil {
+					failure(w, 400, "invalid_pagination")
+					return
+				}
+				afterID = uint(parsedAfter)
+			}
+			limit := 200
+			if rawLimit != "" {
+				parsedLimit, err := strconv.Atoi(rawLimit)
+				if err != nil || parsedLimit <= 0 || parsedLimit > MaxHistoryPageSize {
+					failure(w, 400, "invalid_pagination")
+					return
+				}
+				limit = parsedLimit
+			}
+			facts, hasMore, nextAfterID, e := h.store.ListPage(ctx, afterID, limit)
+			if e != nil {
+				failure(w, 503, "financial_records_unavailable")
+				return
+			}
+			sendJSON(w, 200, map[string]any{
+				"success": true,
+				"data":    facts,
+				"pagination": map[string]any{
+					"after_id":      afterID,
+					"limit":         limit,
+					"next_after_id": nextAfterID,
+					"has_more":      hasMore,
+				},
+			})
+			return
+		}
 		facts, e := h.store.List(ctx)
 		if e != nil {
 			failure(w, 503, "financial_records_unavailable")
@@ -177,15 +238,12 @@ func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		if in.Kind == "direct_cost" && in.DirectCost != nil {
 			in.Ref = directCostRef(in.DirectCost)
 		}
-		if validateSubmission(in, h.now()) != nil {
+		now := h.now()
+		if validateSubmission(in, now) != nil {
 			failure(w, 400, "invalid_financial_record")
 			return
 		}
-		source, e := h.source.Load(ctx, h.now().Truncate(15*time.Second))
-		if e != nil {
-			failure(w, 503, "finance_source_unavailable")
-			return
-		}
+		before := now.Truncate(15 * time.Second)
 		var sourceMatches bool
 		if c := in.DirectCost; c != nil && c.Diagnostic != nil {
 			if user.Role != common.RoleRootUser {
@@ -194,13 +252,41 @@ func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			}
 			switch c.Coverage {
 			case "unknown":
-				sourceMatches = in.PreviousID == 0 && directDiagnosticApproved(source, c, os.Getenv(directDiagnosticApprovalEnv))
+				if in.PreviousID == 0 {
+					if verifier, ok := h.source.(ReferenceVerifier); ok {
+						matched, err := verifier.VerifyReference(ctx, in, before, now)
+						if err != nil {
+							failure(w, 503, "finance_source_unavailable")
+							return
+						}
+						sourceMatches = matched
+					} else {
+						source, err := h.source.Load(ctx, before)
+						if err != nil {
+							failure(w, 503, "finance_source_unavailable")
+							return
+						}
+						sourceMatches = directDiagnosticApproved(source, c, os.Getenv(directDiagnosticApprovalEnv))
+					}
+				}
 			case "included", "extra":
 				// Append must match the approved receipt and current complete invoice in one transaction.
 				sourceMatches = in.PreviousID != 0 && c.MonthCostFactID != 0
 			}
+		} else if verifier, ok := h.source.(ReferenceVerifier); ok {
+			matched, err := verifier.VerifyReference(ctx, in, before, now)
+			if err != nil {
+				failure(w, 503, "finance_source_unavailable")
+				return
+			}
+			sourceMatches = matched
 		} else {
-			sourceMatches = validSourceReferenceAt(source, in, h.now())
+			source, err := h.source.Load(ctx, before)
+			if err != nil {
+				failure(w, 503, "finance_source_unavailable")
+				return
+			}
+			sourceMatches = validSourceReferenceAt(source, in, now)
 		}
 		if !sourceMatches {
 			failure(w, 400, "financial_source_mismatch")
