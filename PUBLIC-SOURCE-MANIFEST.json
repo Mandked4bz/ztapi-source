@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
-  "release_commit": "fb75f4e4506999404f2fc25f9dd29c118b1e4042",
+  "release_commit": "690bf975a718f0f67fb5d306a615c1c041f0a0f8",
   "source_repository": "https://github.com/Mandked4bz/ztapi-source",
-  "source_tag": "production-fb75f4e4506999404f2fc25f9dd29c118b1e4042",
+  "source_tag": "production-690bf975a718f0f67fb5d306a615c1c041f0a0f8",
   "files": [
     {
       "path": ".dockerignore",
@@ -51,7 +51,7 @@
     },
     {
       "path": "MODIFICATIONS.md",
-      "sha256": "09461cbe375e96cbcd9605647c5801c5521a59a1b32bbe2d35d4099339b887dd",
+      "sha256": "babc58943438def5b5127537747a5941bb718cbf1e111fdf488f0c9ec557359f",
       "size": 695
     },
     {
@@ -66,7 +66,7 @@
     },
     {
       "path": "SOURCE-OFFER.md",
-      "sha256": "aa8ae85cced43d89128ca9575f8f4d5a8172d42a6bca6d83566b18e0d13e210f",
+      "sha256": "36ba91cf53cee35d29101c0a65883218a4f204ed2afdf901f575e80b9d0e418e",
       "size": 945
     },
     {
@@ -2561,8 +2561,8 @@
     },
     {
       "path": "server/controller/ztapi_yunxin_cache_receipt_e2e_test.go",
-      "sha256": "d406cdfe43b8f6e8b191cbb74165e3df234348bf56b754d5e85a14051ff8750d",
-      "size": 9944
+      "sha256": "e36bcf69aa4889ac9348dd2758a05dc81150c77a073cfeb576b8c52c28bd6fc4",
+      "size": 11053
     },
     {
       "path": "server/docker-compose.dev.yml",
@@ -2771,8 +2771,8 @@
     },
     {
       "path": "server/dto/responses_telemetry.go",
-      "sha256": "8f1b6c60cac7c02028d20a79f9031d412051e04e5654e5921e6a2c0e6ed1aad8",
-      "size": 1463
+      "sha256": "ad6ca78c8239a9914acb05694763528c5babd28109efb24043872910f129d1af",
+      "size": 1519
     },
     {
       "path": "server/dto/sensitive.go",
@@ -6146,8 +6146,8 @@
     },
     {
       "path": "server/relay/channel/openai/relay_responses.go",
-      "sha256": "ccb0b33c29ecac648cc74114e17870b23d52ebe1ed9a145e119279e438e889e8",
-      "size": 17409
+      "sha256": "68a3c91ab80f10c747db717fc55bfce195fc730188150c883253820644705881",
+      "size": 17943
     },
     {
       "path": "server/relay/channel/openai/relay_responses_compact.go",
@@ -6236,8 +6236,8 @@
     },
     {
       "path": "server/relay/channel/openai/ztapi_qianxing_codex_stream_test.go",
-      "sha256": "216b52bff89790f0c7895e567cfaff9f5a284a269b543f200f829b5683a31e74",
-      "size": 1445
+      "sha256": "aaf1f514c452a83aebd9d701c3df8e3c8c3980f58ca06ac7cd44250038448b17",
+      "size": 3331
     },
     {
       "path": "server/relay/channel/openai/ztapi_reasoning_acceptance_title_test.go",

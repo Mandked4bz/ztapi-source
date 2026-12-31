@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/dto"
@@ -264,20 +265,35 @@ func OaiResponsesStreamHandler(c *gin.Context, info *relaycommon.RelayInfo, resp
 			// Do not feed supplier diagnostics to DTO coercion, usage,
 			// request-ID binding, or the client-facing stream.
 			var obj map[string]json.RawMessage
-			if common.RejectDuplicateJsonObjectMembers(strings.NewReader(data)) != nil ||
+			if !utf8.ValidString(data) || common.RejectDuplicateJsonObjectMembers(strings.NewReader(data)) != nil ||
 				common.UnmarshalJsonStr(data, &obj) != nil ||
-				!dto.ValidResponsesVendorTelemetry(event.Type, obj, responseID) {
+				!dto.ValidResponsesVendorTelemetry(event.Type, obj) {
 				streamErr = types.NewOpenAIError(fmt.Errorf("invalid responses telemetry"), types.ErrorCodeBadResponseBody, http.StatusBadGateway, types.ErrOptionWithSkipRetry())
 				sr.Stop(streamErr)
 			}
 			return
 		}
+		var streamResponse dto.ResponsesStreamResponse
+		decodeErr := common.UnmarshalJsonStr(data, &streamResponse)
+		if decodeErr == nil && streamResponse.Response != nil {
+			switch streamResponse.Type {
+			case "response.created", "response.queued", "response.in_progress", "response.completed", "response.incomplete":
+				if id := streamResponse.Response.ID; id != "" {
+					if responseID != "" && responseID != id {
+						streamErr = types.NewOpenAIError(fmt.Errorf("inconsistent responses identity"), types.ErrorCodeBadResponseBody, http.StatusBadGateway, types.ErrOptionWithSkipRetry())
+						sr.Stop(streamErr)
+						return
+					}
+					responseID = id
+				}
+			}
+		}
+		// Preserve raw metering evidence even if an unrelated DTO field fails to decode.
 		if observed := relaycommon.ObserveZTAPIOpenAIUsage(c, info, []byte(data)); observed != nil {
 			usage, reportedUsage = observed, true
 			relaycommon.CaptureZTAPIUpstreamUsageEvidence(info, []byte(data), "stream")
 		}
-		var streamResponse dto.ResponsesStreamResponse
-		if err := common.UnmarshalJsonStr(data, &streamResponse); err != nil {
+		if err := decodeErr; err != nil {
 			logger.LogError(c, "failed to unmarshal stream response: "+err.Error())
 			streamErr = types.NewOpenAIError(err, types.ErrorCodeBadResponseBody, http.StatusBadGateway, types.ErrOptionWithSkipRetry())
 			sr.Error(err)
@@ -295,9 +311,6 @@ func OaiResponsesStreamHandler(c *gin.Context, info *relaycommon.RelayInfo, resp
 			streamResponse.Response != nil && len(streamResponse.Response.Output) == 0
 		seenFrame = true
 		if streamResponse.Response != nil {
-			if responseID == "" && (streamResponse.Type == "response.created" || streamResponse.Type == "response.queued") {
-				responseID = streamResponse.Response.ID
-			}
 			captureNativeHostedCalls(info, streamResponse.Response.Output, seenHosted)
 		}
 		switch streamResponse.Type {

@@ -92,6 +92,7 @@ func TestZTAPIYunxinCacheResponsesThroughRelay(t *testing.T) {
 		{"K3-no-write-a", "kimi-k3", `{"total_tokens":3383,"prompt_tokens":3255,"completion_tokens":128,"prompt_tokens_details":{"cached_tokens":0},"completion_tokens_details":{"reasoning_tokens":49}}`, 5346},
 		{"K3-no-write-b", "kimi-k3", `{"total_tokens":4086,"prompt_tokens":3315,"completion_tokens":771,"prompt_tokens_details":{"cached_tokens":0},"completion_tokens_details":{"reasoning_tokens":630}}`, 9841},
 		{"K31-inclusive", "kimi-k3.1-pro", `{"total_tokens":3357,"cached_tokens":0,"prompt_tokens":3255,"completion_tokens":102,"prompt_tokens_details":{"cached_tokens":0,"cache_write_tokens":3072},"completion_tokens_details":{"reasoning_tokens":44}}`, 3380},
+		{"GPT-telemetry", "gpt-5.6-luna", `{"input_tokens":16594,"total_tokens":16663,"output_tokens":69,"input_tokens_details":{"cached_tokens":0},"output_tokens_details":{"reasoning_tokens":0}}`, 597},
 		{"GPT-TTL", "gpt-5.6-luna", `{"input_tokens":16594,"total_tokens":16663,"output_tokens":69,"input_tokens_details":{"cached_tokens":0,"cache_write_tokens_details":{"ttl_12h_tokens":0,"ttl_30m_tokens":16510}},"output_tokens_details":{"reasoning_tokens":0}}`, 597},
 		{"K31-hour", "kimi-k3.1-pro", `{"total_tokens":3357,"cache_write_5m_tokens":3071,"cache_write_1h_tokens":1,"cached_tokens":0,"prompt_tokens":3255,"completion_tokens":102,"prompt_tokens_details":{"cached_tokens":0,"cache_write_tokens":3072},"completion_tokens_details":{"reasoning_tokens":44}}`, 0},
 		{"GPT-12h", "gpt-5.6-luna", `{"input_tokens":16594,"total_tokens":16663,"output_tokens":69,"input_tokens_details":{"cached_tokens":0,"cache_write_tokens_details":{"ttl_12h_tokens":1,"ttl_30m_tokens":16510}},"output_tokens_details":{"reasoning_tokens":0}}`, 0},
@@ -123,6 +124,13 @@ event: response.completed
 data: {"type":"response.completed","response":{"id":"resp_cacheReplay123456789","model":%q,"status":"completed","output":[],"usage":%s}}
 
 `, physical, physical, tc.numeric)
+					if tc.name == "GPT-telemetry" {
+						delta := "event: response.output_text.delta\ndata: {\"type\":\"response.output_text.delta\",\"delta\":\"ok\"}\n\n"
+						timing := "event: responsesapi.websocket_timing\ndata: " + `{"type":"responsesapi.websocket_timing","id":"diag","response_id":"resp_inner","timing_metrics":{"response_id":"resp_inner","usage":null},"error":null}` + "\n\n"
+						meta := "event: codex.response.metadata\ndata: " + `{"type":"codex.response.metadata","id":"diag","response":null,"usage":null}` + "\n\n"
+						body = strings.Replace(body, delta, strings.Repeat(delta, 27)+timing+meta, 1)
+						require.Contains(t, body, timing)
+					}
 				}
 				return &http.Response{StatusCode: 200, Request: r, Header: http.Header{"Content-Type": {"text/event-stream"}, "X-Request-Id": {"local-yunxin-opaque-id"}}, Body: io.NopCloser(strings.NewReader(body))}, nil
 			}, func(db *gorm.DB) { seedYunxinCachePublication(t, db, tc.source, physical) })
@@ -133,6 +141,11 @@ data: {"type":"response.completed","response":{"id":"resp_cacheReplay123456789",
 			f.router.ServeHTTP(rec, req)
 			require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
 			require.EqualValues(t, 1, f.calls.Load())
+			if tc.name == "GPT-telemetry" {
+				require.NotContains(t, rec.Body.String(), "resp_inner")
+				require.NotContains(t, rec.Body.String(), "diag")
+				require.Equal(t, 27, strings.Count(rec.Body.String(), "event: response.output_text.delta"))
+			}
 			var row model.ZTAPIRequestSettlement
 			require.NoError(t, f.db.Last(&row).Error)
 			if tc.want == 0 {

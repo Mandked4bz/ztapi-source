@@ -1,44 +1,62 @@
 package dto
 
-import "encoding/json"
+import (
+	"bytes"
+	"encoding/json"
+)
 
 const (
 	ResponsesCodexMetadata   = "codex.response.metadata"
 	ResponsesWebsocketTiming = "responsesapi.websocket_timing"
 )
 
-// ValidResponsesVendorTelemetry checks the envelope of the observed diagnostic
-// events. Callers reject duplicate keys before using this result. These events
-// never establish a response ID or provide usage, errors, or a terminal state.
-func ValidResponsesVendorTelemetry(kind string, obj map[string]json.RawMessage, responseID string) bool {
-	if obj == nil || obj["id"] != nil || obj["response"] != nil || obj["error"] != nil ||
-		obj["usage"] != nil || !matchesOptionalResponsesTelemetryID(obj["response_id"], responseID) {
+// ValidResponsesVendorTelemetry is only for decoded, duplicate-free SSE
+// objects. Proxies can rewrite business IDs without rewriting diagnostics.
+// No telemetry ID is evidence of a response, usage or completion.
+func ValidResponsesVendorTelemetry(kind string, obj map[string]json.RawMessage) bool {
+	if obj == nil || (kind != ResponsesCodexMetadata && kind != ResponsesWebsocketTiming) {
 		return false
 	}
-	switch kind {
-	case ResponsesCodexMetadata:
-		// Codex sends connection metadata before response.created.
-		return true
-	case ResponsesWebsocketTiming:
-		if responseID == "" {
+	for key, raw := range obj {
+		value := bytes.TrimSpace(raw)
+		if bytes.Equal(value, []byte("null")) {
+			continue
+		}
+		if key == "usage" || key == "error" || len(value) == 0 {
 			return false
 		}
-		if obj["timing_metrics"] == nil {
-			return true
+		if (key == "timing_metrics" || key == "response") && value[0] != '{' {
+			return false
 		}
-		var timing map[string]json.RawMessage
-		return json.Unmarshal(obj["timing_metrics"], &timing) == nil && timing != nil &&
-			timing["error"] == nil && timing["usage"] == nil &&
-			matchesOptionalResponsesTelemetryID(timing["response_id"], responseID)
-	default:
-		return false
+		if value[0] == '{' || value[0] == '[' {
+			var nested any
+			decoder := json.NewDecoder(bytes.NewReader(value))
+			decoder.UseNumber()
+			if decoder.Decode(&nested) != nil || telemetryContainsEvidence(nested) {
+				return false
+			}
+		}
 	}
+	return true
 }
 
-func matchesOptionalResponsesTelemetryID(raw json.RawMessage, responseID string) bool {
-	if raw == nil {
-		return true
+func telemetryContainsEvidence(value any) bool {
+	switch v := value.(type) {
+	case map[string]any:
+		if v["usage"] != nil || v["error"] != nil {
+			return true
+		}
+		for _, child := range v {
+			if telemetryContainsEvidence(child) {
+				return true
+			}
+		}
+	case []any:
+		for _, child := range v {
+			if telemetryContainsEvidence(child) {
+				return true
+			}
+		}
 	}
-	var id string
-	return responseID != "" && json.Unmarshal(raw, &id) == nil && id == responseID
+	return false
 }
