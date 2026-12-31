@@ -639,6 +639,10 @@ func (a *Adaptor) ConvertOpenAIResponsesRequest(c *gin.Context, info *relaycommo
 		request.Model = originModel
 		relaycommon.MarkReasoningEffortSource(info, relaycommon.ReasoningEffortSourceModelSuffix)
 	}
+	if dto.IsOpenAIGPT5Model(request.Model) || (info != nil && dto.IsOpenAIGPT5Model(info.UpstreamModelName)) {
+		request.Temperature = nil
+		request.TopP = nil
+	}
 	if info != nil && request.Reasoning != nil && request.Reasoning.Effort != "" {
 		info.ReasoningEffort = request.Reasoning.Effort
 	}

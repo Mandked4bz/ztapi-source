@@ -106,12 +106,14 @@ func ztapiUsageAttributionReason(raw json.RawMessage) string {
 	return visit(object, 0)
 }
 
-// Verified GPT Responses receipts can include two redundant zero counters.
-// Nonzero writes need a separate, verified pricing interpretation.
+// Verified GPT Responses and Qianxing Codex Chat receipts can include two
+// redundant zero counters. Nonzero writes need a separate, verified pricing interpretation.
 func ztapiVerifiedZeroCacheWriteDetails(info *RelayInfo, prefix string, fields map[string]json.RawMessage, raw json.RawMessage) bool {
-	if info.GetFinalRequestRelayFormat() != types.RelayFormatOpenAIResponses ||
-		prefix != "input_tokens_details." || strings.TrimSpace(string(fields["cache_write_tokens"])) != "0" ||
-		!ztapiVerifiedGPTReceiptRoute(info) {
+	format := info.GetFinalRequestRelayFormat()
+	verifiedResponses := format == types.RelayFormatOpenAIResponses && prefix == "input_tokens_details." && ztapiVerifiedGPTReceiptRoute(info)
+	verifiedQianxingCodexChat := format == types.RelayFormatOpenAI &&
+		(prefix == "prompt_tokens_details." || prefix == "input_tokens_details.") && ztapiQianxingCodexReceiptRoute(info)
+	if (!verifiedResponses && !verifiedQianxingCodexChat) || strings.TrimSpace(string(fields["cache_write_tokens"])) != "0" {
 		return false
 	}
 	var details map[string]json.RawMessage
@@ -664,7 +666,7 @@ func observeZTAPIOpenAIUsage(c *gin.Context, info *RelayInfo, raw []byte, chatHe
 			}
 			// DTO decoding accepts case-insensitive JSON keys; do not let an
 			// unvalidated spelling overwrite a billed input detail.
-			if (trustedInputDetails || qianxingClaudeChat) && ztapiHasCaseVariantUsageAlias(name) {
+			if (trustedInputDetails || qianxingClaudeChat || qianxingCodex) && ztapiHasCaseVariantUsageAlias(name) {
 				fail("usage_alias_conflict")
 				continue
 			}
@@ -809,18 +811,24 @@ func observeZTAPIOpenAIUsage(c *gin.Context, info *RelayInfo, raw []byte, chatHe
 		}
 		return value, found
 	}
-	input, hasInput := alias("prompt_tokens", "input_tokens")
 	prompt, hasPrompt := numbers["prompt_tokens"]
 	responsesInput, hasResponsesInput := numbers["input_tokens"]
 	completion, hasCompletion := numbers["completion_tokens"]
 	responsesOutput, hasResponsesOutput := numbers["output_tokens"]
 	wireTotal, hasWireTotal := numbers["total_tokens"]
-	output, hasOutput := completion, hasCompletion
-	// The verified Chat wire may include a zero Responses output placeholder.
-	// All cache aliases and billable dimensions still undergo normal validation.
-	zeroChatOutputAlias := qianxingClaudeChat && hasPrompt && hasResponsesInput && prompt == responsesInput &&
-		hasCompletion && completion > 0 && hasResponsesOutput && responsesOutput == 0 &&
+	qianxingCodexChat := qianxingCodex && info.GetFinalRequestRelayFormat() == types.RelayFormatOpenAI
+	verifiedChatTotals := hasPrompt && prompt > 0 && hasCompletion && completion > 0 &&
 		hasWireTotal && wireTotal >= completion && wireTotal-completion == prompt
+	zeroChatInputAlias := qianxingCodexChat && verifiedChatTotals && hasResponsesInput && responsesInput == 0
+	input, hasInput := prompt, hasPrompt
+	if !zeroChatInputAlias {
+		input, hasInput = alias("prompt_tokens", "input_tokens")
+	}
+	output, hasOutput := completion, hasCompletion
+	// The verified Chat wire may include zero Responses input/output placeholders.
+	// All cache aliases and billable dimensions still undergo normal validation.
+	zeroChatOutputAlias := ((qianxingClaudeChat && hasResponsesInput && prompt == responsesInput) || qianxingCodexChat) &&
+		verifiedChatTotals && hasResponsesOutput && responsesOutput == 0
 	if !zeroChatOutputAlias {
 		output, hasOutput = alias("completion_tokens", "output_tokens")
 	}
@@ -990,6 +998,9 @@ func observeZTAPIOpenAIUsage(c *gin.Context, info *RelayInfo, raw []byte, chatHe
 		}
 	}
 	usage.PromptTokens, usage.CompletionTokens = int(input), int(output)
+	if zeroChatInputAlias {
+		usage.InputTokens = int(input)
+	}
 	if zeroChatOutputAlias {
 		usage.OutputTokens = int(output)
 	}

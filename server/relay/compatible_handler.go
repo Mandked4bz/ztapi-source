@@ -79,7 +79,8 @@ func TextHelper(c *gin.Context, info *relaycommon.RelayInfo) (newAPIError *types
 	if info.RelayMode == relayconstant.RelayModeChatCompletions &&
 		!passThrough && !nativeXcloud &&
 		(service.ShouldChatCompletionsUseResponsesGlobal(info.ChannelId, info.ChannelType, info.OriginModelName) ||
-			helper.ZTAPIManagedToolsRequireResponses(info, len(request.Tools) > 0)) {
+			helper.ZTAPIManagedToolsRequireResponses(info, len(request.Tools) > 0) ||
+			helper.ZTAPIManagedQianxingCodexRequiresResponses(info)) {
 		applySystemPromptIfNeeded(c, info, request)
 		usage, newApiErr := chatCompletionsViaResponses(c, info, adaptor, request)
 		if newApiErr != nil {

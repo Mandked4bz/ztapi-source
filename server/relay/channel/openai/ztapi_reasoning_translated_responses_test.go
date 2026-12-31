@@ -132,3 +132,35 @@ func TestZTAPIReasoningTranslatedResponsesToolIdentityIsNotRepeatedInDeltas(t *t
 	require.Equal(t, "audit_echo", name.String())
 	require.JSONEq(t, `{"text":"OK"}`, arguments.String())
 }
+
+func TestZTAPIReasoningTranslatedResponsesStripsVendorTelemetryAndValidatesIdentity(t *testing.T) {
+	meta := `{"type":"codex.response.metadata","id":"diag_meta","response_id":"resp_internal","error":null,"usage":null,"response":null}`
+	created := `{"type":"response.created","response":{"id":"resp_outer","model":"gpt-6.3-astra"}}`
+	timing := `{"type":"responsesapi.websocket_timing","id":"diag_ws","response_id":"resp_internal","error":null,"usage":null,"response":null,"timing_metrics":{"response_id":"resp_internal","error":null,"usage":null}}`
+	completed := `{"type":"response.completed","response":{"id":"resp_outer","status":"completed","output":[],"usage":{"input_tokens":18,"output_tokens":7,"total_tokens":25}}}`
+
+	c, recorder, info := usageRegressionContext(types.RelayFormatOpenAI, true)
+	usage, apiErr := OaiResponsesToChatStreamHandler(c, info, &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(translatedFrames(meta, created, translatedDelta, timing, completed)))})
+	require.Nil(t, apiErr)
+	require.Equal(t, 18, usage.PromptTokens)
+	require.Equal(t, 7, usage.CompletionTokens)
+	require.NotContains(t, recorder.Body.String(), "diag_meta")
+	require.NotContains(t, recorder.Body.String(), "resp_internal")
+	require.Contains(t, recorder.Body.String(), "[DONE]")
+
+	for name, badFrame := range map[string]string{
+		"telemetry_with_usage":  `{"type":"codex.response.metadata","usage":{"input_tokens":1}}`,
+		"inconsistent_business": `{"type":"response.completed","response":{"id":"resp_other","status":"completed","output":[],"usage":{"input_tokens":18,"output_tokens":7,"total_tokens":25}}}`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			c2, rec2, info2 := usageRegressionContext(types.RelayFormatOpenAI, true)
+			frames := []string{created, translatedDelta, badFrame, completed}
+			if name == "inconsistent_business" {
+				frames = []string{created, translatedDelta, badFrame}
+			}
+			_, err := OaiResponsesToChatStreamHandler(c2, info2, &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(translatedFrames(frames...)))})
+			require.NotNil(t, err)
+			require.NotContains(t, rec2.Body.String(), "[DONE]")
+		})
+	}
+}

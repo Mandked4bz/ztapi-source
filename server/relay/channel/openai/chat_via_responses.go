@@ -1,11 +1,13 @@
 package openai
 
 import (
+	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/dto"
@@ -80,6 +82,7 @@ func OaiResponsesToChatHandler(c *gin.Context, info *relaycommon.RelayInfo, resp
 	if err := common.Unmarshal(body, &responsesResp); err != nil {
 		return observed, types.NewOpenAIError(err, types.ErrorCodeBadResponseBody, http.StatusBadGateway, types.ErrOptionWithSkipRetry())
 	}
+	captureNativeHostedCalls(info, responsesResp.Output, make(map[string]string))
 
 	if apiErr := nativeResponsesFailure(&responsesResp); apiErr != nil {
 		return observed, apiErr
@@ -177,6 +180,8 @@ func OaiResponsesToChatStreamHandler(c *gin.Context, info *relaycommon.RelayInfo
 	toolCallCanonicalIDByItemID := make(map[string]string)
 	hasSentReasoningSummary := false
 	needsReasoningSummarySeparator := false
+	seenHosted := make(map[string]string)
+	var responseID string
 	//reasoningSummaryTextByKey := make(map[string]string)
 
 	if info.RelayFormat == types.RelayFormatClaude && info.ClaudeConvertInfo == nil {
@@ -366,18 +371,62 @@ func OaiResponsesToChatStreamHandler(c *gin.Context, info *relaycommon.RelayInfo
 	}
 
 	helper.StreamScannerHandler(c, resp, info, func(data string, sr *helper.StreamResult) {
+		var event struct {
+			Type  string `json:"type"`
+			Error any    `json:"error"`
+		}
+		if err := common.UnmarshalJsonStr(data, &event); err != nil {
+			logger.LogError(c, "failed to unmarshal responses stream event: "+err.Error())
+			streamErr = types.NewOpenAIError(err, types.ErrorCodeBadResponseBody, http.StatusBadGateway, types.ErrOptionWithSkipRetry())
+			sr.Error(err)
+			return
+		}
+		switch event.Type {
+		case "response.metadata":
+			return
+		case dto.ResponsesCodexMetadata, dto.ResponsesWebsocketTiming:
+			var obj map[string]json.RawMessage
+			if !utf8.ValidString(data) || common.RejectDuplicateJsonObjectMembers(strings.NewReader(data)) != nil ||
+				common.UnmarshalJsonStr(data, &obj) != nil ||
+				!dto.ValidResponsesVendorTelemetry(event.Type, obj) {
+				streamErr = types.NewOpenAIError(fmt.Errorf("invalid responses telemetry"), types.ErrorCodeBadResponseBody, http.StatusBadGateway, types.ErrOptionWithSkipRetry())
+				sr.Stop(streamErr)
+			}
+			return
+		}
+
+		var streamResp dto.ResponsesStreamResponse
+		decodeErr := common.UnmarshalJsonStr(data, &streamResp)
+		if decodeErr == nil && streamResp.Response != nil {
+			switch streamResp.Type {
+			case "response.created", "response.queued", "response.in_progress", "response.completed", "response.incomplete":
+				if id := streamResp.Response.ID; id != "" {
+					if responseID != "" && responseID != id {
+						streamErr = types.NewOpenAIError(fmt.Errorf("inconsistent responses identity"), types.ErrorCodeBadResponseBody, http.StatusBadGateway, types.ErrOptionWithSkipRetry())
+						sr.Stop(streamErr)
+						return
+					}
+					responseID = id
+				}
+			}
+		}
+
 		observed := relaycommon.ObserveZTAPIOpenAIUsage(c, info, []byte(data))
 		if observed != nil {
 			usage, managedUsage = observed, true
 			relaycommon.CaptureZTAPIUpstreamUsageEvidence(info, []byte(data), "stream")
 		}
-
-		var streamResp dto.ResponsesStreamResponse
-		if err := common.UnmarshalJsonStr(data, &streamResp); err != nil {
+		if err := decodeErr; err != nil {
 			logger.LogError(c, "failed to unmarshal responses stream event: "+err.Error())
 			streamErr = types.NewOpenAIError(err, types.ErrorCodeBadResponseBody, http.StatusBadGateway, types.ErrOptionWithSkipRetry())
 			sr.Error(err)
 			return
+		}
+		if streamResp.Response != nil {
+			captureNativeHostedCalls(info, streamResp.Response.Output, seenHosted)
+		}
+		if streamResp.Type == dto.ResponsesOutputTypeItemDone && streamResp.Item != nil {
+			captureNativeHostedCalls(info, []dto.ResponsesOutput{*streamResp.Item}, seenHosted)
 		}
 		// Keep reading confirmed receipts after a downstream failure, without further writes.
 		if downstreamErr != nil && streamResp.Type != "response.completed" &&
@@ -522,6 +571,11 @@ func OaiResponsesToChatStreamHandler(c *gin.Context, info *relaycommon.RelayInfo
 		case "response.completed", "response.incomplete":
 			wantStatus := "completed"
 			if streamResp.Type == "response.incomplete" {
+				if event.Error != nil {
+					streamErr = types.NewOpenAIError(fmt.Errorf("invalid responses truncation"), types.ErrorCodeBadResponse, http.StatusBadGateway, types.ErrOptionWithSkipRetry())
+					sr.Stop(streamErr)
+					return
+				}
 				truncationReason = streamResp.Response.ChatTruncationReason()
 				if truncationReason == "" {
 					streamErr = types.NewOpenAIError(fmt.Errorf("invalid responses truncation"), types.ErrorCodeBadResponse, http.StatusBadGateway, types.ErrOptionWithSkipRetry())
@@ -584,6 +638,27 @@ func OaiResponsesToChatStreamHandler(c *gin.Context, info *relaycommon.RelayInfo
 		case "error", "response.error", "response.failed":
 			if streamErr == nil {
 				streamErr = nativeResponsesFailure(streamResp.Response)
+				if streamErr != nil {
+					upstream := streamErr.ToOpenAIError()
+					if isNativeResponsesRateLimit(upstream) {
+						streamErr = nativeResponsesStreamError(upstream)
+					}
+				}
+			}
+			if streamErr == nil {
+				var failure struct {
+					Error any `json:"error"`
+					types.OpenAIError
+				}
+				_ = common.UnmarshalJsonStr(data, &failure)
+				if oaiError := dto.GetOpenAIError(failure.Error); oaiError != nil {
+					streamErr = nativeResponsesStreamError(*oaiError)
+				} else if failure.Message != "" || failure.Type != "" || failure.Code != nil {
+					if failure.Message == "" {
+						failure.Message = fmt.Sprintf("responses stream error: %s", streamResp.Type)
+					}
+					streamErr = nativeResponsesStreamError(failure.OpenAIError)
+				}
 			}
 			if streamErr == nil {
 				streamErr = types.NewOpenAIError(fmt.Errorf("responses stream error: %s", streamResp.Type), types.ErrorCodeBadResponse, http.StatusBadGateway, types.ErrOptionWithSkipRetry())

@@ -36,10 +36,14 @@ func ztapiClaudeRejectsCustomSampling(sourceModel string) bool {
 }
 
 // stripZTAPIClaudeUnsupportedSampling removes sampling controls (temperature,
-// top_p, top_k) from Claude 4.7/4.8/5.x models that reject non-default sampling
-// with HTTP 400 across OpenAI Chat, Responses, and Anthropic Messages wire formats.
+// top_p, top_k) from Claude 4.7/4.8/5.x models and bridged Qianxing Codex
+// Responses requests that reject non-default sampling with HTTP 400.
 func stripZTAPIClaudeUnsupportedSampling(info *relaycommon.RelayInfo, body []byte, format types.RelayFormat) []byte {
-	if info == nil || info.ZTAPIPublicationSnapshot == nil || !ztapiClaudeRejectsCustomSampling(info.ZTAPIPublicationSnapshot.SourceModel) {
+	if info == nil || info.ZTAPIPublicationSnapshot == nil {
+		return body
+	}
+	codexResponses := format == types.RelayFormatOpenAIResponses && ZTAPIManagedQianxingCodexRequiresResponses(info)
+	if !codexResponses && !ztapiClaudeRejectsCustomSampling(info.ZTAPIPublicationSnapshot.SourceModel) {
 		return body
 	}
 	switch format {
