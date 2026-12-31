@@ -150,6 +150,13 @@ func relayZTAPIWorkbench(c *gin.Context, path string, format types.RelayFormat, 
 			c.Header("X-ZTAPI-Budget-Hold", hold)
 			c.Header("X-ZTAPI-Workbench-Dispatched", "false")
 			c.Header("X-ZTAPI-Workbench-Error", "route-unavailable")
+		} else if workbenchSupplierRejected(supplierStatus) ||
+			(workbenchSupplierRejected(buffer.status) && workbenchDispatchConfirmed(c, task, hold, format, resumableExec)) {
+			c.Header("X-ZTAPI-Budget-Hold", hold)
+			c.Header("X-ZTAPI-Workbench-Dispatched", "true")
+			c.Header("X-ZTAPI-Workbench-Error", "upstream-rejected")
+			c.Status(http.StatusServiceUnavailable)
+			return
 		}
 		c.Status(buffer.status)
 		return
@@ -161,6 +168,21 @@ func relayZTAPIWorkbench(c *gin.Context, path string, format types.RelayFormat, 
 	}
 	c.Header("X-ZTAPI-Budget-Hold", hold)
 	c.Data(http.StatusOK, "text/event-stream", buffer.body.Bytes())
+}
+
+func workbenchSupplierRejected(status int) bool {
+	return status == http.StatusUnauthorized || status == http.StatusPaymentRequired || status == http.StatusForbidden
+}
+
+// A relay-local refusal alone is not evidence of an upstream attempt.
+func workbenchDispatchConfirmed(c *gin.Context, task, hold string, format types.RelayFormat, exec *service.ZTAPIWorkbenchResumableExecution) bool {
+	if exec != nil && exec.IsDispatched() {
+		return true
+	}
+	ctx, cancel := context.WithTimeout(c.Request.Context(), 2*time.Second)
+	defer cancel()
+	row, err := loadOwnedWorkbenchSettlement(ctx, c.GetInt("id"), c.GetInt("token_id"), task, hold, format == types.RelayFormatClaude)
+	return err == nil && row.Dispatched
 }
 
 func workbenchBufferedTerminal(body []byte, expected string) bool {

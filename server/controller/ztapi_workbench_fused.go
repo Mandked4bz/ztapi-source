@@ -106,6 +106,10 @@ func ReserveZTAPIWorkbenchFused(c *gin.Context, key *model.Token, limit int64, m
 		return nil
 	}
 	row := &rows[0]
+	// Set on the outer writer before relay buffering, heartbeat or early exits.
+	if row.ReservedQuota > 0 {
+		c.Header("X-ZTAPI-Workbench-Reserved-Quota", strconv.FormatInt(row.ReservedQuota, 10))
+	}
 	if row.Dispatched || row.Status != model.ZTAPISettlementReserved {
 		c.Header("X-ZTAPI-Budget-Hold", hold)
 		c.Status(http.StatusConflict)

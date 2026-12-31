@@ -227,6 +227,11 @@ func (s *workbenchSSEReceipt) frame(event string, data []byte, transportID bool)
 	if s.path == model.ZTAPIWorkbenchMessagesPath && kind == "ping" {
 		return !transportID && (event == "" || event == "ping") && len(obj) == 1
 	}
+	if kind == dto.ResponsesCodexMetadata || kind == dto.ResponsesWebsocketTiming {
+		return (s.path == "/v1/responses" || s.path == model.ZTAPIWorkbenchHubResponsesPath) &&
+			!transportID && !s.stopped && (event == "" || event == kind || event == "message") &&
+			dto.ValidResponsesVendorTelemetry(kind, obj)
+	}
 	if kind == "response.keepalive" && (s.path == "/v1/responses" || s.path == model.ZTAPIWorkbenchHubResponsesPath) {
 		return !transportID && !s.stopped && (event == "" || event == kind) &&
 			obj["id"] == nil && obj["response"] == nil && obj["usage"] == nil &&
@@ -302,9 +307,6 @@ func (s *workbenchSSEReceipt) frame(event string, data []byte, transportID bool)
 		return false
 	}
 	switch kind {
-	case dto.ResponsesCodexMetadata, dto.ResponsesWebsocketTiming:
-		return !transportID && (s.path == "/v1/responses" || s.path == model.ZTAPIWorkbenchHubResponsesPath) &&
-			dto.ValidResponsesVendorTelemetry(kind, obj, s.id)
 	case "response.queued", "response.created", "response.in_progress", "response.completed", "response.incomplete":
 		var response map[string]json.RawMessage
 		if s.id == "" && kind != "response.created" && kind != "response.queued" ||

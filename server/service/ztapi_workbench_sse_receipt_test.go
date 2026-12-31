@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/QuantumNous/new-api/model"
 	"github.com/stretchr/testify/require"
 )
 
@@ -161,12 +162,16 @@ func TestZTAPIWorkbenchVendorTelemetryCannotBecomeReceipt(t *testing.T) {
 		{"pre-created", "/v1/responses", "", meta, `{"type":"codex.response.metadata","headers":{"x-models-etag":"fixture"}}`, false, false, true},
 		{"correct timing", "/v1/responses", "resp_fixture", timing, `{"type":"responsesapi.websocket_timing","timing_metrics":{"response_id":"resp_fixture"}}`, false, false, true},
 		{"missing timing ID", "/v1/responses", "resp_fixture", timing, `{"type":"responsesapi.websocket_timing","timing_metrics":{"timing_scope":"logical_turn"}}`, false, false, true},
-		{"before timing ID", "/v1/responses", "", timing, `{"type":"responsesapi.websocket_timing","timing_metrics":{"response_id":"resp_fixture"}}`, false, false, false},
-		{"mismatched timing ID", "/v1/responses", "resp_fixture", timing, `{"type":"responsesapi.websocket_timing","timing_metrics":{"response_id":"resp_other"}}`, false, false, false},
+		{"before timing ID", "/v1/responses", "", timing, `{"type":"responsesapi.websocket_timing","timing_metrics":{"response_id":"resp_fixture"}}`, false, false, true},
+		{"mismatched timing ID", "/v1/responses", "resp_fixture", timing, `{"type":"responsesapi.websocket_timing","timing_metrics":{"response_id":"resp_other"}}`, false, false, true},
 		{"duplicate timing ID", "/v1/responses", "resp_fixture", timing, `{"type":"responsesapi.websocket_timing","timing_metrics":{"response_id":"resp_other","response_id":"resp_fixture"}}`, false, false, false},
 		{"not usage", "/v1/responses", "resp_fixture", timing, `{"type":"responsesapi.websocket_timing","usage":{"input_tokens":3}}`, false, false, false},
 		{"not error", "/v1/responses", "", meta, `{"type":"codex.response.metadata","error":{"code":"upstream_error"}}`, false, false, false},
-		{"not response", "/v1/responses", "", meta, `{"type":"codex.response.metadata","response":{"id":"resp_fixture"}}`, false, false, false},
+		{"diagnostic wrapper", "/v1/responses", "", meta, `{"type":"codex.response.metadata","response":{"id":"resp_fixture"}}`, false, false, true},
+		{"rewritten diagnostics", model.ZTAPIWorkbenchHubResponsesPath, "", "message", `{"type":"responsesapi.websocket_timing","id":"diag","response_id":"resp_other","usage":null,"error":null,"timing_metrics":{"response_id":"resp_inner","usage":null,"error":null}}`, false, false, true},
+		{"nested usage", "/v1/responses", "", meta, `{"type":"codex.response.metadata","response":{"usage":{}}}`, false, false, false},
+		{"nested error", "/v1/responses", "", timing, `{"type":"responsesapi.websocket_timing","timing_metrics":{"error":false}}`, false, false, false},
+		{"real terminal mismatch", "/v1/responses", "resp_fixture", "response.completed", `{"type":"response.completed","response":{"id":"resp_other","status":"completed"}}`, false, false, false},
 		{"not prefix", "/v1/responses", "resp_fixture", "codex.response.failed", `{"type":"codex.response.failed"}`, false, false, false},
 		{"not mislabeled", "/v1/responses", "", "response.failed", `{"type":"codex.response.metadata"}`, false, false, false},
 		{"not transport ID", "/v1/responses", "", meta, `{"type":"codex.response.metadata"}`, true, false, false},

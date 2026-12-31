@@ -269,12 +269,14 @@ func admitWorkbenchReserve(c *gin.Context, key *model.Token, limit int64, messag
 		}
 		if errors.Is(err, model.ErrZTAPIWorkbenchRecoveryCap) {
 			c.Header("X-ZTAPI-Workbench-Error", "recovery-cap")
+			c.Header("X-ZTAPI-Workbench-Budget-Reason", "recovery-cap")
 			c.Status(http.StatusPaymentRequired)
 		} else if errors.Is(err, model.ErrZTAPIWorkbenchRecoveryDenied) {
 			c.Header("X-ZTAPI-Workbench-Error", "recovery-denied")
 			c.Status(http.StatusConflict)
 		} else if errors.Is(err, model.ErrBalanceLedgerNegativeBalance) {
 			c.Header("X-ZTAPI-Workbench-Error", "wallet-insufficient")
+			c.Header("X-ZTAPI-Workbench-Budget-Reason", "wallet-insufficient")
 			c.Status(http.StatusPaymentRequired)
 		} else if errors.Is(err, model.ErrInsufficientTokenQuota) {
 			c.Header("X-ZTAPI-Workbench-Budget-Reason", "key-limit")
@@ -288,11 +290,13 @@ func admitWorkbenchReserve(c *gin.Context, key *model.Token, limit int64, messag
 			c.Status(http.StatusPaymentRequired)
 		} else if errors.Is(err, model.ErrZTAPIWorkbenchTaskLimit) || errors.Is(err, model.ErrZTAPIWorkbenchBudget) {
 			c.Header("X-ZTAPI-Workbench-Error", "task-limit")
+			c.Header("X-ZTAPI-Workbench-Budget-Reason", "task-limit")
 			c.Status(http.StatusPaymentRequired)
 		} else if execution.IsRC39VisionMetering() && errors.Is(err, model.ErrZTAPIWorkbenchPilotLimit) {
 			c.Header("X-ZTAPI-Workbench-Error", "pilot-limit")
 			c.Status(http.StatusConflict)
 		} else if !messages && key.Status == common.TokenStatusExhausted {
+			c.Header("X-ZTAPI-Workbench-Budget-Reason", "key-limit")
 			c.Status(http.StatusPaymentRequired)
 		} else {
 			writeWorkbenchReserveError(c, messages, err, "legs", "invalid_reservation")

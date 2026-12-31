@@ -524,7 +524,11 @@ func publishM2MediaTariff(t *testing.T, db *gorm.DB, v m2MediaRoute, configID in
 		}
 		var price model.ZTAPIModelPriceSource
 		var err error
-		if v.source == "gpt-5.6-luna" && priceVersion == 35 {
+		if v.channel == 8 && v.source == "deepseek-v4.1-flash" {
+			group, ok := model.ZTAPIXcloudChannelGroup20261128(v.channel)
+			require.True(t, ok)
+			price, err = model.BuildZTAPIXcloudPriceSource20261128(cfg, group, 1, "")
+		} else if v.source == "gpt-5.6-luna" && priceVersion == 35 {
 			price = seedYunxinLunaRetail(t, tx)
 		} else {
 			price, err = m2PriceSource(v, cfg.ID, now, priceVersion)

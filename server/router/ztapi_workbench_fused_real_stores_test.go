@@ -92,6 +92,13 @@ func TestWorkbenchFusedRealStores(t *testing.T) {
 		t.Cleanup(service.SetWorkbenchStreamStoreForTest(store))
 		return f
 	}
+	t.Run("responses-contract", func(t *testing.T) {
+		testFusedResponsesContract(t, func(t *testing.T, route m2MediaRoute) m2MediaFixture {
+			f := newM2MediaFixtureWithMarket(t, route, setup, true)
+			t.Cleanup(service.SetWorkbenchStreamStoreForTest(store))
+			return f
+		})
+	})
 	t.Run("sample-market-sync", func(t *testing.T) { testWorkbenchSampleMarketSync(t, setup) })
 	t.Run("failed-subscribe", func(t *testing.T) { testWorkbenchFailedSubscribe(t, fixture) })
 	t.Run("rc70-reject-image", func(t *testing.T) { testWorkbenchRC70RejectImage(t, fixture) })
