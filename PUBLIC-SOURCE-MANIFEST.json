@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
-  "release_commit": "74fc7eb5ba344e1255cf3c597cefd81d20cc6a97",
+  "release_commit": "7724da3e446ebba2471ba01cd2e5eb445f0bb55c",
   "source_repository": "https://github.com/Mandked4bz/ztapi-source",
-  "source_tag": "production-74fc7eb5ba344e1255cf3c597cefd81d20cc6a97",
+  "source_tag": "production-7724da3e446ebba2471ba01cd2e5eb445f0bb55c",
   "files": [
     {
       "path": ".dockerignore",
@@ -51,7 +51,7 @@
     },
     {
       "path": "MODIFICATIONS.md",
-      "sha256": "999e41de01d0d335b6c8558482d91a2bb54eaae5e6f6309078f57ac6c1320fc7",
+      "sha256": "2daf047ad7ae6f405cd14ab218fe5d7746d68210bd989add15643765b44b01d8",
       "size": 695
     },
     {
@@ -66,7 +66,7 @@
     },
     {
       "path": "SOURCE-OFFER.md",
-      "sha256": "272baa6e104e8915104a6bbc3c5a865ffefec1e20f54cb6eaafb04e6a7cd8236",
+      "sha256": "3dd209a133b214033474d3367299ccba54ab28df61d1b2c91e4dd4464d1b8286",
       "size": 945
     },
     {
@@ -4321,8 +4321,8 @@
     },
     {
       "path": "server/model/ztapi_gemini_candidate.go",
-      "sha256": "c30927309b8d09e72a1f9e8aa17662e8002252926ea7ced7ff853aabed3d2f4b",
-      "size": 4271
+      "sha256": "0cf1b9b427b287bd7e2c42be17072db0b4a3492858357bb28bdc41812b48d1ac",
+      "size": 4265
     },
     {
       "path": "server/model/ztapi_gemini_isolated.go",
@@ -5033,6 +5033,11 @@
       "path": "server/model/ztapi_s89_official_reference.go",
       "sha256": "20e1584f4936d6182705e7e354c5b344d6fbbf8c4acff530975177975063e47c",
       "size": 15572
+    },
+    {
+      "path": "server/model/ztapi_s89_policy_width_test.go",
+      "sha256": "c2002861aad544eab42a6fefab2349cef0904e3b3c40b8810a18c7e2e8b03517",
+      "size": 2118
     },
     {
       "path": "server/model/ztapi_settlement_log.go",
