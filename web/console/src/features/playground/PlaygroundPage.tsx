@@ -16,7 +16,7 @@ import {
 } from '../../api/playground';
 import { useLocale } from '../../i18n/locale';
 import { copyTextToClipboard } from '../../utils/clipboard';
-import { isImageBase64, safeImageURL } from '../../utils/image-url';
+import { imageDownloadName, inlineImageURL, safeImageURL } from '../../utils/image-url';
 import { markModelSelected } from '../onboarding/onboarding';
 import { useWorkbenchKeys } from './useWorkbenchKeys';
 import { useVideoTask } from './useVideoTask';
@@ -237,7 +237,7 @@ function videoStatusLabel(status: PlaygroundVideoTask['status']) {
 }
 
 function imageSource(image: PlaygroundImageResult['images'][number]) {
-  return safeImageURL(image.url) ?? (isImageBase64(image.b64_json) ? `data:image/png;base64,${image.b64_json}` : '');
+  return safeImageURL(image.url) ?? inlineImageURL(image.b64_json);
 }
 
 function formatBytes(value: number) {
@@ -476,8 +476,9 @@ export function PlaygroundPage({ initialMode = 'text', workbench = false }: Play
     const options = selectedCatalog?.supported_options;
     return partialSale && options ? { ...options, min_count: 1, max_count: 1 } : options;
   }, [selectedCatalog, partialSale]);
-  const nativeModel = !partialSale && isYunxinNativeImageModel(selectedCatalog);
-  const nativeTiers = nativeModel &&
+  const perImage = selectedCatalog?.billing_unit === 'usd_per_image' && selectedCatalog.modality === 'image';
+  const nativeModel = !partialSale && (isYunxinNativeImageModel(selectedCatalog) || perImage);
+  const nativeTiers = nativeModel && !perImage &&
     ((selectedOptions?.sizes?.length ?? 0) > 1 || (selectedOptions?.qualities?.length ?? 0) > 1);
   const nativeBatch = nativeTiers && !partialSale && selectedOptions?.min_count === 1 && selectedOptions.max_count === 1;
   const isEditingImage = referenceImages.length > 0;
@@ -488,10 +489,19 @@ export function PlaygroundPage({ initialMode = 'text', workbench = false }: Play
   const initialImageRenderOption = nativeTiers
     ? defaultYunxinNativeImageRenderOption(catalogImageRenderOptions)
     : catalogImageRenderOptions[0];
+  const optionAllowedRequests = partialSale ? undefined : selectedOptions?.allowed_requests;
   const imageRenderOptions = useMemo(() => {
-    return partialSale ? catalogImageRenderOptions.filter((option) => approvedImageRequests(partialSale, isEditingImage)
-      .some((r) => r.size === option.size && r.quality === option.quality)) : catalogImageRenderOptions;
-  }, [catalogImageRenderOptions, partialSale, isEditingImage]);
+    if (partialSale) {
+      return catalogImageRenderOptions.filter((option) => approvedImageRequests(partialSale, isEditingImage)
+        .some((r) => r.size === option.size && r.quality === option.quality));
+    }
+    if (optionAllowedRequests && optionAllowedRequests.length > 0) {
+      const op = isEditingImage ? 'edit' : 'generation';
+      return catalogImageRenderOptions.filter((option) => optionAllowedRequests
+        .some((r) => r.image_operation === op && r.size === option.size && r.quality === option.quality && r.resolution === option.resolution));
+    }
+    return catalogImageRenderOptions;
+  }, [catalogImageRenderOptions, partialSale, optionAllowedRequests, isEditingImage]);
   const selectedImageRenderOption = useMemo(
     () => imageRenderOptions.find((option) => option.size === imageSize && option.quality === imageQuality) ??
       (nativeTiers ? defaultYunxinNativeImageRenderOption(imageRenderOptions) : imageRenderOptions[0]),
@@ -499,17 +509,30 @@ export function PlaygroundPage({ initialMode = 'text', workbench = false }: Play
   );
   const requestImageSize = nativeTiers ? selectedImageRenderOption?.size ?? '' : imageSize;
   const requestImageQuality = nativeTiers ? selectedImageRenderOption?.quality ?? '' : imageQuality;
-  const scenarios = IMAGE_SCENARIOS.filter((item) => imageRenderOptions.some((option) => option.size === item.size));
+  const scenarios = useMemo(() => IMAGE_SCENARIOS.flatMap((item) => {
+    const directNative = imageRenderOptions.find((option) => option.aspect_ratio === item.ratio);
+    if (directNative && 'crop' in item) {
+      const { crop: _omitted, ...nativeScenario } = item;
+      return [{ ...nativeScenario, size: directNative.size } as (typeof IMAGE_SCENARIOS)[number]];
+    }
+    return imageRenderOptions.some((option) => option.size === item.size) ? [item] : [];
+  }), [imageRenderOptions]);
   const scenario = nativeTiers ? scenarios.find((item) => item.size === requestImageSize && item.ratio === imageRatio) ??
     scenarios.find((item) => item.size === requestImageSize && !('crop' in item)) : undefined;
   const imageAspectRatios = useMemo(
     () => [...new Set(imageRenderOptions.map((option) => option.aspect_ratio))],
     [imageRenderOptions],
   );
-  const imageResolutions = useMemo(
-    () => [...new Set(imageRenderOptions.map((option) => option.resolution))],
-    [imageRenderOptions],
-  );
+  const imageResolutions = useMemo(() => {
+    if (!partialSale && perImage && selectedImageRenderOption) {
+      return [...new Set(
+        imageRenderOptions
+          .filter((option) => option.aspect_ratio === selectedImageRenderOption.aspect_ratio)
+          .map((option) => option.resolution),
+      )];
+    }
+    return [...new Set(imageRenderOptions.map((option) => option.resolution))];
+  }, [imageRenderOptions, partialSale, perImage, selectedImageRenderOption]);
   const rawEditInput = imageEditCapability(selectedCatalog);
   const editInput = useMemo(() => rawEditInput && (partialSale || nativeModel)
     ? { ...rawEditInput, max_files: partialSale ? 1 : Math.min(rawEditInput.max_files, NATIVE_IMAGE_MAX_COUNT) }
@@ -567,10 +590,10 @@ export function PlaygroundPage({ initialMode = 'text', workbench = false }: Play
   }
 
   useEffect(() => {
-    if (partialSale && !imageRenderOptions.some((r) => r.size === imageSize && r.quality === imageQuality)) {
+    if ((partialSale || optionAllowedRequests) && !imageRenderOptions.some((r) => r.size === imageSize && r.quality === imageQuality)) {
       setImageRenderOption(imageRenderOptions[0]);
     }
-  }, [partialSale, imageRenderOptions, imageSize, imageQuality]);
+  }, [partialSale, optionAllowedRequests, imageRenderOptions, imageSize, imageQuality]);
 
   const updateReferenceImages = useCallback((update: (current: ReferenceImage[]) => ReferenceImage[]) => {
     const next = update(referenceImagesRef.current);
@@ -738,7 +761,7 @@ export function PlaygroundPage({ initialMode = 'text', workbench = false }: Play
     if (mode === 'image') {
       const nextCatalog = models.find((item) => item.model_name === nextModel) ?? null;
       const nextEditInput = imageEditCapability(nextCatalog);
-      const nextNeedsNativeDimensions = isYunxinNativeImageModel(nextCatalog) && nextCatalog?.image_sale?.version !== 2;
+      const nextNeedsNativeDimensions = (isYunxinNativeImageModel(nextCatalog) || nextCatalog?.billing_unit === 'usd_per_image') && nextCatalog?.image_sale?.version !== 2;
       if (nextEditInput === null || referenceValidationError([], referenceImages.map((reference) => reference.file), nextEditInput) !== '' ||
         (nextNeedsNativeDimensions && referenceImages.some((reference) => !reference.nativeDimensionsChecked))) {
         updateReferenceImages((current) => {
@@ -804,6 +827,10 @@ export function PlaygroundPage({ initialMode = 'text', workbench = false }: Play
           } else {
             const { width, height } = await readNativeReferenceDimensions(file);
             if (!isCurrent()) return;
+            if (perImage && width * height > 16_000_000) {
+              setReferenceError('参考图最多 16000000 像素。');
+              return;
+            }
             if (width < 1 || height < 1 || width > NATIVE_REFERENCE_MAX_SIDE || height > NATIVE_REFERENCE_MAX_SIDE) {
               setReferenceError(`${file.name} 的宽高均不得超过 4096 像素。`);
               return;
@@ -1490,6 +1517,9 @@ export function PlaygroundPage({ initialMode = 'text', workbench = false }: Play
           <select id={`${idPrefix}-image-resolution`} value={selectedImageRenderOption?.resolution ?? ''} onChange={(event) => handleImageResolutionChange(event.target.value)}>
             {imageResolutions.map((option) => <option key={option} value={option}>{option}</option>)}
           </select>
+          {perImage && !partialSale && selectedImageRenderOption?.size && (
+            <p className="console-field__help">{t('原生输出像素：{{size}}', { size: selectedImageRenderOption.size.replace('x', ' × ') })}</p>
+          )}
         </div>
       </>
     );
@@ -1726,7 +1756,7 @@ export function PlaygroundPage({ initialMode = 'text', workbench = false }: Play
             </div>
           ) : mode === 'image' && imageResult !== null ? (
             <div className="playground-result__body">
-              <div className="playground-media-gallery">{imageResult.images.map((image, index) => { const source = imageSource(image); return source === '' ? null : <figure className="playground-media-card" key={`${source}-${index}`}><img alt={`生成结果 ${index + 1}`} src={source} /><figcaption><span>{image.revised_prompt || '生成结果'}</span><a download href={source} rel="noreferrer" target="_blank"><Download aria-hidden="true" size={14} />下载图片 {index + 1}</a></figcaption></figure>; })}</div>
+              <div className="playground-media-gallery">{imageResult.images.map((image, index) => { const source = imageSource(image); return source === '' ? null : <figure className="playground-media-card" key={`${source}-${index}`}><img alt={`生成结果 ${index + 1}`} src={source} /><figcaption><span>{image.revised_prompt || '生成结果'}</span><a download={imageDownloadName(source, `image-${index + 1}`)} href={source} rel="noreferrer" target="_blank"><Download aria-hidden="true" size={14} />下载图片 {index + 1}</a></figcaption></figure>; })}</div>
               <dl className="playground-metrics"><div><dt>{t('图片数量')}</dt><dd>{imageResult.images.length}</dd></div><div><dt>{t('本次费用')}</dt><dd>{billedAmount === null ? t('入账中') : `${billedAmount.toFixed(6)} U`}</dd></div><div><dt>{t('页面耗时')}</dt><dd>{elapsedMs === null ? '—' : `${elapsedMs} ms`}</dd></div><div><dt>{t('请求状态')}</dt><dd>{t('已完成')}</dd></div></dl>
               <ResultRequest requestID={imageResult.request_id} t={t} />
             </div>

@@ -242,7 +242,7 @@ func Distribute() func(c *gin.Context) {
 			nativeImage := publicationSnapshot.Modality == "image" && publicationSnapshot.PricePolicy == types.ZTAPIYunxinImagePolicy20261211
 			imageContract := publicationSnapshot.ImageProtocolContract
 			fullTier := nativeImage && imageContract != nil && imageContract.Version == types.ZTAPIImageProtocolContractVersionV3 && imageContract.Edit != nil
-			if c.Request.URL.Path == "/v1/images/edits" && !fullTier && strings.HasPrefix(c.GetString("token_name"), model.ZTAPIWorkbenchImageKeyPrefix) {
+			if c.Request.URL.Path == "/v1/images/edits" && !fullTier && publicationSnapshot.PricePolicy != model.NanoPolicy && strings.HasPrefix(c.GetString("token_name"), model.ZTAPIWorkbenchImageKeyPrefix) {
 				abortWithOpenAiMessage(c, http.StatusForbidden, "This Workbench key requires a published native image edit contract")
 				return
 			}

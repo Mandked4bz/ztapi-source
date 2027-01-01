@@ -19,10 +19,12 @@ import type { MarketEndpointBadge, MarketModelEntry } from './ModelDetailModal';
 import { ModelPricingMarket } from './ModelPricingMarket';
 import { PriceCurrencyControl, usePriceDisplay } from './PriceCurrencyControl';
 import {
+  isPerImageOutputPriceList,
   modelOfficialDiscount,
   modelSavingsBadge,
   userModelPriceDetails,
   type ModelPriceDetail,
+  supportedOptionsLabel,
 } from './pricing';
 
 const endpointDetails: Record<
@@ -66,33 +68,6 @@ const modalityLabels: Record<'text' | 'image' | 'video' | 'embedding', string> =
   embedding: '向量模型',
 };
 
-function supportedOptionsLabel(
-  item: UserModelCatalogItem,
-  t: (key: string, values?: Record<string, string | number>) => string,
-) {
-  const options = item.supported_options;
-  if (!options) return '';
-  if (item.modality === 'image') {
-    return [
-      options.sizes?.join(' / '),
-      options.qualities?.join(' / '),
-      options.response_formats?.join(' / '),
-      options.min_count && options.max_count
-        ? t('{{min}}-{{max}} 张', { min: options.min_count, max: options.max_count })
-        : '',
-    ]
-      .filter(Boolean)
-      .join(' · ');
-  }
-  return [
-    options.resolutions?.join(' / '),
-    options.duration_seconds?.map((duration) => t('{{count}} 秒', { count: duration })).join(' / '),
-    options.supports_video_input ? t('支持视频输入') : t('无视频输入'),
-  ]
-    .filter(Boolean)
-    .join(' · ');
-}
-
 function selectUserPrimaryPrices(item: UserModelCatalogItem, prices: ModelPriceDetail[]) {
   if (item.image_sale) {
     return {
@@ -103,6 +78,7 @@ function selectUserPrimaryPrices(item: UserModelCatalogItem, prices: ModelPriceD
   }
   const isInputOnly =
     item.modality === 'embedding' ||
+    item.billing_unit === 'usd_per_image' ||
     item.billing_rule === 'input_only' ||
     (prices.length === 1 && prices[0]?.dimension === 'input_tokens');
   if (isInputOnly) {
@@ -188,11 +164,13 @@ export function SupportedModelsPage() {
       const prices = userModelPriceDetails(item, display);
       const { inputPrice, outputPrice, inputOnly } = selectUserPrimaryPrices(item, prices);
       const quoted = item.official_reference?.kind === 'supplier_quoted_official';
-      const officialDiscount = quoted ? null : modelOfficialDiscount(prices);
+      const perImageOutput = isPerImageOutputPriceList(prices, Boolean(item.image_sale));
+      const officialDiscount = quoted || perImageOutput ? null : modelOfficialDiscount(prices);
       const savingsBadge = modelSavingsBadge(prices, {
         quoted,
         imageSale: Boolean(item.image_sale),
         modality,
+        hasOfficialReference: Boolean(item.official_reference),
       });
       const endpoints: MarketEndpointBadge[] = item.supported_endpoint_types.map((ep) => ({
         key: ep,

@@ -11,6 +11,7 @@ import (
 	"github.com/QuantumNous/new-api/constant"
 	"github.com/QuantumNous/new-api/dto"
 	"github.com/QuantumNous/new-api/logger"
+	"github.com/QuantumNous/new-api/model"
 	relaycommon "github.com/QuantumNous/new-api/relay/common"
 	"github.com/QuantumNous/new-api/relay/helper"
 	"github.com/QuantumNous/new-api/service"
@@ -22,6 +23,9 @@ import (
 
 func ImageHelper(c *gin.Context, info *relaycommon.RelayInfo) (newAPIError *types.NewAPIError) {
 	info.InitChannelMeta(c)
+	if p := info.ZTAPIPublicationSnapshot; p != nil && p.PricePolicy == model.NanoPolicy {
+		return relayNano(c, info)
+	}
 	managedImage := isZTAPIManagedImage(info)
 	attemptID := BeginZTAPIManagedImageAttempt(info)
 	committedManagedResponse := false

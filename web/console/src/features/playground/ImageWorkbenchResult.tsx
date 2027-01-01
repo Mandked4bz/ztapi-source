@@ -1,6 +1,6 @@
 import { Download, Image as ImageIcon, Square } from 'lucide-react';
 import { useState } from 'react';
-import { safeImageURL } from '../../utils/image-url';
+import { imageDownloadName, safeImageURL } from '../../utils/image-url';
 import { useLocale } from '../../i18n/locale';
 import { cropNativeImage, type ImageCrop, type ImageScenario } from './native-image-tools';
 
@@ -75,9 +75,9 @@ export function ImageWorkbenchResult({ source, scenario, number, caption, workbe
             <button className="console-icon-action" type="button" onClick={() => setOriginal(!original)}>
               <ImageIcon aria-hidden="true" size={14} />{original ? '查看裁切图' : '查看原图'}
             </button>
-            <a download={`image-${number}-original.png`} href={safeSource}><Download aria-hidden="true" size={14} />下载原图</a>
+            <a download={imageDownloadName(safeSource, `image-${number}-original`)} href={safeSource}><Download aria-hidden="true" size={14} />下载原图</a>
           </div>
-        ) : <a download href={safeSource} rel="noreferrer" target="_blank"><Download aria-hidden="true" size={14} />{workbench ? '下载' : `下载图片 ${number}`}</a>}
+        ) : <a download={imageDownloadName(safeSource, `image-${number}`)} href={safeSource} rel="noreferrer" target="_blank"><Download aria-hidden="true" size={14} />{workbench ? '下载' : `下载图片 ${number}`}</a>}
       </figcaption>
     </figure>
   );

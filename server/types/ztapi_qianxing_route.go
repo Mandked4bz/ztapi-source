@@ -26,7 +26,7 @@ func IsZTAPIQianxingClaudeModel(model string) bool {
 }
 
 func ZTAPIQianxingPublicName(source string) string {
-	if !IsZTAPIQianxingCodexModel(source) && !IsZTAPIQianxingClaudeModel(source) {
+	if !IsQianxingGemini(source) && !IsZTAPIQianxingCodexModel(source) && !IsZTAPIQianxingClaudeModel(source) {
 		return ""
 	}
 	switch source {

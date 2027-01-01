@@ -22,10 +22,12 @@ import type { MarketEndpointBadge, MarketModelEntry } from './ModelDetailModal';
 import { ModelPricingMarket } from './ModelPricingMarket';
 import { PriceCurrencyControl, usePriceDisplay } from './PriceCurrencyControl';
 import {
+  isPerImageOutputPriceList,
   modelOfficialDiscount,
   modelPriceDetails,
   modelSavingsBadge,
   type ModelPriceDetail,
+  supportedOptionsLabel,
 } from './pricing';
 
 const modalityLabels: Record<'text' | 'image' | 'video' | 'embedding', string> = {
@@ -88,6 +90,7 @@ function selectPrimaryPrices(model: PricingModel, prices: ModelPriceDetail[]) {
   const modality = modelModality(model);
   const isInputOnly =
     modality === 'embedding' ||
+    model.billing_unit === 'usd_per_image' ||
     model.billing_rule === 'input_only' ||
     (prices.length === 1 && prices[0]?.dimension === 'input_tokens');
   if (isInputOnly) {
@@ -182,11 +185,13 @@ export function ModelsPage() {
       const prices = modelPriceDetails(model, pricing, quotaPerUnit, display);
       const { inputPrice, outputPrice, inputOnly } = selectPrimaryPrices(model, prices);
       const quoted = model.official_reference?.kind === 'supplier_quoted_official';
-      const officialDiscount = quoted ? null : modelOfficialDiscount(prices);
+      const perImageOutput = isPerImageOutputPriceList(prices, Boolean(model.image_sale));
+      const officialDiscount = quoted || perImageOutput ? null : modelOfficialDiscount(prices);
       const savingsBadge = modelSavingsBadge(prices, {
         quoted,
         imageSale: Boolean(model.image_sale),
         modality,
+        hasOfficialReference: Boolean(model.official_reference),
       });
       return {
         modelName: model.model_name,
@@ -199,6 +204,8 @@ export function ModelsPage() {
         description: model.description,
         connectivityStatus: model.connectivity_status,
         endpoints: resolvePublicEndpoints(model),
+        supportedOptionsText: (modality === 'image' || modality === 'video') && !model.image_sale
+          ? supportedOptionsLabel(model, t) : undefined,
         prices,
         inputPrice,
         outputPrice,

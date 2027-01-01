@@ -84,7 +84,7 @@ func CreateZTAPIWorkbenchImageKey(c *gin.Context) {
 	}
 	pub, err := model.GetZTAPIRuntimePublication(r.ModelLimits)
 	if _, usable := service.GetUserUsableGroups(user.Group)["default"]; !usable || err != nil ||
-		pub == nil || pub.PricePolicy != string(model.ZTAPIPricePolicyYunxinImage20261211) || !slices.Contains(pub.Groups, "default") {
+		pub == nil || (pub.PricePolicy != string(model.ZTAPIPricePolicyYunxinImage20261211) && pub.PricePolicy != model.NanoPolicy) || !slices.Contains(pub.Groups, "default") {
 		c.Status(http.StatusForbidden)
 		return
 	}

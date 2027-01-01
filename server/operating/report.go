@@ -58,6 +58,7 @@ type ByChannel struct {
 }
 
 type Report struct {
+	NanoLosses             *NanoLossSummary        `json:"nano_undelivered,omitempty"`
 	Currency               string                  `json:"currency"`
 	AsOf                   time.Time               `json:"as_of"`
 	From                   string                  `json:"from,omitempty"`

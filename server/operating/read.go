@@ -106,6 +106,12 @@ func ReadReport(ctx context.Context, db *gorm.DB, w Window) (Report, error) {
 			b.report.ManualSupplierDraft = manualSupplierDraftFromEnv(w.cutoff)
 		}
 		r = b.finish()
+		if tx.Migrator().HasTable(&model.NanoReceipt{}) {
+			r.NanoLosses, err = readNanoLosses(tx, w)
+			if err != nil {
+				return err
+			}
+		}
 		return nil
 	}, t)
 	return r, err

@@ -3,6 +3,7 @@ package service
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -135,6 +136,8 @@ type qianxingStatementClaudeUsage struct {
 
 func qianxingStatementRoute(channel int, source string) (group, ratio, semantic string) {
 	switch {
+	case channel == types.QianxingGeminiChannel && types.IsQianxingGemini(source):
+		return types.QianxingGeminiGroup, "0.8", "openai"
 	case channel == 13 && types.IsZTAPIQianxingCodexModel(source):
 		return ztapiQianxingCodexGroup, "0.2", "openai"
 	case channel == 14 && types.IsZTAPIQianxingClaudeModel(source):
@@ -257,6 +260,40 @@ func qianxingBilledQuantities(r xcloudTokenLogRow, other qianxingStatementUsage,
 	return quantities, len(quantities) != 0
 }
 
+// Verify exact supplier evidence before projecting the inline image subset
+// into the legacy OpenAI reader. Never infer a cache price from a zero sample.
+func verifiedGeminiStatement(r xcloudTokenLogRow, u *qianxingStatementUsage) bool {
+	if !types.IsQianxingGemini(r.ModelName) || r.Group != types.QianxingGeminiGroup || u.RequestPath != "/v1/chat/completions" || !qianxingStatRatio(*u, "0.8") || u.UserGroupRatio.String() != "-1" || u.BillingMode != "tiered_expr" || u.MatchedTier != "base" || u.BillingUsage != nil || len(u.ToolSurcharges) != 0 || len(u.BillingTokens) != 12 || r.Quota <= 0 || !r.ExplicitQuota || !r.ExplicitTokens || r.PromptTokens <= 0 || r.CompletionTokens <= 0 || r.PromptTokens > math.MaxInt32 || r.CompletionTokens > math.MaxInt32 {
+		return false
+	}
+	expr := `tier("base", p * 1.5 + c * 7.5 + cr * 0.075 + cc * 1.875)`
+	rate := int64(6)
+	if r.ModelName == "gemini-4-neon" {
+		rate = 12
+		expr = `tier("base", p * 3 + c * 15 + cr * 0.15 + cc * 3.75)`
+	}
+	if u.Expression != base64.StdEncoding.EncodeToString([]byte(expr)) || (rate*(r.PromptTokens+5*r.CompletionTokens)+5)/10 != r.Quota {
+		return false
+	}
+	for _, k := range []string{"cr", "cc", "cc1h", "cc12h", "img_cr", "img_o", "ao", "ai"} {
+		if string(u.BillingTokens[k]) != "0" {
+			return false
+		}
+	}
+	var pixels, length *int64
+	if common.Unmarshal(u.BillingTokens["img"], &pixels) != nil || pixels == nil || *pixels < 0 || *pixels > r.PromptTokens || common.Unmarshal(u.BillingTokens["len"], &length) != nil || length == nil || *length != r.PromptTokens {
+		return false
+	}
+	// Mutate a private map, not the stored JSON from the supplier.
+	normalized := make(map[string]json.RawMessage, 12)
+	for k, x := range u.BillingTokens {
+		normalized[k] = x
+	}
+	normalized["img"] = json.RawMessage("0")
+	u.BillingTokens = normalized
+	return true
+}
+
 func qianxingCompatibleCounter(counter *int64, count int64) bool {
 	return counter == nil || *counter == count
 }
@@ -317,7 +354,7 @@ func ReconcileZTAPIQianxingPendingOnce(ctx context.Context, db *gorm.DB, client 
 	for ctx.Err() == nil {
 		var rows []model.ZTAPIRequestSettlement
 		qianxing := db.Model(&model.ZTAPIRequestAttempt{}).Select("1").
-			Where("settlement_id = ztapi_request_settlements.id AND channel_id IN ?", []int{13, 14})
+			Where("settlement_id = ztapi_request_settlements.id AND channel_id IN ?", []int{13, 14, types.QianxingGeminiChannel})
 		if err := db.Where("status = ? AND created_at BETWEEN ? AND ? AND id > ? AND dispatched = ?",
 			model.ZTAPISettlementPending, now.Add(-48*time.Hour), now.Add(-90*time.Second), last, true).
 			Where("EXISTS (?)", qianxing).Order("id").Limit(pageSize).Find(&rows).Error; err != nil {
@@ -354,6 +391,11 @@ func ReconcileZTAPIQianxingPendingOnce(ctx context.Context, db *gorm.DB, client 
 			break
 		}
 	}
+	if db.Migrator().HasTable(&model.NanoReceipt{}) {
+		if e := reconcileNanoLosses(db, loadStatement, now); e != nil {
+			errs = append(errs, e)
+		}
+	}
 	return resolved, errors.Join(append(errs, ctx.Err())...)
 }
 
@@ -364,6 +406,10 @@ func reconcileQianxingStatementRow(row model.ZTAPIRequestSettlement, snap relayc
 	for _, a := range attempts {
 		group, ratio, semantic := qianxingStatementRoute(a.ChannelID, snap.SourceModel)
 		if group == "" || a.SafetyOutcome || a.UpstreamRequestID == "" || a.UpstreamRequestID != strings.TrimSpace(a.UpstreamRequestID) {
+			return 0, nil
+		}
+		gemini := a.ChannelID == types.QianxingGeminiChannel
+		if gemini && (immediate || len(attempts) != 1 || a.Protocol != "/v1/chat/completions" || !types.QianxingGeminiBinding(snap.SourceModel, snap.PublicName, snap.AllowedChannelIDs) || snap.PublicName != row.PublicModel || snap.QianxingCostSourceID <= 0 || snap.PriceSourceID <= 0 || snap.PriceSourceID == snap.QianxingCostSourceID || snap.XcloudCostSourceID != 0) {
 			return 0, nil
 		}
 		matches := statement(a)[a.UpstreamRequestID]
@@ -385,7 +431,13 @@ func reconcileQianxingStatementRow(row model.ZTAPIRequestSettlement, snap relayc
 		if !search && len(other.ToolSurcharges) != 0 {
 			return 0, nil
 		}
+		if gemini && (other.RequestPath != "/v1/chat/completions" || !qianxingStatRatio(other, ratio) || other.UserGroupRatio.String() != "-1" || !r.ExplicitTokens || r.PromptTokens < 0 || other.BillingUsage != nil || search) {
+			return 0, nil
+		}
 		if qianxingZeroReceipt(r, other) {
+			if gemini && (r.Type != 5 || len(other.BillingTokens) > 0 || other.CacheRead != nil && *other.CacheRead != 0 || other.CacheCreation != nil && *other.CacheCreation != 0) {
+				return 0, nil
+			}
 			if search {
 				return 0, nil
 			}
@@ -397,6 +449,9 @@ func reconcileQianxingStatementRow(row model.ZTAPIRequestSettlement, snap relayc
 		}
 		if len(attempts) != 1 || len(snap.AllowedChannelIDs) != 1 || snap.AllowedChannelIDs[0] != a.ChannelID ||
 			r.Type != 2 || !r.ExplicitQuota || r.Quota <= 0 || !qianxingStatRatio(other, ratio) {
+			return 0, nil
+		}
+		if gemini && !verifiedGeminiStatement(r, &other) {
 			return 0, nil
 		}
 		quantities, ok := qianxingBilledQuantities(r, other, semantic)
@@ -463,6 +518,9 @@ func finalizeQianxingBilled(row model.ZTAPIRequestSettlement, a model.ZTAPIReque
 	priced, err := PriceZTAPIAttemptBilling(row, sub)
 	actual := int64(priced.ConsumeLog.Quota)
 	if err != nil || actual <= 0 || actual > row.ReservedQuota {
+		return 0, nil
+	}
+	if a.ChannelID == types.QianxingGeminiChannel && (actual > math.MaxInt32 || actual*623*663*8 < r.Quota*735*100*10) {
 		return 0, nil
 	}
 	dims, err := common.Marshal(priced.Dimensions)

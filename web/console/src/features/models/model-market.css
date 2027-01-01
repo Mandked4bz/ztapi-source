@@ -441,6 +441,7 @@
 }
 
 .market-savings-pill--official_savings,
+.market-savings-pill--image_output_savings,
 .market-savings-pill--quoted_savings {
   background: var(--success-soft);
   color: var(--success);

@@ -119,10 +119,16 @@ func ValidateZTAPIStabilityAlternatePrice20261211(config int, source, retail str
 }
 
 func (p ZTAPIRuntimePublication) supportsVision20261211() bool {
+	if p.Modality == ZTAPIModalityText && p.QianxingCostSourceID > 0 && types.QianxingGeminiBinding(p.SourceModel, p.PublicName, p.AllowedChannelIDs) {
+		return true
+	}
 	return p.Modality == ZTAPIModalityText && common.ZTAPIRC70SupportsVision(p.PublicName, p.SourceModel)
 }
 
 func (p ZTAPIRuntimePublication) VisionInlineInputChannelIDs() []int {
+	if p.QianxingCostSourceID > 0 && types.QianxingGeminiBinding(p.SourceModel, p.PublicName, p.AllowedChannelIDs) {
+		return slices.Clone(p.AllowedChannelIDs)
+	}
 	if !p.supportsVision20261211() {
 		return nil
 	}

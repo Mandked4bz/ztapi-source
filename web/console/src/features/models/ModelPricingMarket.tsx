@@ -70,7 +70,7 @@ function entryInputNumericU(entry: MarketModelEntry): number {
 
 function entrySavingsRank(entry: MarketModelEntry): number {
   if (!entry.savingsBadge) return -1;
-  if (entry.savingsBadge.kind === 'official_savings') {
+  if (entry.savingsBadge.kind === 'official_savings' || entry.savingsBadge.kind === 'image_output_savings') {
     return 1000 + (entry.savingsBadge.maxPercent ?? 0);
   }
   if (entry.savingsBadge.kind === 'quoted_savings') {
@@ -483,8 +483,13 @@ export function ModelPricingMarket({
                         {entry.savingsBadge && (
                           <span
                             className={`market-savings-pill market-savings-pill--${entry.savingsBadge.kind}`}
+                            title={
+                              entry.savingsBadge.kind === 'image_output_savings'
+                                ? renderSavingsLabel(entry.savingsBadge, t, false)
+                                : undefined
+                            }
                           >
-                            {renderSavingsLabel(entry.savingsBadge, t)}
+                            {renderSavingsLabel(entry.savingsBadge, t, true)}
                           </span>
                         )}
                       </div>
@@ -567,8 +572,13 @@ export function ModelPricingMarket({
                       {entry.savingsBadge && (
                         <span
                           className={`market-savings-pill market-savings-pill--${entry.savingsBadge.kind}`}
+                          title={
+                            entry.savingsBadge.kind === 'image_output_savings'
+                              ? renderSavingsLabel(entry.savingsBadge, t, false)
+                              : undefined
+                          }
                         >
-                          {renderSavingsLabel(entry.savingsBadge, t)}
+                          {renderSavingsLabel(entry.savingsBadge, t, true)}
                         </span>
                       )}
                       <button
