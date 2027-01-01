@@ -92,6 +92,12 @@ func VerifiedZTAPIProfitBase(db *gorm.DB, row *ZTAPIModelPublicationSnapshot) (*
 	if db == nil || row == nil {
 		return nil, ErrZTAPIProfitPricing
 	}
+	if row.PricePolicy == NanoPolicy {
+		if _, err := nanoPublication(db, row); err != nil {
+			return nil, err
+		}
+		return row, nil
+	}
 	if row.PricePolicy != ztapiProfitSnapshotPolicy && row.ProfitEvidenceJSON == "" && row.ProfitEvidenceMAC == "" {
 		return row, nil
 	}

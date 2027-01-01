@@ -15,7 +15,7 @@ type ZTAPIRequestAttempt struct {
 	ChannelID              int                          `gorm:"not null;uniqueIndex:ztapi_request_attempt_channel" json:"channel_id"`
 	CredentialVersion      string                       `gorm:"type:varchar(64);not null" json:"credential_version"`
 	Protocol               string                       `gorm:"type:varchar(64);not null" json:"protocol"`
-	UpstreamRequestID      string                       `gorm:"type:varchar(200);not null" json:"upstream_request_id"`
+	UpstreamRequestID      string                       `gorm:"type:varchar(200);not null;index" json:"upstream_request_id"`
 	HTTPStatus             int                          `json:"http_status"`
 	WorkbenchUpstreamError *ZTAPIWorkbenchUpstreamError `gorm:"serializer:json;type:varchar(384)" json:"workbench_upstream_error,omitempty"`
 	// SafetyOutcome marks a content-safety block or refusal. The supplier may

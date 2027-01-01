@@ -17,6 +17,9 @@ const ZTAPIWorkbenchImageMaxTTL = 10800
 const ZTAPIWorkbenchImageMaxQuota = 500000
 
 func IsZTAPIWorkbenchNativeImage(alias string) bool {
+	if NanoSKU(alias) {
+		return true
+	}
 	for _, identity := range ztapiYunxinImageIdentities20261211 {
 		if alias == identity.public {
 			return true

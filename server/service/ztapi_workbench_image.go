@@ -86,7 +86,7 @@ func ZTAPIWorkbenchNativeSonnetMessages(ctx context.Context, snapshot *relaycomm
 func ZTAPIWorkbenchBridgedClaudeMessages(ctx context.Context, snapshot *relaycommon.ZTAPIPublicationSnapshot) bool {
 	execution, ok := model.ZTAPIWorkbenchExecutionFromContext(ctx)
 	return ok && execution.UsesBridgedClaudeMessages() && workbenchExecutionMatchesSnapshot(execution, snapshot) &&
-		strings.HasPrefix(snapshot.PublicName, "zt-claude-")
+		(strings.HasPrefix(snapshot.PublicName, "zt-claude-") || snapshot.QianxingCostSourceID > 0 && execution.PinnedChannelID == types.QianxingGeminiChannel && types.QianxingGeminiBinding(snapshot.SourceModel, snapshot.PublicName, snapshot.AllowedChannelIDs))
 }
 
 // Compare against the effective request snapshot, not the static pin from

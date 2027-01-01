@@ -183,6 +183,11 @@ func Relay(c *gin.Context, relayFormat types.RelayFormat) {
 		}
 	}
 
+	if s := relayInfo.ZTAPIPublicationSnapshot; s != nil && s.PricePolicy == model.NanoPolicy {
+		// Single dispatch: never retry on an ambiguous image delivery.
+		newAPIError = relay.ImageHelper(c, relayInfo)
+		return
+	}
 	tokens, err := service.EstimateRequestToken(c, meta, relayInfo)
 	if err != nil {
 		newAPIError = types.NewError(err, types.ErrorCodeCountTokenFailed)

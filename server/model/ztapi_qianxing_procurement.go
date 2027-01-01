@@ -17,6 +17,10 @@ type ztapiQianxingBaseRates struct {
 
 func ztapiQianxingBaseQuote(source string) []ztapiQianxingBaseRates {
 	switch source {
+	case "gemini-4-hydrogen", "gemini-helium":
+		return []ztapiQianxingBaseRates{{"1.5", "7.5", "0.075", "1.875", ""}}
+	case "gemini-4-neon":
+		return []ztapiQianxingBaseRates{{"3", "15", "0.15", "3.75", ""}}
 	case "gpt-6.2-astra", "gpt-6.3-astra":
 		return []ztapiQianxingBaseRates{{"8", "40", "0.4", "10", "20"}, {"16", "60", "0.8", "20", "40"}}
 	case "gpt-6.2-sol", "gpt-6.1-sol":
@@ -57,7 +61,9 @@ func BuildZTAPIQianxingProcurementSource(source string, configID, operatorID int
 	}
 	group := "codex"
 	ratio := decimal.RequireFromString("0.20")
-	if len(quote) == 1 {
+	if types.IsQianxingGemini(source) {
+		group, ratio = types.QianxingGeminiGroup, decimal.RequireFromString("0.80")
+	} else if len(quote) == 1 {
 		group, ratio = "claude-max", decimal.RequireFromString("1.40")
 	}
 	price := func(s string) string { return decimal.RequireFromString(s).Mul(ratio).String() }
@@ -69,7 +75,10 @@ func BuildZTAPIQianxingProcurementSource(source string, configID, operatorID int
 		InputPerMillion: price(top.input), OutputPerMillion: price(top.output), CacheReadPerMillion: price(top.read),
 		QuotationEffectiveAt: effectiveAt, SourceDocumentChecksum: proofSHA256, OperatorID: operatorID, Version: 1,
 	}
-	if group == "claude-max" {
+	if group == types.QianxingGeminiGroup {
+		out.CacheWritePerMillion = price(top.write)
+		out.BillingDimensions = `["input_tokens","output_tokens","cache_read","cache_write"]`
+	} else if group == "claude-max" {
 		out.CacheWrite5mPerMillion, out.CacheWrite1hPerMillion = price(top.write), price(top.longWrite)
 		out.BillingDimensions = `["input_tokens","output_tokens","cache_read","cache_write_5m","cache_write_1h"]`
 	} else {

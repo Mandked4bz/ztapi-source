@@ -655,6 +655,19 @@ func observeZTAPIOpenAIUsage(c *gin.Context, info *RelayInfo, raw []byte, chatHe
 		}
 	}
 	readNumbers(values, "")
+	gemini := QianxingGeminiRoute(info)
+	if gemini {
+		if geminiCacheUnproven(usageRaw) {
+			fail("usage_unsupported_cache_field")
+			return nil
+		}
+		if invalid || chatHeader == nil || !normalizeGeminiChat(numbers) ||
+			(hasEmbeddedBilling && !geminiBillingMatches(usageRaw, values["billing_usage"], numbers)) {
+			fail("usage_alias_conflict")
+			return nil
+		}
+
+	}
 	var usage dto.Usage
 	if basecommon.Unmarshal(usageRaw, &usage) != nil {
 		fail("usage_invalid_type")
@@ -793,6 +806,14 @@ func observeZTAPIOpenAIUsage(c *gin.Context, info *RelayInfo, raw []byte, chatHe
 		return nil
 	}
 	usage.PromptTokens, usage.CompletionTokens = int(input), int(output)
+	if gemini {
+		usage.InputTokens = int(numbers["prompt_tokens"])
+		usage.OutputTokens = int(numbers["completion_tokens"])
+		usage.PromptTokensDetails.ImageTokens = 0
+		if usage.InputTokensDetails != nil {
+			usage.InputTokensDetails.ImageTokens = 0
+		}
+	}
 	usage.TotalTokens = int(input + output)
 	usage.PromptTokensDetails.CachedTokens = int(cacheRead)
 	usage.PromptTokensDetails.CachedCreationTokens = int(cacheWrite)

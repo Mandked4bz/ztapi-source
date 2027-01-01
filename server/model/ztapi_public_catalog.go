@@ -20,6 +20,7 @@ import (
 // Source model IDs, channel IDs, evidence IDs and upstream price source IDs are
 // intentionally absent.
 type ZTAPIPublicCatalogItem struct {
+	ImageCapabilities      *ZTAPIPublicImageCapabilities `json:"image_capabilities,omitempty"`
 	SupportsVision         bool                          `json:"supports_vision"`
 	Modality               string                        `json:"modality"`
 	ModelName              string                        `json:"model_name"`
@@ -44,6 +45,23 @@ type ZTAPIPublicCatalogItem struct {
 	ImageSale              *types.ZTAPIImageSaleContract `json:"image_sale,omitempty"`
 }
 
+type ZTAPIPublicImageCapabilities struct {
+	MaxInputBytes      int64                                `json:"max_input_bytes,omitempty"`
+	MaxTotalInputBytes int64                                `json:"max_total_input_bytes,omitempty"`
+	AllowedMimeTypes   []string                             `json:"allowed_mime_types,omitempty"`
+	AllowedRequests    []types.ZTAPIImageSaleAllowedRequest `json:"allowed_requests,omitempty"`
+	Sizes              []string                             `json:"sizes"`
+	RenderOptions      []ZTAPIPublicImageRenderOption       `json:"render_options"`
+	Qualities          []string                             `json:"qualities"`
+	ResponseFormats    []string                             `json:"response_formats"`
+	MinCount           int                                  `json:"min_count"`
+	MaxCount           int                                  `json:"max_count"`
+	SupportsEdits      bool                                 `json:"supports_edits"`
+	MaxInputFiles      int                                  `json:"max_input_files"`
+	EditInput          *ZTAPIPublicImageEditInput           `json:"edit_input,omitempty"`
+	SupportsMask       bool                                 `json:"supports_mask"`
+}
+
 func (item ZTAPIPublicCatalogItem) MarshalJSON() ([]byte, error) {
 	type catalogItem ZTAPIPublicCatalogItem
 	if item.ImageSale == nil {
@@ -58,6 +76,10 @@ func (item ZTAPIPublicCatalogItem) MarshalJSON() ([]byte, error) {
 }
 
 type ZTAPIPublicSupportedOptions struct {
+	MaxInputFiles      int                                  `json:"max_input_files,omitempty"`
+	MaxInputBytes      int64                                `json:"max_input_bytes,omitempty"`
+	MaxTotalInputBytes int64                                `json:"max_total_input_bytes,omitempty"`
+	AllowedMimeTypes   []string                             `json:"allowed_mime_types,omitempty"`
 	AllowedRequests    []types.ZTAPIImageSaleAllowedRequest `json:"allowed_requests,omitempty"`
 	Sizes              []string                             `json:"sizes,omitempty"`
 	Qualities          []string                             `json:"qualities,omitempty"`
@@ -655,6 +677,12 @@ func loadZTAPIActivePublicationsMatching(db *gorm.DB, publicName string) ([]ZTAP
 		if snapshot.ModelConfigID != configs[i].ID || snapshot.ModelVersion != configs[i].Version {
 			continue
 		}
+		if NanoSKU(snapshot.PublicName) || snapshot.PricePolicy == NanoPolicy {
+			if p, e := nanoPublication(db, &snapshot); e == nil && configs[i].PublicName != nil && *configs[i].PublicName == p.PublicName && configs[i].SourceModel == p.SourceModel {
+				result = append(result, p)
+			}
+			continue
+		}
 		var profit *ZTAPIModelPublicationSnapshot
 		if snapshot.PricePolicy == ztapiProfitSnapshotPolicy || snapshot.ProfitEvidenceJSON != "" || snapshot.ProfitEvidenceMAC != "" {
 			base, _, err := verifiedZTAPIProfitSnapshot(db, &snapshot)
@@ -820,6 +848,13 @@ func loadZTAPIActivePublicationsMatching(db *gorm.DB, publicName string) ([]ZTAP
 				publication.MediaPriceContractJSON = profit.MediaPriceContractJSON
 			}
 		}
+		if types.IsQianxingGemini(snapshot.SourceModel) {
+			// Only the verified single-tier candidate can use the flat Chat meter.
+			if profit == nil || !signedGeminiTariff(snapshot, profit) {
+				continue
+			}
+			publication.TokenPriceRulesJSON = ""
+		}
 		result = append(result, publication)
 	}
 	sort.Slice(result, func(i, j int) bool {
@@ -955,7 +990,7 @@ func buildZTAPIPublicCatalog(publications []ZTAPIRuntimePublication) []ZTAPIPubl
 	items := make([]ZTAPIPublicCatalogItem, 0, len(publications))
 	for _, publication := range publications {
 		item := ZTAPIPublicCatalogItem{
-			SupportsVision:         publication.Modality == ZTAPIModalityText && common.ZTAPIRC70SupportsVision(publication.PublicName, publication.SourceModel),
+			SupportsVision:         publication.Modality == ZTAPIModalityText && (common.ZTAPIRC70SupportsVision(publication.PublicName, publication.SourceModel) || (publication.QianxingCostSourceID > 0 && types.QianxingGeminiBinding(publication.SourceModel, publication.PublicName, publication.AllowedChannelIDs))),
 			Modality:               publication.Modality,
 			ModelName:              publication.PublicName,
 			ProviderFamily:         publication.ProviderFamily,
@@ -970,6 +1005,85 @@ func buildZTAPIPublicCatalog(publications []ZTAPIRuntimePublication) []ZTAPIPubl
 			OfficialUSD:            copyZTAPIStringMap(publication.OfficialUSD),
 			BillingRule:            ztapiBillingRule(publication.BillingDimensions),
 			PricingVersion:         fmt.Sprintf("ztapi-snapshot-%d", publication.SnapshotID),
+		}
+		if publication.PricePolicy == NanoPolicy {
+			specs, specsOK := NanoSpecsFromSaleMap(publication.SaleUSD)
+			if !specsOK || !NanoAvailable(DB, publication.PublicName) {
+				continue
+			}
+			item.BillingRule = "multi_dimension"
+			item.BillingUnit = "usd_per_image"
+			item.BillingDimensions = []string{}
+			item.SaleUSD = map[string]string{}
+			item.PricingRules = buildNanoPublicPricingRules(specs, item.BillingUnit)
+			sizes := make([]string, 0, len(specs))
+			seenSize := map[string]bool{}
+			qualities := make([]string, 0, 2)
+			seenQuality := map[string]bool{}
+			renderOpts := make([]ZTAPIPublicImageRenderOption, 0, len(specs))
+			var allowedReqs []types.ZTAPIImageSaleAllowedRequest
+			supportsEdits := false
+			asymmetricOps := false
+			for _, sp := range specs {
+				if !seenSize[sp.Size] {
+					seenSize[sp.Size] = true
+					sizes = append(sizes, sp.Size)
+				}
+				if !seenQuality[sp.Quality] {
+					seenQuality[sp.Quality] = true
+					qualities = append(qualities, sp.Quality)
+				}
+				renderOpts = append(renderOpts, ZTAPIPublicImageRenderOption{
+					AspectRatio: sp.AspectRatio,
+					Resolution:  sp.Resolution,
+					Size:        sp.Size,
+					Quality:     sp.Quality,
+				})
+				if sp.AllowEdit {
+					supportsEdits = true
+				}
+				if !sp.AllowGeneration || !sp.AllowEdit {
+					asymmetricOps = true
+				}
+				if sp.AllowGeneration {
+					allowedReqs = append(allowedReqs, types.ZTAPIImageSaleAllowedRequest{
+						Operation: "generation", Size: sp.Size, Quality: sp.Quality, Resolution: sp.Resolution,
+					})
+				}
+				if sp.AllowEdit {
+					allowedReqs = append(allowedReqs, types.ZTAPIImageSaleAllowedRequest{
+						Operation: "edit", Size: sp.Size, Quality: sp.Quality, Resolution: sp.Resolution,
+					})
+				}
+			}
+			var edit *ZTAPIPublicImageEditInput
+			maxFiles := 0
+			var maxBytes, maxTotalBytes int64
+			var mimeTypes []string
+			if supportsEdits {
+				edit = &ZTAPIPublicImageEditInput{MaxFiles: 1, MaxBytes: 3 << 20, MaxTotalBytes: 3 << 20, MimeTypes: []string{"image/jpeg", "image/png"}}
+				maxFiles, maxBytes, maxTotalBytes, mimeTypes = edit.MaxFiles, edit.MaxBytes, edit.MaxTotalBytes, edit.MimeTypes
+			}
+			var exposedAllowed []types.ZTAPIImageSaleAllowedRequest
+			if asymmetricOps {
+				exposedAllowed = allowedReqs
+			}
+			caps := &ZTAPIPublicImageCapabilities{
+				Sizes: sizes, Qualities: qualities, RenderOptions: renderOpts, ResponseFormats: []string{"b64_json"},
+				MinCount: 1, MaxCount: 1, SupportsEdits: supportsEdits, EditInput: edit,
+				MaxInputFiles: maxFiles, MaxInputBytes: maxBytes, MaxTotalInputBytes: maxTotalBytes, AllowedMimeTypes: mimeTypes,
+				AllowedRequests: exposedAllowed,
+			}
+			item.ImageCapabilities = caps
+			item.SupportedOptions = &ZTAPIPublicSupportedOptions{
+				Sizes: caps.Sizes, Qualities: caps.Qualities, RenderOptions: caps.RenderOptions, ResponseFormats: caps.ResponseFormats,
+				MinCount: 1, MaxCount: 1, SupportsEdits: supportsEdits, EditInput: edit,
+				MaxInputFiles: maxFiles, MaxInputBytes: maxBytes, MaxTotalInputBytes: maxTotalBytes, AllowedMimeTypes: mimeTypes,
+				AllowedRequests: exposedAllowed,
+			}
+			applyZTAPIS89OfficialReference(publication.SourceModel, &item)
+			items = append(items, item)
+			continue
 		}
 		if ztapiPublicTokenQuotaGuardEligible(publication) {
 			item.OrderRounding = types.ZTAPIOrderRoundingTokenQuotaGuardV1
@@ -1015,6 +1129,7 @@ func buildZTAPIPublicCatalog(publications []ZTAPIRuntimePublication) []ZTAPIPubl
 		} else {
 			applyZTAPIOfficialComparison20261107(publication.SourceModel, &item)
 			applyZTAPIVerifiedOfficialReferenceFallback(publication.SourceModel, &item)
+			applyZTAPIS89OfficialReference(publication.SourceModel, &item)
 		}
 		items = append(items, item)
 	}
@@ -1026,6 +1141,9 @@ func GetZTAPIRuntimePublication(publicName string) (*ZTAPIRuntimePublication, er
 		return nil, err
 	}
 	publicName = strings.TrimSpace(publicName)
+	if NanoSKU(publicName) && !NanoAvailable(DB, publicName) {
+		return nil, gorm.ErrRecordNotFound
+	}
 	ztapiAliasCache.RLock()
 	publication, ok := ztapiAliasCache.aliases[publicName]
 	ztapiAliasCache.RUnlock()

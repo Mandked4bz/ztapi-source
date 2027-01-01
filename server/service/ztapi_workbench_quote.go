@@ -3,6 +3,7 @@ package service
 import (
 	"bytes"
 	"encoding/json"
+	"github.com/QuantumNous/new-api/types"
 	"math"
 	"slices"
 	"strings"
@@ -186,6 +187,10 @@ func workbenchQuote(snapshot *relaycommon.ZTAPIPublicationSnapshot, nonImageByte
 		nonImageBytes < 1 || nonImageBytes > ZTAPIWorkbenchMaxWire || maxOutput < 1 || maxOutput > model.ZTAPIWorkbenchMaxOutput ||
 		common.QuotaPerUnit <= 0 || math.IsNaN(common.QuotaPerUnit) || math.IsInf(common.QuotaPerUnit, 0) {
 		return 0, model.ErrZTAPISettlementInvalid
+	}
+	// Reserve the hidden reasoning floor without rewriting the hashed wire or client's cap.
+	if snapshot.QianxingCostSourceID > 0 && types.QianxingGeminiBinding(snapshot.SourceModel, snapshot.PublicName, snapshot.AllowedChannelIDs) {
+		maxOutput = max(maxOutput, model.ZTAPIReasoningOutputFloor)
 	}
 	if imageInputTokens > 0 && !workbenchImageTokenPricing(snapshot) {
 		return 0, model.ErrZTAPISettlementInvalid

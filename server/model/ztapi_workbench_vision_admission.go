@@ -65,6 +65,9 @@ func ApprovedWorkbenchVisionReceipt(public string, channel int, _ int64, _ uint6
 	if e.PinnedUpstreamOrigin == ztapiWorkbenchQianxingOrigin {
 		family, ok := ApprovedJointPlatformExecutionPin(public, channel, e.PinnedUpstreamOrigin, e)
 		floor := workbenchClaudeImageTokenFloor
+		if family == ZTAPIProviderGoogle {
+			floor = workbenchFutureImageTokenFloor
+		}
 		if family == ZTAPIProviderOpenAI {
 			floor = workbenchGPTImageTokenFloor
 			if e.SourceModel == "gpt-6.1-sol" {

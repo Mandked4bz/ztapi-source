@@ -2,6 +2,7 @@ package model
 
 import (
 	"context"
+	"github.com/QuantumNous/new-api/types"
 	"slices"
 	"strings"
 
@@ -200,7 +201,7 @@ func (e ZTAPIWorkbenchExecution) UsesBridgedClaudeMessages() bool {
 
 func (e ZTAPIWorkbenchExecution) bridgesClaude() bool {
 	return e.Role == "project" && e.ClientProtocol == "messages" && e.UpstreamProtocol == "chat-completions" &&
-		strings.HasPrefix(e.SourceModel, "claude-")
+		(strings.HasPrefix(e.SourceModel, "claude-") || e.PinnedChannelID == types.QianxingGeminiChannel && e.PinnedUpstreamOrigin == types.QianxingGeminiOrigin && e.SourceModel == e.UpstreamModel && types.IsQianxingGemini(e.SourceModel))
 }
 
 func (e ZTAPIWorkbenchExecution) UsesNativeDeepSeekResponses() bool {

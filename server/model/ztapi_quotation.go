@@ -580,6 +580,13 @@ func loadZTAPIPublicationsForQuotation(db *gorm.DB, allowStaleABPrice bool) ([]Z
 	}
 	result := make([]ZTAPIRuntimePublication, 0, len(publications))
 	for _, publication := range publications {
+		// nanoPublication already verified the independent flat-image proof and signature.
+		if publication.PricePolicy == NanoPolicy && NanoSKU(publication.PublicName) {
+			if !allowStaleABPrice {
+				result = append(result, publication)
+			}
+			continue
+		}
 		if validZTAPIQuotedIdentity(publication.SourceModel, publication.PublicName, publication.Protocol,
 			publication.ProviderFamily, checksums[publication.SnapshotID], publication.QianxingCostSourceID) {
 			result = append(result, publication)
@@ -597,12 +604,15 @@ func ztapiQuotationChecksumsAllowingStaleABPrice(db *gorm.DB, ids []int64, allow
 		return nil, errors.New("ZTAPI database is not initialized")
 	}
 	var profitRows []ZTAPIModelPublicationSnapshot
-	if err := db.Where("id IN ? AND price_policy = ?", ids, ztapiProfitSnapshotPolicy).Find(&profitRows).Error; err != nil {
+	if err := db.Where("id IN ? AND price_policy IN ?", ids, []string{ztapiProfitSnapshotPolicy, NanoPolicy}).Find(&profitRows).Error; err != nil {
 		return nil, err
 	}
 	checkedIDs := append([]int64(nil), ids...)
 	profitIDs := make(map[int64]int64, len(profitRows))
 	for i := range profitRows {
+		if profitRows[i].PricePolicy == NanoPolicy {
+			continue
+		}
 		base, _, err := verifiedZTAPIProfitSnapshot(db, &profitRows[i])
 		if err == nil {
 			profitIDs[profitRows[i].ID] = base.ID
@@ -613,13 +623,17 @@ func ztapiQuotationChecksumsAllowingStaleABPrice(db *gorm.DB, ids []int64, allow
 	if err := db.Where("id IN ? AND (qianxing_retail_snapshot_id <> 0 OR qianxing_cost_source_id <> 0) AND price_policy <> ?", checkedIDs, ztapiProfitSnapshotPolicy).Find(&derived).Error; err != nil {
 		return nil, err
 	}
-	newRetail := map[int64]bool{}
+	newRetail := map[int64]string{}
 	retailIDs := make(map[int64]int64, len(derived))
 	for i := range derived {
 		retail, err := ztapiQianxingRetailSnapshot(db, &derived[i])
 		if err == nil {
 			if retail == &derived[i] && retail.PricePolicy == string(ztapiClaude56Policy) {
-				newRetail[retail.ID] = true
+				newRetail[retail.ID] = ztapiClaude56Proof
+				continue
+			}
+			if retail == &derived[i] && retail.PricePolicy == geminiCandidatePolicy {
+				newRetail[retail.ID] = geminiReceiptDigest
 				continue
 			}
 			retailIDs[derived[i].ID] = retail.ID
@@ -682,8 +696,8 @@ func ztapiQuotationChecksumsAllowingStaleABPrice(db *gorm.DB, ids []int64, allow
 			checksums[row.SnapshotID] = row.SourceDocumentChecksum
 		}
 	}
-	for id := range newRetail {
-		checksums[id] = ztapiClaude56Proof
+	for id, digest := range newRetail {
+		checksums[id] = digest
 	}
 	for id, retailID := range retailIDs {
 		checksums[id] = checksums[retailID]
@@ -691,10 +705,25 @@ func ztapiQuotationChecksumsAllowingStaleABPrice(db *gorm.DB, ids []int64, allow
 	for id, baseID := range profitIDs {
 		checksums[id] = checksums[baseID]
 	}
+	if !allowStaleABPrice {
+		for i := range profitRows {
+			if profitRows[i].PricePolicy == NanoPolicy {
+				if p, e := nanoPublication(db, &profitRows[i]); e == nil {
+					checksums[p.SnapshotID] = nanoProof
+				}
+			}
+		}
+	}
 	return checksums, nil
 }
 
 func validZTAPIQuotedIdentity(source, public, protocol, provider, checksum string, qianxingCostSourceID int64) bool {
+	if NanoSKU(public) {
+		return checksum == nanoProof && public == "zt-"+source && protocol == ZTAPIProtocolOpenAICompatible && provider == ZTAPIProviderGoogle && qianxingCostSourceID == 0
+	}
+	if types.IsQianxingGemini(source) {
+		return qianxingCostSourceID > 0 && checksum == geminiReceiptDigest && public == "zt-"+source && protocol == ZTAPIProtocolOpenAICompatible && provider == ZTAPIProviderGoogle
+	}
 	if types.IsZTAPIQianxingClaude56(source) {
 		return qianxingCostSourceID > 0 && checksum == ztapiClaude56Proof && public == ztapiQianxingPublicName(source) && protocol == ZTAPIProtocolOpenAICompatible && provider == ZTAPIProviderAnthropic
 	}

@@ -98,7 +98,11 @@ func ZTAPIReferralCatalogIdentity(ctx context.Context, db *gorm.DB) (string, []s
 		if config.PublicationSnapshotID <= 0 || snap.ModelConfigID != config.ID || snap.ModelVersion != config.Version {
 			return "", nil, ErrZTAPIReferralNotReady
 		}
-		if snap.PricePolicy == ztapiProfitSnapshotPolicy || snap.ProfitEvidenceJSON != "" || snap.ProfitEvidenceMAC != "" {
+		if snap.PricePolicy == NanoPolicy {
+			if _, err := nanoPublication(db, &snap); err != nil {
+				return "", nil, err
+			}
+		} else if snap.PricePolicy == ztapiProfitSnapshotPolicy || snap.ProfitEvidenceJSON != "" || snap.ProfitEvidenceMAC != "" {
 			base, proof, err := verifiedZTAPIProfitSnapshot(db, &snap)
 			if err != nil {
 				return "", nil, err

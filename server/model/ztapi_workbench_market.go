@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/QuantumNous/new-api/common"
+	"github.com/QuantumNous/new-api/types"
 	"gorm.io/gorm"
 )
 
@@ -58,7 +59,7 @@ func workbenchMarketSnapshot(tx *gorm.DB, now time.Time) ([]ZTAPIWorkbenchMarket
 	}
 	rows := make([]ZTAPIWorkbenchMarketItem, 0, len(pubs))
 	for _, pub := range pubs {
-		rows = append(rows, ZTAPIWorkbenchMarketItem{ModelName: pub.PublicName, Modality: pub.Modality, Signal: signals[pub.PublicName], SupportsVision: pub.Modality == ZTAPIModalityText && common.ZTAPIRC70SupportsVision(pub.PublicName, pub.SourceModel)})
+		rows = append(rows, ZTAPIWorkbenchMarketItem{ModelName: pub.PublicName, Modality: pub.Modality, Signal: signals[pub.PublicName], SupportsVision: pub.Modality == ZTAPIModalityText && (common.ZTAPIRC70SupportsVision(pub.PublicName, pub.SourceModel) || types.QianxingGeminiBinding(pub.SourceModel, pub.PublicName, pub.AllowedChannelIDs))})
 	}
 	return rows, nil
 }
@@ -84,6 +85,12 @@ func workbenchMarketPublications(db *gorm.DB) ([]ZTAPIRuntimePublication, error)
 		}
 		seen[snapshot.PublicName] = true
 		modality := ZTAPIModelModality(snapshot.SourceModel)
+		if NanoSKU(snapshot.PublicName) {
+			if snapshot.PublicName != "zt-"+snapshot.SourceModel || snapshot.AllowedChannelIDs != "[16]" || !NanoAvailable(db, snapshot.PublicName) {
+				continue
+			}
+			modality = ZTAPIModalityImage
+		}
 		// A published image contract is authoritative for models added by a
 		// newer publisher than the Workbench execution process.
 		if snapshot.ImageProtocolContractJSON != "" {

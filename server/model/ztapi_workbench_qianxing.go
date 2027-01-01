@@ -35,6 +35,16 @@ var qianxingWorkbenchReceipts = map[string]qianxingWorkbenchReceipt{
 }
 
 func QianxingWorkbenchImageReceipt(source string) string {
+	// S-89: SHA-256 of the independently matched supplier log response for
+	// each streaming vision probe (live-redacted.json, kind=visionstream).
+	switch source {
+	case "gemini-4-hydrogen":
+		return "5298ea96604697e49c7ca16b8d46420cc35d46df61566bfe983ca162aab6ae83"
+	case "gemini-4-neon":
+		return "bc081815b38bac9d968ae551368911e389143e6be2c94d69a0401b1953ff6ecf"
+	case "gemini-helium":
+		return "66d828062ff326e1ad62d8a03d756f490953bed9d6226efd0fd99bdcda6ca5d7"
+	}
 	if r, ok := qianxingWorkbenchReceipts[source]; ok {
 		return common.HashZTAPIKey("qianxing-20261215:stream-vision:" + source + ":" + r.imageLogID)
 	}
@@ -42,6 +52,9 @@ func QianxingWorkbenchImageReceipt(source string) string {
 }
 
 func approvedQianxingWorkbenchRoute(public string, channel int, origin, client, upstreamProtocol, source, physical string) (string, bool) {
+	if channel == types.QianxingGeminiChannel {
+		return ZTAPIProviderGoogle, types.QianxingGeminiBinding(source, public, []int{channel}) && physical == source && origin == types.QianxingGeminiOrigin && (client == "messages" || client == "responses") && upstreamProtocol == "chat-completions"
+	}
 	r, ok := qianxingWorkbenchReceipts[source]
 	if !ok || origin != ztapiWorkbenchQianxingOrigin || channel <= 8 || (types.IsZTAPIQianxingClaude56(source) && channel != 14) || source != physical ||
 		r.public != public || client != upstreamProtocol {

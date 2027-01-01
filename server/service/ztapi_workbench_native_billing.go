@@ -522,6 +522,7 @@ func CheckZTAPIWorkbenchOutbound(info *relaycommon.RelayInfo, req *http.Request)
 	chatMode := openaicompat.ShouldResponsesUseChatCompletions(upstream)
 	path := "/v1/responses"
 	messages := s.pilot.PublicModel != "" && !s.pilot.Native || s.opusBeta || s.workbenchNativeSonnet || s.workbenchBridgedClaude
+	geminiMessages := messages && s.workbenchBridgedClaude && s.pilot.BatchID == "" && relaycommon.QianxingGeminiRoute(info) && s.workbenchExecution.UsesBridgedClaudeMessages() && workbenchExecutionMatchesSnapshot(s.workbenchExecution, snapshot)
 	approvedResponsesBridge := !messages && s.pilot.BatchID == "" && snapshot.PublicName == s.row.PublicModel &&
 		ZTAPIWorkbenchApprovedResponsesChatRoute(info, s.workbenchExecution)
 	if messages {
@@ -567,7 +568,7 @@ func CheckZTAPIWorkbenchOutbound(info *relaycommon.RelayInfo, req *http.Request)
 		}
 		if info.RelayFormat != types.RelayFormatClaude || info.ChannelType != channel ||
 			req.URL.Path != wirePath || req.Header.Get("anthropic-beta") != "" ||
-			!strings.HasPrefix(source, "claude-") || upstream != expectedModel || publicModel != s.row.PublicModel {
+			(!geminiMessages && !strings.HasPrefix(source, "claude-")) || upstream != expectedModel || publicModel != s.row.PublicModel {
 			return model.ErrZTAPISettlementConflict
 		}
 	} else if chatMode || approvedResponsesBridge {
@@ -689,9 +690,9 @@ func CheckZTAPIWorkbenchOutbound(info *relaycommon.RelayInfo, req *http.Request)
 			s.workbenchExecution.MatchesAllowedChannels(info.ZTAPIPublicationSnapshot.AllowedChannelIDs) &&
 			source == s.workbenchExecution.SourceModel && upstream == s.workbenchExecution.UpstreamModel &&
 			info.ZTAPIPublicationSnapshot.PublicName == s.row.PublicModel
-		pinnedChatBridge := approvedResponsesBridge || rc39ResponsesBridge
+		pinnedChatBridge := approvedResponsesBridge || rc39ResponsesBridge || geminiMessages
 		if (!strings.HasPrefix(source, "claude-") && !kimi && !pinnedChatBridge) ||
-			(!approvedResponsesBridge && !openaicompat.ShouldResponsesUseChatCompletions(source)) ||
+			(!geminiMessages && !approvedResponsesBridge && !openaicompat.ShouldResponsesUseChatCompletions(source)) ||
 			!decodeWorkbenchWire(data, &chat) || chat.Model != upstream || !chat.Stream || !chat.Options.IncludeUsage ||
 			(chat.MaxTokens != 0 && chat.MaxComplete != 0) || !workbenchToolChoice(chat.ToolChoice) ||
 			!workbenchToolDeclarations(chat.Tools, false) {

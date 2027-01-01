@@ -266,6 +266,10 @@ func newM2MediaFixtureWithDB(t *testing.T, target m2MediaRoute, setup func(*test
 }
 
 func newM2MediaFixtureWithMarket(t *testing.T, target m2MediaRoute, setup func(*testing.T) *gorm.DB, market bool, pairedCatalog ...string) m2MediaFixture {
+	return newSeededM2Fixture(t, target, setup, market, nil, pairedCatalog...)
+}
+
+func newSeededM2Fixture(t *testing.T, target m2MediaRoute, setup func(*testing.T) *gorm.DB, market bool, seed func(*gorm.DB, string) error, pairedCatalog ...string) m2MediaFixture {
 	t.Helper()
 	t.Setenv("ZTAPI_HEALTH_ENABLED", "false")
 	t.Setenv("ZTAPI_WORKBENCH_MARKET_HEALTH", fmt.Sprint(market))
@@ -392,6 +396,9 @@ func newM2MediaFixtureWithMarket(t *testing.T, target m2MediaRoute, setup func(*
 			if market {
 				family = model.ZTAPIModelFamilyOpenAI // The production pool is a managed OpenAI-compatible channel.
 			}
+			if seed != nil && v == target {
+				family = model.ZTAPIModelFamilyGemini
+			}
 			require.NoError(t, db.Create(&model.Channel{Id: v.channel, Name: m2MediaCredential(v.channel),
 				Type: constant.ChannelTypeOpenAI, Status: common.ChannelStatusEnabled, Key: m2MediaCredential(v.channel),
 				ZTAPIManaged: market || v.origin == "https://fast.qianxing.pro",
@@ -408,6 +415,10 @@ func newM2MediaFixtureWithMarket(t *testing.T, target m2MediaRoute, setup func(*
 		} else {
 			require.NoError(t, db.Create(&model.Ability{Group: "default", Model: v.source, ChannelId: v.channel, Enabled: true, Weight: 1}).Error)
 			switch {
+			case seed != nil && v == target:
+				require.NoError(t, seed(db, v.source))
+				pub, err = model.GetZTAPIRuntimePublication(v.public)
+				require.NoError(t, err)
 			case v.channel == 4:
 				require.NoError(t, model.MigrateZTAPIXcloudSampleMargin(db))
 				require.NoError(t, model.ObserveXcloudSamplePoll(db, v.source, v.channel,

@@ -16,6 +16,7 @@ import (
 )
 
 type Pricing struct {
+	ImageCapabilities      *ZTAPIPublicImageCapabilities `json:"image_capabilities,omitempty"`
 	Modality               string                        `json:"modality,omitempty"`
 	ModelName              string                        `json:"model_name"`
 	Description            string                        `json:"description,omitempty"`
