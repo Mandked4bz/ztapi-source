@@ -1,19 +1,41 @@
 import { PrecisionPrice } from './PrecisionPrice';
 import type { ImageSale } from '../../api/contracts';
 import { useLocale } from '../../i18n/locale';
-import { formatImageUnitPrice, imageSalePriceDetails, type PriceDisplay } from './pricing';
+import { OfficialPriceComparison } from './OfficialPriceReference';
+import { formatImageUnitPrice, imageSalePriceDetails, type ModelPriceDetail, type PriceDisplay } from './pricing';
 import './image-sale.css';
 
-export function ImageSalePricing({ name, sale, display }: { name: string; sale: ImageSale; display: PriceDisplay }) {
+export function ImageSalePricing({
+  name,
+  sale,
+  display,
+  prices,
+  quoted = false,
+}: {
+  name: string;
+  sale: ImageSale;
+  display: PriceDisplay;
+  prices?: ReadonlyArray<ModelPriceDetail>;
+  quoted?: boolean;
+}) {
   const { t } = useLocale();
   const referencePrice = formatImageUnitPrice(sale.reference_unit_price, display, t('每张输出图'));
   const promptPrice = formatImageUnitPrice(sale.prompt_block_price, display, t('每张输出图'));
+  const rows = prices ?? imageSalePriceDetails(sale, display);
   return (
     <div className="model-image-sale">
       <ul className="model-image-sale__prices" aria-label={t('{{name}} 按张售价', { name })}>
-        {imageSalePriceDetails(sale, display).map((price) => (
-          <li key={price.key}><span>{price.label}</span><PrecisionPrice value={price.price} /></li>
-        ))}
+        {rows.map((price) => {
+          const isLower = price.officialDifferencePercent !== undefined && price.officialDifferencePercent < 0;
+          return (
+            <li key={price.key}>
+              <span>{price.label}</span>
+              <PrecisionPrice value={price.price} />
+              {price.officialPrice && (isLower ? <del className="market-strike">{price.officialPrice}</del> : <span>{price.officialPrice}</span>)}
+              <OfficialPriceComparison price={price} quoted={quoted} />
+            </li>
+          );
+        })}
       </ul>
       <div className="model-image-sale__terms">
         {sale.version === 2 ? <>

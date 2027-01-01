@@ -85,7 +85,10 @@ func ztapiQianxingReferralItems(row ZTAPIModelPublicationSnapshot, source ZTAPIM
 	base := ztapiQianxingBaseQuote(row.SourceModel)
 	routes := row.ChannelIDs()
 	ratio := decimal.RequireFromString("0.20")
-	if source.SpendTier == "claude-max" {
+	isGemini := source.SpendTier == types.QianxingGeminiGroup
+	if isGemini {
+		ratio = decimal.RequireFromString("0.80")
+	} else if source.SpendTier == "claude-max" {
 		ratio = decimal.RequireFromString("1.40")
 	}
 	fx := decimal.RequireFromString("6.63")
@@ -106,6 +109,8 @@ func ztapiQianxingReferralItems(row ZTAPIModelPublicationSnapshot, source ZTAPIM
 			// Unexpected nonzero TTL still fails receipt admission; attestation
 			// nevertheless uses the costlier supplier tier, never zero cost.
 			price["cache_write"] = b.longWrite
+		} else if isGemini {
+			price["cache_write"] = b.write
 		} else {
 			price["cache_write_5m"], price["cache_write_1h"] = b.write, b.longWrite
 		}
@@ -117,7 +122,10 @@ func ztapiQianxingReferralItems(row ZTAPIModelPublicationSnapshot, source ZTAPIM
 			if !ok {
 				return nil, fmt.Errorf("unpriced dimension on %s: %s", row.PublicName, dimension)
 			}
-			cash := decimal.RequireFromString(p).Mul(ratio).DivRound(fx, 16).RoundCeil(10)
+			cash := decimal.RequireFromString(p).Mul(ratio).DivRound(fx, 16)
+			if !isGemini {
+				cash = cash.RoundCeil(10)
+			}
 			out = append(out, ZTAPIReferralPriceGateItem{
 				Key:             fmt.Sprintf("%s/%s/channel:%d/tier:%d/%s", row.SourceModel, row.Protocol, routes[0], tier+1, dimension),
 				CustomerRevenue: sale, SupplierCostUpperBound: cash.String(), UsageUpperBound: "1",

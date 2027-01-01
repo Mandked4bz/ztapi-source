@@ -68,7 +68,9 @@ func validateZTAPIQianxingPendingAttemptsTx(tx *gorm.DB, row *ZTAPIRequestSettle
 	for i, a := range attempts {
 		if a.SettlementID != row.ID || a.Attempt != i+1 || a.SafetyOutcome || a.UpstreamRequestID == "" ||
 			a.UpstreamRequestID != strings.TrimSpace(a.UpstreamRequestID) || !validZTAPICredentialVersion(a.CredentialVersion) ||
-			(a.ChannelID != 13 && a.ChannelID != 14) {
+			(a.ChannelID != 13 && a.ChannelID != 14 && a.ChannelID != types.QianxingGeminiChannel) ||
+			(types.IsQianxingGemini(snapshot.SourceModel) != (a.ChannelID == types.QianxingGeminiChannel)) ||
+			(a.ChannelID == types.QianxingGeminiChannel && (immediate || len(attempts) != 1 || a.Protocol != "/v1/chat/completions" || !types.QianxingGeminiBinding(snapshot.SourceModel, snapshot.PublicName, snapshot.AllowedChannelIDs))) {
 			return ErrZTAPISettlementConflict
 		}
 		for _, wire := range wires {

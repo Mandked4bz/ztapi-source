@@ -112,7 +112,9 @@ func ModelPriceHelper(c *gin.Context, info *relaycommon.RelayInfo, promptTokens 
 			if err != nil {
 				return types.PriceData{}, err
 			}
-			if useZTAPIPricing && !nativeGuard {
+			if useZTAPIPricing && publicationSnapshot.QianxingCostSourceID > 0 && types.QianxingGeminiBinding(publicationSnapshot.SourceModel, publicationSnapshot.PublicName, publicationSnapshot.AllowedChannelIDs) {
+				outputTokens = max(outputTokens, ZTAPIReasoningOutputFloor)
+			} else if useZTAPIPricing && !nativeGuard {
 				outputTokens = max(outputTokens, ZTAPIReasoningOutputFloorFor(publicationSnapshot.SourceModel,
 					common.GetContextKeyInt(c, constant.ContextKeyChannelType) == constant.ChannelTypeOpenAI))
 			}

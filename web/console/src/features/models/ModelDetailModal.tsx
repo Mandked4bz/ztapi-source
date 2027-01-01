@@ -15,6 +15,7 @@ import { ModelVisionBadge } from './ModelVisionBadge';
 import { OfficialPriceComparison, OfficialPriceReference } from './OfficialPriceReference';
 import { OrderRoundingNote } from './OrderRoundingNote';
 import {
+  hasVerifiedImageSaleOfficialReference,
   isValidDisplayRate,
   priceDisplayFactor,
   type ModelPriceDetail,
@@ -75,7 +76,17 @@ function formatCallAmount(amountU: number, display: PriceDisplay) {
 export function renderSavingsLabel(
   badge: ModelSavingsBadge,
   t: (key: string, values?: Record<string, string | number>) => string,
+  compact = false,
 ) {
+  if (badge.kind === 'image_output_savings') {
+    const same = badge.minPercent === badge.maxPercent;
+    if (compact) {
+      return t(same ? '图像输出约省 {{percent}}%' : '图像输出最高约省 {{percent}}%', { percent: badge.maxPercent ?? 0 });
+    }
+    return t(same ? '较官方标准 API 图像输出价约省 {{percent}}%' : '较官方标准 API 图像输出价最高约省 {{percent}}%', {
+      percent: badge.maxPercent ?? 0,
+    });
+  }
   if (badge.kind === 'official_savings' || badge.kind === 'quoted_savings') {
     const same = badge.minPercent === badge.maxPercent;
     return t(same ? '约省 {{percent}}%' : '最高约省 {{percent}}%', { percent: badge.maxPercent ?? 0 });
@@ -247,7 +258,7 @@ export function ModelDetailModal({
 
         <div className="market-modal__body">
           {entry.imageSale ? (
-            <ImageSalePricing name={entry.modelName} sale={entry.imageSale} display={display} />
+            <ImageSalePricing name={entry.modelName} sale={entry.imageSale} display={display} prices={entry.prices} quoted={entry.quoted} />
           ) : (
             <>
               <div className="catalog-model__price-head market-detail__head">
@@ -335,8 +346,10 @@ export function ModelDetailModal({
 
           <footer className="market-modal__footer">
             {entry.orderRounding && <OrderRoundingNote rule={entry.orderRounding} />}
-            {!entry.imageSale && <OfficialPriceReference reference={entry.officialReference} />}
-            {!entry.imageSale && (
+            {(!entry.imageSale || hasVerifiedImageSaleOfficialReference(entry.officialReference)) && (
+              <OfficialPriceReference reference={entry.officialReference} />
+            )}
+            {(!entry.imageSale || hasVerifiedImageSaleOfficialReference(entry.officialReference)) && (
               <small className="market-modal__disclaimer">
                 {t('仅比较同模型、同规格的已提供参考价；参考价不是来源认证，也不保证为官网现价。')}
               </small>

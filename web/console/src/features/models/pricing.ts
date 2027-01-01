@@ -111,15 +111,64 @@ export function formatImageUnitPrice(value: string, display?: PriceDisplay, unit
   return `${exactPrice(value, priceDisplayFactor(display), 2)} ${isCNYDisplay(display) ? display?.cnyLabel ?? '元' : 'U'} / ${unit}`;
 }
 
-export function imageSalePriceDetails(sale: ImageSale, display?: PriceDisplay): ModelPriceDetail[] {
-  return (sale.version === 2 ? ['1K', '2K'] as const : ['1K', '2K', '4K'] as const).map((resolution) => ({
-    key: `image-${resolution}`, dimension: 'images', label: resolution,
-    price: formatImageUnitPrice(sale.base_prices[resolution]!, display),
-  }));
+export function hasVerifiedImageSaleOfficialReference(officialReference?: OfficialPriceReference) {
+  return Boolean(
+    officialReference &&
+      officialReference.kind === 'official_snapshot' &&
+      (officialReference.original_currency === 'USD' || officialReference.original_currency === 'CNY'),
+  );
+}
+
+function sameSpecImageSaleOfficialUSD(
+  resolution: '1K' | '2K' | '4K',
+  rules?: ReadonlyArray<{ conditions: Record<string, string>; billing_unit: string; official_usd?: Record<string, string> }>,
+  officialReference?: OfficialPriceReference,
+) {
+  if (!hasVerifiedImageSaleOfficialReference(officialReference) || !rules || rules.length === 0) return undefined;
+  const matched = rules.filter(
+    (rule) => rule.billing_unit === 'usd_per_image' && rule.conditions.resolution === resolution,
+  );
+  if (matched.length === 0) return undefined;
+  const values = matched.map((rule) => rule.official_usd?.images ?? rule.official_usd?.image);
+  if (values.some((val) => typeof val !== 'string' || val.trim() === '')) return undefined;
+  const unique = new Set(values as string[]);
+  return unique.size === 1 ? values[0] : undefined;
+}
+
+export function imageSalePriceDetails(
+  sale: ImageSale,
+  display?: PriceDisplay,
+  rules?: ReadonlyArray<{ conditions: Record<string, string>; billing_unit: string; official_usd?: Record<string, string> }>,
+  officialReference?: OfficialPriceReference,
+): ModelPriceDetail[] {
+  const verifiedRef = hasVerifiedImageSaleOfficialReference(officialReference);
+  return (sale.version === 2 ? ['1K', '2K'] as const : ['1K', '2K', '4K'] as const).map((resolution) => {
+    const rawSaleU = sale.base_prices[resolution]!;
+    const rawOfficialU = sameSpecImageSaleOfficialUSD(resolution, rules, officialReference);
+    return {
+      key: `image-${resolution}`,
+      dimension: 'images',
+      label: resolution,
+      price: formatImageUnitPrice(rawSaleU, display),
+      ...(verifiedRef && rawOfficialU ? {
+        unit: 'usd_per_image',
+        rawSaleU,
+        rawOfficialU,
+        secondaryPrice: formatSecondaryPrice(rawSaleU, display),
+        ...comparisonFields(rawSaleU, rawOfficialU, 'usd_per_image', display, officialReference),
+      } : {}),
+    };
+  });
 }
 
 function formatSalePrice(value: string | undefined, unit: string, display?: PriceDisplay) {
   if (typeof value !== 'string' || value === '') return null;
+  if (unit === 'usd_per_image') return formatImageUnitPrice(value, display);
+  return formatUnitPrice(value, unit, display);
+}
+
+function formatOfficialUnitPrice(value: string, unit: string, display?: PriceDisplay) {
+  if (unit === 'usd_per_image') return formatImageUnitPrice(value, display);
   return formatUnitPrice(value, unit, display);
 }
 
@@ -131,10 +180,11 @@ function comparisonFields(saleRaw: string | undefined, officialRaw: string | und
   const official = Number(officialRaw) * (nativeCNY ? originalRate : priceDisplayFactor(display));
   if (!Number.isFinite(official) || official < 0) return {};
   if (isCNYDisplay(display) && !metadata?.original_currency) {
-    return { officialPrice: formatUnitPrice(officialRaw, unit) };
+    return { officialPrice: formatOfficialUnitPrice(officialRaw, unit, { currency: 'U', cnyLabel: display?.cnyLabel }) };
   }
+  const nativeUnitLabel = unit === 'usd_per_image' ? (display?.cnyLabel === 'CNY' ? 'image' : '张') : unit;
   const reference = { officialPrice: nativeCNY
-    ? `${unitPriceFormatter.format(official)} ${display?.cnyLabel ?? '元'} / ${unit}` : formatUnitPrice(officialRaw, unit, display) };
+    ? `${unitPriceFormatter.format(official)} ${display?.cnyLabel ?? '元'} / ${nativeUnitLabel}` : formatOfficialUnitPrice(officialRaw, unit, display) };
   if (typeof saleRaw !== 'string' || saleRaw.trim() === '' || !Number.isFinite(sale) || sale < 0 || official === 0) return reference;
   const difference = ((sale - official) / official) * 100;
   if (!Number.isFinite(difference)) return reference;
@@ -156,18 +206,28 @@ export function modelOfficialDiscount(prices: ModelPriceDetail[]) {
 }
 
 export interface ModelSavingsBadge {
-  kind: 'official_savings' | 'quoted_savings' | 'flat_io' | 'low_tier';
+  kind: 'official_savings' | 'quoted_savings' | 'image_output_savings' | 'flat_io' | 'low_tier';
   percent?: number;
   minPercent?: number;
   maxPercent?: number;
   officialDiscount?: string;
 }
 
+export function isPerImageOutputPriceList(prices: ReadonlyArray<ModelPriceDetail>, imageSale = false) {
+  return imageSale || (prices.length > 0 && prices.every(
+    (price) => price.unit === 'usd_per_image' || price.dimension === 'image' || price.dimension === 'images',
+  ));
+}
+
 export function modelSavingsBadge(
   prices: ModelPriceDetail[],
-  options: { quoted?: boolean; imageSale?: boolean; modality?: string } = {},
+  options: { quoted?: boolean; imageSale?: boolean; modality?: string; hasOfficialReference?: boolean } = {},
 ): ModelSavingsBadge | null {
-  if (options.imageSale || prices.length === 0) return null;
+  if (prices.length === 0) return null;
+  const perImageOutput = isPerImageOutputPriceList(prices, Boolean(options.imageSale));
+  if ((options.imageSale && !options.hasOfficialReference) || (perImageOutput && options.hasOfficialReference === false)) {
+    return null;
+  }
 
   const compared = prices.filter(
     (price) =>
@@ -196,6 +256,9 @@ export function modelSavingsBadge(
     const minPercent = compared.length === prices.length ? Math.min(...percents) : 0;
     const maxPercent = Math.max(...percents);
     if (maxPercent > 0) {
+      if (perImageOutput && !options.quoted) {
+        return { kind: 'image_output_savings', percent: maxPercent, minPercent, maxPercent };
+      }
       if (options.quoted) {
         return { kind: 'quoted_savings', percent: maxPercent, minPercent, maxPercent };
       }
@@ -258,7 +321,7 @@ export function modelPriceDetails(
   quotaPerUnit: number,
   display?: PriceDisplay,
 ): ModelPriceDetail[] {
-  if (model.image_sale) return imageSalePriceDetails(model.image_sale, display);
+  if (model.image_sale) return imageSalePriceDetails(model.image_sale, display, model.pricing_rules, model.official_reference);
 
   if (model.pricing_rules && model.pricing_rules.length > 0) {
     return model.pricing_rules.flatMap((rule) =>
@@ -336,7 +399,7 @@ export function userModelPriceDetails(
   item: UserModelCatalogItem,
   display?: PriceDisplay,
 ): ModelPriceDetail[] {
-  if (item.image_sale) return imageSalePriceDetails(item.image_sale, display);
+  if (item.image_sale) return imageSalePriceDetails(item.image_sale, display, item.pricing_rules, item.official_reference);
 
   if (item.pricing_rules && item.pricing_rules.length > 0) {
     return item.pricing_rules.flatMap((rule) =>
@@ -466,4 +529,37 @@ export function modelPrices(
   }
   const fixed = display ? formatUnitPrice(product(model.model_price, groupRatio), '次', display) : `${formatPrice(fixedPrice)} U / 次`;
   return { input: fixed, output: fixed };
+}
+
+export function supportedOptionsLabel(
+  item: UserModelCatalogItem | PricingModel,
+  t: (key: string, values?: Record<string, string | number>) => string,
+) {
+  const options = item.supported_options;
+  if (!options) return '';
+  if (item.modality === 'image') {
+    const renderOpts = options.render_options ?? [];
+    const ratios = [...new Set(renderOpts.map((o) => o.aspect_ratio).filter(Boolean))];
+    const resolutions = [...new Set(renderOpts.map((o) => o.resolution).filter((r) => /^(?:\d+(?:\.\d+)?K)$/i.test(r)))];
+    const hasExtendedRatios = ratios.some((r) => !['1:1', '2:3', '3:2'].includes(r)) || item.billing_unit === 'usd_per_image';
+    return [
+      hasExtendedRatios && ratios.length > 0 ? ratios.join(' / ') : '',
+      hasExtendedRatios && resolutions.length > 0 ? resolutions.join(' / ') : '',
+      options.sizes?.join(' / '),
+      options.qualities?.join(' / '),
+      options.response_formats?.join(' / '),
+      options.min_count && options.max_count
+        ? t('{{min}}-{{max}} 张', { min: options.min_count, max: options.max_count })
+        : '',
+    ]
+      .filter(Boolean)
+      .join(' · ');
+  }
+  return [
+    options.resolutions?.join(' / '),
+    options.duration_seconds?.map((duration) => t('{{count}} 秒', { count: duration })).join(' / '),
+    options.supports_video_input ? t('支持视频输入') : t('无视频输入'),
+  ]
+    .filter(Boolean)
+    .join(' · ');
 }

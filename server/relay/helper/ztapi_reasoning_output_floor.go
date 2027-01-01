@@ -67,7 +67,12 @@ func applyZTAPIReasoningOutputFloor(info *relaycommon.RelayInfo, body []byte, fo
 	if info == nil || info.ZTAPIPublicationSnapshot == nil {
 		return body
 	}
-	sourceModel := info.ZTAPIPublicationSnapshot.SourceModel
+	s := info.ZTAPIPublicationSnapshot
+	// This route reserves a reasoning floor without changing the user's wire cap.
+	if s.QianxingCostSourceID > 0 && types.QianxingGeminiBinding(s.SourceModel, s.PublicName, s.AllowedChannelIDs) {
+		return body
+	}
+	sourceModel := s.SourceModel
 	floor := ZTAPIReasoningOutputFloorFor(sourceModel, format == types.RelayFormatOpenAI)
 	if floor <= 0 {
 		return body

@@ -149,10 +149,18 @@ export type UserModelEndpointType =
   | 'images'
   | 'video-tasks';
 
+export interface UserModelAllowedImageRequest {
+  image_operation: 'generation' | 'edit';
+  size: string;
+  quality: string;
+  resolution: string;
+}
+
 export interface UserModelSupportedOptions {
   sizes?: string[];
   qualities?: string[];
   render_options?: UserModelImageRenderOption[];
+  allowed_requests?: readonly UserModelAllowedImageRequest[];
   response_formats?: string[];
   min_count?: number;
   max_count?: number;
@@ -662,6 +670,40 @@ function parseUserModelCatalogItem(value: unknown): UserModelCatalogItem {
           max_total_bytes: options.edit_input.max_total_bytes,
           mime_types: [...options.edit_input.mime_types],
         };
+      }
+      if (options.allowed_requests !== undefined) {
+        if (!Array.isArray(options.allowed_requests) || options.allowed_requests.length === 0) {
+          throw new DataContractError();
+        }
+        const parsedAllowed: UserModelAllowedImageRequest[] = options.allowed_requests.map((entry) => {
+          if (
+            !isRecord(entry) ||
+            (entry.image_operation !== 'generation' && entry.image_operation !== 'edit') ||
+            !requiredString(entry.size) ||
+            !requiredString(entry.quality) ||
+            !requiredString(entry.resolution) ||
+            !supportedOptions.sizes?.includes(entry.size) ||
+            !supportedOptions.qualities?.includes(entry.quality) ||
+            (entry.image_operation === 'edit' && !supportsEdits)
+          ) {
+            throw new DataContractError();
+          }
+          if (
+            supportedOptions.render_options &&
+            !supportedOptions.render_options.some(
+              (ro) => ro.size === entry.size && ro.quality === entry.quality && ro.resolution === entry.resolution,
+            )
+          ) {
+            throw new DataContractError();
+          }
+          return {
+            image_operation: entry.image_operation,
+            size: entry.size,
+            quality: entry.quality,
+            resolution: entry.resolution,
+          };
+        });
+        supportedOptions.allowed_requests = parsedAllowed;
       }
     } else {
       supportedOptions.resolutions = parseRequiredStringArray(options.resolutions);

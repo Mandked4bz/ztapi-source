@@ -16,6 +16,28 @@ import (
 
 func validateZTAPIRequestProtocol(c *gin.Context, channel *model.Channel, requestedModel string) *types.NewAPIError {
 	publication := relaycommon.GetZTAPIPublicationSnapshot(c)
+	if channel != nil && channel.Id == model.NanoChannel || publication != nil && (model.NanoSKU(publication.PublicName) || publication.PricePolicy == model.NanoPolicy) {
+		if channel != nil && channel.Id == model.NanoChannel && channel.ZTAPIManaged && channel.Type == constant.ChannelTypeOpenAI && channel.GetBaseURL() == types.QianxingGeminiOrigin &&
+			publication != nil && publication.PricePolicy == model.NanoPolicy && publication.Modality == "image" && publication.PublicName == "zt-"+publication.SourceModel &&
+			len(publication.AllowedChannelIDs) == 1 && publication.AllowedChannelIDs[0] == model.NanoChannel && model.NanoAvailable(model.DB, publication.PublicName) &&
+			c.Request.Method == "POST" && (c.Request.URL.Path == "/v1/images/generations" || c.Request.URL.Path == "/v1/images/edits") {
+			return nil
+		}
+		return types.NewErrorWithStatusCode(errors.New("Unverified image route."), "unsupported_model_endpoint", http.StatusBadRequest, types.ErrOptionWithSkipRetry())
+	}
+	pinned := channel != nil && channel.Id == types.QianxingGeminiChannel
+	if pinned || publication != nil && types.IsQianxingGemini(publication.SourceModel) && publication.QianxingCostSourceID > 0 {
+		path := c.Request.URL.Path
+		chatBridge := path == "/v1/chat/completions" || path == "/v1/messages" || path == "/v1/responses"
+		if !pinned || !channel.ZTAPIManaged || channel.Type != constant.ChannelTypeOpenAI || channel.GetBaseURL() != types.QianxingGeminiOrigin ||
+			c.Request.Method != http.MethodPost || !chatBridge || publication == nil || publication.Modality != "text" ||
+			publication.QianxingCostSourceID <= 0 || publication.XcloudCostSourceID != 0 || publication.PriceSourceVersion == 0 ||
+			publication.PriceSourceID <= 0 || publication.PriceSourceID == publication.QianxingCostSourceID ||
+			!types.QianxingGeminiBinding(publication.SourceModel, publication.PublicName, publication.AllowedChannelIDs) ||
+			!types.QianxingGeminiBinding(publication.SourceModel, publication.PublicName, publication.VisionInlineInputChannelIDs) {
+			return types.NewErrorWithStatusCode(errors.New("Managed Gemini requires a pinned Chat bridge."), "unsupported_model_endpoint", http.StatusBadRequest, types.ErrOptionWithSkipRetry())
+		}
+	}
 	if publication != nil {
 		if publication.Modality == "image" {
 			contract := publication.ImageProtocolContract

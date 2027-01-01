@@ -4,11 +4,16 @@ import (
 	"context"
 	"io"
 	"net/http"
+	"os"
+	"regexp"
+	"strings"
 	"sync"
 	"time"
 
 	"github.com/QuantumNous/new-api/common"
 )
+
+var approvedFinanceSidecarHost = regexp.MustCompile(`^ztapi-[a-z0-9-]+-finance-[a-z0-9-]+$`)
 
 var referralFinanceCapabilityCache struct {
 	sync.Mutex
@@ -28,10 +33,25 @@ func ZTAPIReferralFinanceCapabilityReady(ctx context.Context) bool {
 	return ready
 }
 
+func referralFinanceHealthzURL() (string, bool) {
+	host := strings.TrimSpace(os.Getenv("ZTAPI_FINANCE_SIDECAR_HOST"))
+	if host == "" || host == "ztapi-finance-support-20261102-live" {
+		return "http://ztapi-finance-support-20261102-live:3011/healthz", true
+	}
+	if !approvedFinanceSidecarHost.MatchString(host) {
+		return "", false
+	}
+	return "http://" + host + ":3011/healthz", true
+}
+
 func probeZTAPIReferralFinanceCapability(ctx context.Context, client *http.Client) bool {
+	targetURL, ok := referralFinanceHealthzURL()
+	if !ok {
+		return false
+	}
 	bounded, cancel := context.WithTimeout(ctx, 2*time.Second)
 	defer cancel()
-	request, err := http.NewRequestWithContext(bounded, http.MethodGet, "http://ztapi-finance-support-20261102-live:3011/healthz", nil)
+	request, err := http.NewRequestWithContext(bounded, http.MethodGet, targetURL, nil)
 	if err != nil || client == nil {
 		return false
 	}

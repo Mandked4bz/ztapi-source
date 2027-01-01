@@ -87,7 +87,7 @@ func ResponsesHelper(c *gin.Context, info *relaycommon.RelayInfo) (newAPIError *
 	adaptor.Init(info)
 	if info.ZTAPIPublicationSnapshot != nil && info.RelayMode == relayconstant.RelayModeResponses &&
 		info.ApiType == appconstant.APITypeOpenAI &&
-		(openaicompat.ShouldResponsesUseChatCompletions(info.UpstreamModelName) || isResponsesChatOnlyRoute(info.ChannelId, info.UpstreamModelName)) {
+		(relaycommon.QianxingGeminiRoute(info) || openaicompat.ShouldResponsesUseChatCompletions(info.UpstreamModelName) || isResponsesChatOnlyRoute(info.ChannelId, info.UpstreamModelName)) {
 		usage, apiErr := responsesViaChatCompletions(c, info, adaptor, request)
 		if usage != nil {
 			// A failed client stream can still have a confirmed supplier usage

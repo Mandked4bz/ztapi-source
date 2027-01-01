@@ -362,6 +362,10 @@ func pendZTAPIRequestSettlementWithLineageAndHook(op, usage, missing string, lin
 }
 
 func releaseZTAPIDispatchedNoChargeWithLineageAndHook(op, usage, dimensions string, lineage ZTAPIPendingSettlementLineage, allowedPendingMissing string, precondition, hook ztapiSettlementMutationHook) (*ZTAPIRequestSettlement, error) {
+	return releaseMediaReservation(op, usage, dimensions, lineage, allowedPendingMissing, precondition, hook, "trusted media supplier non-billing releases original reservation")
+}
+
+func releaseMediaReservation(op, usage, dimensions string, lineage ZTAPIPendingSettlementLineage, allowedPendingMissing string, precondition, hook ztapiSettlementMutationHook, reason string) (*ZTAPIRequestSettlement, error) {
 	if len(usage) > 65536 || len(dimensions) > 65536 || !validZTAPISettlementJSON(usage) || !validZTAPISettlementJSON(dimensions) ||
 		lineage.FinalAttempt < 1 || lineage.FinalAttempt > 2 || lineage.ChannelID <= 0 || len(lineage.UpstreamRequestID) > 200 || strings.ContainsAny(lineage.UpstreamRequestID, "\r\n\x00") {
 		return nil, ErrZTAPISettlementInvalid
@@ -398,7 +402,7 @@ func releaseZTAPIDispatchedNoChargeWithLineageAndHook(op, usage, dimensions stri
 		if err != nil {
 			return err
 		}
-		entry, err := ztapiSettlementWalletDeltaTx(tx, user, row.ReservedQuota, row.RequestID, "ztapi:"+op+":media-no-charge", "trusted media supplier non-billing releases original reservation", BalanceLedgerSourceBillingRefund, false)
+		entry, err := ztapiSettlementWalletDeltaTx(tx, user, row.ReservedQuota, row.RequestID, "ztapi:"+op+":media-no-charge", reason, BalanceLedgerSourceBillingRefund, false)
 		if err != nil {
 			return err
 		}

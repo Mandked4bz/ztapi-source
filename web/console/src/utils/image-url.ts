@@ -5,6 +5,17 @@ export function isImageBase64(value: unknown): value is string {
   return typeof value === 'string' && base64.test(value);
 }
 
+export function inlineImageURL(value: unknown) {
+  if (!isImageBase64(value)) return '';
+  const mime = value.startsWith('/9j/') ? 'jpeg' : value.startsWith('UklGR') ? 'webp' : 'png';
+  return `data:image/${mime};base64,${value}`;
+}
+
+export function imageDownloadName(url: string, name: string) {
+  const type = /^data:image\/(png|jpeg|webp|gif);base64,/i.exec(url)?.[1]?.toLowerCase();
+  return type ? `${name}.${type === 'jpeg' ? 'jpg' : type}` : true;
+}
+
 function hasUnsafeURLCharacter(url: string) {
   for (let i = 0; i < url.length; i++) {
     const code = url.charCodeAt(i);

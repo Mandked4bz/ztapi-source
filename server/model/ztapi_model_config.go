@@ -1219,6 +1219,9 @@ func projectZTAPIPublicPricing(publications []ZTAPIRuntimePublication) []Pricing
 		}
 		item.PricingRules = append([]ZTAPIPublicPricingRule(nil), public.PricingRules...)
 		item.BillingUnit = public.BillingUnit
+		if publication.PricePolicy == NanoPolicy {
+			item.ImageCapabilities = public.ImageCapabilities
+		}
 		if public.ImageSale != nil {
 			contract := *public.ImageSale
 			contract.BasePrices = copyZTAPIStringMap(public.ImageSale.BasePrices)

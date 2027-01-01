@@ -17,7 +17,7 @@ const ztapiQianxingProductionOrigin = "https://fast.qianxing.pro"
 func ValidateZTAPIQianxingFrozenRoute(public, source, physical, origin string, channelID int, routes []int, retailID, costID int64) bool {
 	return public != "" && public == types.ZTAPIQianxingPublicName(source) && physical == source &&
 		strings.TrimRight(origin, "/") == ztapiQianxingProductionOrigin &&
-		channelID > 8 && (!types.IsZTAPIQianxingClaude56(source) || channelID == 14) && slices.Equal(routes, []int{channelID}) && retailID > 0 && costID > 0 && costID != retailID
+		channelID > 8 && (types.IsQianxingGemini(source) == (channelID == types.QianxingGeminiChannel)) && (!types.IsZTAPIQianxingClaude56(source) || channelID == 14) && slices.Equal(routes, []int{channelID}) && retailID > 0 && costID > 0 && costID != retailID
 }
 
 // Keep legacy policy checks on the immutable publication that originally
@@ -30,7 +30,7 @@ func ztapiQianxingRetailSnapshot(db *gorm.DB, row *ZTAPIModelPublicationSnapshot
 		}
 		return ztapiQianxingRetailSnapshot(db, base)
 	}
-	newRetail := types.IsZTAPIQianxingClaude56(row.SourceModel)
+	newRetail := types.IsZTAPIQianxingClaude56(row.SourceModel) || types.IsQianxingGemini(row.SourceModel)
 	if row.QianxingCostSourceID == 0 && row.QianxingRetailSnapshotID == 0 && !newRetail {
 		return row, nil
 	}
@@ -70,6 +70,9 @@ func ztapiQianxingRetailSnapshot(db *gorm.DB, row *ZTAPIModelPublicationSnapshot
 		return nil, err
 	}
 	if newRetail {
+		if types.IsQianxingGemini(row.SourceModel) {
+			return row, validateGeminiBase(db, row, &cost)
+		}
 		if err := validateZTAPIClaude56Publication(db, row, &cost); err != nil {
 			return nil, err
 		}
@@ -125,6 +128,7 @@ func validateZTAPIQianxingCostSource(row *ZTAPIModelPublicationSnapshot, cost *Z
 	expected, err := BuildZTAPIQianxingProcurementSource(row.SourceModel, row.ModelConfigID, cost.OperatorID,
 		cost.QuotationEffectiveAt, cost.SourceDocumentChecksum)
 	if err != nil || !ztapiQianxingQuoteMatches(*cost, expected) ||
+		(expected.SpendTier == types.QianxingGeminiGroup && (row.ProviderFamily != ZTAPIProviderGoogle || row.Protocol != ZTAPIProtocolOpenAICompatible)) ||
 		(expected.SpendTier == "codex" && row.ProviderFamily != ZTAPIProviderOpenAI) ||
 		(expected.SpendTier == "claude-max" && row.ProviderFamily != ZTAPIProviderAnthropic) {
 		return invalid
