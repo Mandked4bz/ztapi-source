@@ -7,7 +7,7 @@ import (
 	"gorm.io/gorm"
 )
 
-const geminiCandidatePolicy = "qianxing_gemini_candidate_20270101"
+const geminiCandidatePolicy = "qianxing_gemini4_50_20270101"
 const geminiReceiptDigest = "4d1b6f9e9ab9ad6514c46db3a70024bd18ad76ac3390f3c8d82ec09fdb9d459d"
 
 // The quoted cache buckets are ceilings for a pricing stress test only.
