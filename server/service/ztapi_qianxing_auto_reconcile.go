@@ -26,7 +26,8 @@ import (
 const (
 	ztapiQianxingLogURL           = "https://fast.qianxing.pro/api/log/token"
 	ztapiQianxingMaxStatementBody = 8 << 20
-	ztapiQianxingCodexGroup       = "codex-\u7a33\u5b9a-\u514d\u8d39fast\u6a21\u5f0f"
+	ztapiQianxingCodexGroup       = "codex-\u7a33\u5b9a"
+	ztapiQianxingCodexLegacyGroup = "codex-\u7a33\u5b9a-\u514d\u8d39fast\u6a21\u5f0f"
 )
 
 var ztapiLastQianxingAutoReconcileUnix atomic.Int64
@@ -141,6 +142,16 @@ func qianxingStatementRoute(channel int, source string) (group, ratio, semantic 
 	default:
 		return "", "", ""
 	}
+}
+
+func qianxingStatementGroupMatches(expected, actual string) bool {
+	if expected == "" || actual == "" {
+		return false
+	}
+	if actual == expected {
+		return true
+	}
+	return expected == ztapiQianxingCodexGroup && actual == ztapiQianxingCodexLegacyGroup
 }
 
 func decodeQianxingStatementUsage(s string) (qianxingStatementUsage, bool) {
@@ -360,7 +371,7 @@ func reconcileQianxingStatementRow(row model.ZTAPIRequestSettlement, snap relayc
 			return 0, nil
 		}
 		r := matches[0]
-		if r.ID <= 0 || r.RequestID != a.UpstreamRequestID || r.Group != group || r.ModelName != snap.SourceModel ||
+		if r.ID <= 0 || r.RequestID != a.UpstreamRequestID || !qianxingStatementGroupMatches(group, r.Group) || r.ModelName != snap.SourceModel ||
 			r.CreatedAt < a.CreatedAt.Add(-3*time.Second).Unix() || r.CreatedAt > now.Add(3*time.Second).Unix() {
 			return 0, nil
 		}

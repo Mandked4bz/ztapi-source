@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
-  "release_commit": "e0d07845e564776a9fe4e5ee65aff9dac903a4a8",
+  "release_commit": "bd0bf97de812db403efbbd0e31fd904b84fe9f51",
   "source_repository": "https://github.com/Mandked4bz/ztapi-source",
-  "source_tag": "production-e0d07845e564776a9fe4e5ee65aff9dac903a4a8",
+  "source_tag": "production-bd0bf97de812db403efbbd0e31fd904b84fe9f51",
   "files": [
     {
       "path": ".dockerignore",
@@ -51,7 +51,7 @@
     },
     {
       "path": "MODIFICATIONS.md",
-      "sha256": "d09a9dd8c620f15de3d1b641efecddb2ce6bb764f9338645575434a8f8611980",
+      "sha256": "37477725f8f94b5f5859a867789c2452282005f133287912e1969e72db65fad1",
       "size": 695
     },
     {
@@ -66,7 +66,7 @@
     },
     {
       "path": "SOURCE-OFFER.md",
-      "sha256": "dd81b4b41aa19d013a68a4a04b2f3b77c2109842230c469bb77a6c8459978761",
+      "sha256": "c9824e544ced776937d348eff53126287a3266860e7606dee1979dfaa5d65d9f",
       "size": 945
     },
     {
@@ -8321,13 +8321,13 @@
     },
     {
       "path": "server/service/ztapi_qianxing_auto_reconcile.go",
-      "sha256": "9ec1782c055f0c23997c9ee9a8a704d81524e207879d4491c9e583eabcc9b30b",
-      "size": 18254
+      "sha256": "584b4911cf0cc7d1f03b5dd608e364c9123434081f741239434d833a3133079c",
+      "size": 18592
     },
     {
       "path": "server/service/ztapi_qianxing_auto_reconcile_test.go",
-      "sha256": "37c78379d4ad61d35f11ecaf44aa8c4c4428175d02790de72a10be848ddee231",
-      "size": 18071
+      "sha256": "6925c0e94301d2f04097dac4c60de72f6fff287b71fd703d7d76feb07df42a5f",
+      "size": 34707
     },
     {
       "path": "server/service/ztapi_qianxing_http1.go",
