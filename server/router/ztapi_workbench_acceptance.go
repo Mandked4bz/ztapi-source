@@ -62,6 +62,7 @@ type workbenchAcceptancePolicy struct {
 	rc39QAGroup          string
 	rc40VisionQAUsername string
 	qianxing             *workbenchQianxingTransition
+	promptCacheQA        *workbenchPromptCacheQA
 }
 
 func newWorkbenchAcceptancePolicy(config WorkbenchAcceptanceConfig) (workbenchAcceptancePolicy, error) {
@@ -325,6 +326,9 @@ func (p workbenchAcceptancePolicy) dispatchGate(c *gin.Context) {
 			if p.followsWorkbenchPublication() {
 				execution.PriceSourceID, execution.PriceSourceVersion = snapshot.PriceSourceID, snapshot.PriceSourceVersion
 				middleware.BindZTAPIWorkbenchSnapshot(c, snapshot)
+				if protocol == workbenchMessagesProtocol {
+					p.bindPromptCacheCheck(c, user.Id, user.Group, snapshot.PublicName)
+				}
 			}
 			c.Request = c.Request.WithContext(model.WithZTAPIWorkbenchExecution(c.Request.Context(), execution))
 		}
@@ -613,7 +617,11 @@ func (p workbenchAcceptancePolicy) readAccountCatalog(c *gin.Context, user *mode
 	rows, ids := make([]gin.H, 0), make([]string, 0)
 	visible := model.FilterZTAPIPublicCatalogByGroups(catalog, []string{user.Group})
 	for _, item := range visible {
-		if (p.jointExecution && !projectTools) || p.readUsableModelSnapshot(c, item.ModelName, user.Group, preloaded) == nil {
+		if p.jointExecution && !projectTools {
+			continue
+		}
+		snapshot := p.readUsableModelSnapshot(c, item.ModelName, user.Group, preloaded)
+		if snapshot == nil {
 			continue
 		}
 		contract := "ztapi-workbench-" + p.modelProtocol(item.ModelName) + "-v1"
@@ -642,6 +650,9 @@ func (p workbenchAcceptancePolicy) readAccountCatalog(c *gin.Context, user *mode
 			}
 			if execution.UsesNativeClaudeMessages() && execution.ImageProbeBodySHA256 == "" {
 				workbench["messages_thinking"] = "native-v1"
+				if projectTools && slices.Contains(item.SupportedEndpointTypes, constant.EndpointTypeAnthropic) {
+					p.projectPromptCache(c, user.Id, workbench, runtimeByName[item.ModelName], snapshot)
+				}
 			}
 		}
 		ids = append(ids, item.ModelName)

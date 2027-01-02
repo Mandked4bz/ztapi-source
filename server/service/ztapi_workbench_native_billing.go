@@ -229,6 +229,15 @@ func PreflightZTAPIWorkbenchRelay(c *gin.Context, format types.RelayFormat) *typ
 	if textOnly && !imageEnabled && len(body) > ZTAPIWorkbenchMaxWire {
 		return workbenchRelayError(http.StatusRequestEntityTooLarge)
 	}
+	marked := false
+	if bound.messages {
+		var allowed bool
+		marked, allowed = workbenchCacheWire(c, price, body)
+		if !allowed {
+			c.Header("X-ZTAPI-Workbench-Dispatched", "false")
+			return workbenchRelayError(http.StatusForbidden)
+		}
+	}
 	generation := workbenchGenerationForContext(c, price, format)
 	var output int
 	var validationErr error
@@ -238,10 +247,13 @@ func PreflightZTAPIWorkbenchRelay(c *gin.Context, format types.RelayFormat) *typ
 		output, _, validationErr = workbenchResponsesWire(body, price.PublicName, workbenchPinnedDeepSeek(c, price), &generation)
 	}
 	if validationErr == nil {
-		if generation.control != (workbenchGenerationControl{}) {
+		if marked || generation.control != (workbenchGenerationControl{}) {
 			row, err := workbenchPreflightHold(c, bound, price, body)
 			if err != nil {
 				return err
+			}
+			if marked && row.WorkbenchStage != "main" {
+				return workbenchRelayError(http.StatusConflict)
 			}
 			if len(body) > row.WorkbenchOutboundMax || output > row.WorkbenchOutputMax || bound.messages && output != row.WorkbenchOutputMax {
 				return workbenchRelayError(http.StatusConflict)
@@ -264,7 +276,7 @@ func PreflightZTAPIWorkbenchRelay(c *gin.Context, format types.RelayFormat) *typ
 	if holdErr != nil {
 		return holdErr
 	}
-	if (row.WorkbenchStage != "main" && row.WorkbenchStage != "child") || row.WorkbenchOutboundMax != len(body) {
+	if (row.WorkbenchStage != "main" && (marked || row.WorkbenchStage != "child")) || row.WorkbenchOutboundMax != len(body) {
 		return workbenchRelayError(http.StatusConflict)
 	}
 	auth, images, err := authorizeWorkbenchImageWire(body, price, format, capability)

@@ -188,6 +188,11 @@ func admitWorkbenchReserve(c *gin.Context, key *model.Token, limit int64, messag
 	}
 	imageLeg := false
 	for i, leg := range req.Legs {
+		if messages && !service.ZTAPIWorkbenchCacheReserveAllowed(c, snapshot, leg.Stage, []byte(leg.Wire)) {
+			c.Header("X-ZTAPI-Workbench-Dispatched", "false")
+			rejectWorkbenchReserve(c, messages, "wire", "invalid_request")
+			return nil
+		}
 		if common.ZTAPIRC70TextOnlyPublic(req.Model) && leg.Wire != "" && common.ZTAPIRC70WireHasImage([]byte(leg.Wire)) {
 			c.Header("X-ZTAPI-Workbench-Dispatched", "false")
 			rejectWorkbenchReserve(c, messages, "wire", "image_input_unsupported")

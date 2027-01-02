@@ -25,6 +25,10 @@ import (
 )
 
 func newWorkbenchClaude56Fixture(t *testing.T, publicName, sourceModel string) m2MediaFixture {
+	return newWorkbenchClaude56SnapshotFixture(t, publicName, sourceModel, 0)
+}
+
+func newWorkbenchClaude56SnapshotFixture(t *testing.T, publicName, sourceModel string, snapshotID int64) m2MediaFixture {
 	t.Helper()
 	t.Setenv("ZTAPI_HEALTH_ENABLED", "false")
 	t.Setenv("ZTAPI_WORKBENCH_MARKET_HEALTH", "false")
@@ -127,6 +131,7 @@ func newWorkbenchClaude56Fixture(t *testing.T, publicName, sourceModel string) m
 	require.NoError(t, db.Create(&cost).Error)
 
 	snap := model.ZTAPIModelPublicationSnapshot{
+		ID: snapshotID,
 		ModelConfigID: cfg.ID, ModelVersion: 2, SourceModel: sourceModel, PublicName: publicName,
 		Protocol: cfg.Protocol, ProviderFamily: cfg.ProviderFamily, EnabledGroups: cfg.EnabledGroups,
 		AllowedChannelIDs: "[14]", PriceSourceID: retail.ID, QianxingCostSourceID: cost.ID,

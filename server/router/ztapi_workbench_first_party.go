@@ -37,6 +37,7 @@ type workbenchPilotConfig struct {
 	WalletCap          *workbenchFablePilotCap      `json:"wallet_cap,omitempty"`
 	RC39VisionMetering *workbenchRC39VisionMetering `json:"rc39_vision_metering,omitempty"`
 	QianxingTransition *workbenchQianxingTransition `json:"qianxing_transition,omitempty"`
+	PromptCacheQA      *workbenchPromptCacheQA      `json:"prompt_cache_qa,omitempty"`
 }
 
 type workbenchFablePilotCap struct {
@@ -420,6 +421,12 @@ func mountWorkbenchPilotConfig(r gin.IRouter, config workbenchPilotConfig) error
 			return errors.New("invalid Qianxing transition authority")
 		}
 		p.qianxing = config.QianxingTransition
+	}
+	if config.PromptCacheQA != nil {
+		if p.qianxing == nil || !config.PromptCacheQA.valid() {
+			return errors.New("invalid Workbench prompt cache QA scope")
+		}
+		p.promptCacheQA = config.PromptCacheQA
 	}
 	if config.DispatchEnabled {
 		for _, pin := range config.Models {
