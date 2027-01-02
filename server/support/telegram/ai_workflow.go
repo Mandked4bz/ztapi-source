@@ -135,11 +135,59 @@ func (w *Worker) groupAI(r inbox, m *Message) (inbox, string, bool) {
 
 var aiCallback = regexp.MustCompile(`^ai:[a-z0-9A-Z_:.-]{1,61}$`)
 
+// Exit and the Telegram cursor commit together. Keep the occupied slot until
+// the original worker finishes; a claimed task still owns its settlement.
+func exitAI(tx *gorm.DB, sender int64) error {
+	if err := tx.Where("sender=?", sender).Delete(&aiSession{}).Error; err != nil {
+		return err
+	}
+	if err := tx.Model(&aiDraft{}).Where("sender=? AND state='ready'", sender).Updates(map[string]any{"state": "cancelled", "input": nil}).Error; err != nil {
+		return err
+	}
+	return tx.Model(&aiJob{}).Where("sender=? AND command <> 'key' AND data NOT LIKE 'off:%'", sender).Update("command", "exited").Error
+}
+
+// Also fence workers which read their job before exitAI committed.
+func activeSlot(tx *gorm.DB, sender int64) error {
+	var exited int64
+	if err := tx.Model(&aiJob{}).Where("sender=? AND command='exited'", sender).Count(&exited).Error; err != nil {
+		return err
+	}
+	if exited != 0 {
+		return errors.New("returned to free support")
+	}
+	return nil
+}
+
+func (w *Worker) saveAIState(sender int64, value any) error {
+	return w.db.Transaction(func(tx *gorm.DB) error {
+		if err := activeSlot(tx, sender); err != nil {
+			return err
+		}
+		if draft, ok := value.(*aiDraft); ok {
+			return tx.Create(draft).Error
+		}
+		return tx.Save(value).Error
+	})
+}
+
 func (w *Worker) routeUpdate(ctx context.Context, tx *gorm.DB, u Update, r inbox, notice string) error {
 	if clean, hint, ok := w.groupAI(r, u.Message); ok {
 		return w.persistCapture(ctx, tx, clean, hint)
 	}
 	pass := func() error { return w.persistCapture(ctx, tx, r, notice) }
+	if w.ai != nil && r.SenderID > 0 && !r.IsGroup && r.ChatID == r.SenderID && u.Message != nil {
+		command, _, _ := w.parseAICommand(u.Message)
+		if r.Command == "start" || r.Command == "binding" || r.Command == "handoff" || command == "support" {
+			if err := exitAI(tx, r.SenderID); err != nil {
+				return err
+			}
+			if command == "support" && !r.Credential && notice == "" {
+				return w.persistCapture(ctx, tx, inbox{UpdateID: u.UpdateID, ChatID: r.SenderID, MessageID: r.MessageID, State: "done", CreatedAt: w.now()}, freeHomeReply)
+			}
+			return pass()
+		}
+	}
 	if w.ai == nil || r.Credential || notice != "" {
 		return pass()
 	}
@@ -153,6 +201,12 @@ func (w *Worker) routeUpdate(ctx context.Context, tx *gorm.DB, u Update, r inbox
 		j.Data = c.Data[3:]
 		j.Callback = c.ID
 		j.Message = m.MessageID
+		if j.Data == "support" {
+			if err := exitAI(tx, j.Sender); err != nil {
+				return err
+			}
+			return w.persistCapture(ctx, tx, inbox{UpdateID: j.ID, ChatID: j.Sender, MessageID: j.Message, State: "done", CreatedAt: w.now()}, freeHomeReply)
+		}
 	} else {
 		m := u.Message
 		if m == nil || r.SenderID == 0 || r.MessageID <= 0 {
@@ -180,6 +234,12 @@ func (w *Worker) routeUpdate(ctx context.Context, tx *gorm.DB, u Update, r inbox
 		}
 		j.Sender = r.SenderID
 		j.Message = m.MessageID
+		if j.Data == "support" {
+			if err := exitAI(tx, j.Sender); err != nil {
+				return err
+			}
+			return w.persistCapture(ctx, tx, inbox{UpdateID: j.ID, ChatID: j.Sender, MessageID: j.Message, State: "done", CreatedAt: w.now()}, freeHomeReply)
+		}
 		j.Text = text
 		if m.Document != nil {
 			d := m.Document
@@ -340,6 +400,9 @@ func (w *Worker) aiCall(ctx context.Context, id int64, q b.AIInput) (b.Result, e
 func digestAI(s string) string { return fmt.Sprintf("%x", sha256.Sum256([]byte(s))) }
 func (w *Worker) claimAI(t aiTask, draft string) error {
 	return w.db.Transaction(func(tx *gorm.DB) error {
+		if err := activeSlot(tx, t.Sender); err != nil {
+			return err
+		}
 		if draft != "" {
 			x := tx.Model(&aiDraft{}).Where("id=? AND sender=? AND generation=? AND state='ready' AND expires_at>?", draft, t.Sender, t.Generation, w.now()).Updates(map[string]any{"state": "claimed", "task_id": t.ID, "input": nil})
 			if x.Error != nil || x.RowsAffected != 1 {

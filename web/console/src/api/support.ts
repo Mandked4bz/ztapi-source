@@ -63,6 +63,8 @@ export type AIGrantView = {
   invalid: boolean;
 };
 export type BindingView = {
+  account_id?: number;
+  bot_username?: string;
   ai_enabled?: boolean;
   ai_granted?: boolean;
   enabled: boolean;

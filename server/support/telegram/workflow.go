@@ -54,7 +54,7 @@ func (w *Worker) workflow(ctx context.Context, row inbox) (bool, error) {
 				return true, w.complete(ctx, row, "暂时无法核实绑定状态。请稍后发送 /binding 查询，或到官网客服中心查看：\n"+bindingURL, "notice")
 			}
 			if link.Bound {
-				return true, w.completeAccount(ctx, row, "你的 Telegram 已绑定 ZTAPI 账号，可以直接咨询免费客服。\n如需使用付费 AI，可在私聊发送 /ai 或 /img 查看是否开放并单独确认开启（可用 /key 或在官网随时关闭）。请勿在聊天中发送密钥。\n"+bindingURL, link.BindingGeneration)
+				return true, w.completeAccount(ctx, row, boundHomeReply, link.BindingGeneration)
 			}
 			return true, w.complete(ctx, row, "我是小 Z。一般配置问题可以直接提问。绑定账户请登录官网客服中心：\n"+bindingURL, "notice")
 		}
@@ -86,7 +86,7 @@ func (w *Worker) workflow(ctx context.Context, row inbox) (bool, error) {
 		return true, w.complete(ctx, row, bindingReply, "notice")
 	}
 	if row.Command == "binding" {
-		return true, w.completeAccount(ctx, row, "网站已确认当前 Telegram 数字身份的绑定。解绑或重新绑定请在 "+bindingURL+" 操作。", status.BindingGeneration)
+		return true, w.completeAccount(ctx, row, boundHomeReply, status.BindingGeneration)
 	}
 	requestID := ""
 	if match := diagnoseID.FindStringSubmatch(row.Text); len(match) == 2 {

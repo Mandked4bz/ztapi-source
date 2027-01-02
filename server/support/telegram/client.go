@@ -251,9 +251,12 @@ func (c *Client) DownloadImage(ctx context.Context, fileID string) (*support.Ima
 	return image, nil
 }
 
-func (c *Client) send(ctx context.Context, chatID int64, messageID, threadID int, text string) (int, error) {
+func (c *Client) send(ctx context.Context, chatID int64, messageID, threadID int, text string, buttons ...aiButton) (int, error) {
 	rich, plain := renderSupportMarkup(text)
 	payload := map[string]any{"chat_id": chatID, "text": rich, "parse_mode": "HTML", "link_preview_options": map[string]bool{"is_disabled": true}}
+	if len(buttons) > 0 {
+		payload["reply_markup"] = keyboard(buttons...)
+	}
 	if messageID > 0 {
 		payload["reply_parameters"] = map[string]any{"message_id": messageID, "allow_sending_without_reply": true}
 	}

@@ -133,7 +133,7 @@ func TestStartReflectsBindingWithoutGrantOrInference(t *testing.T) {
 				strings.Contains(msg, "已绑定") != (tc.name == "bound") {
 				t.Fatal("incorrect private start status or URL")
 			}
-			if tc.name == "bound" && (!strings.Contains(msg, "私聊发送 /ai 或 /img 查看是否开放并单独确认开启（可用 /key 或在官网随时关闭）") || strings.Contains(msg, "API Key") || len(b.actions("binding_status")) != 2) {
+			if tc.name == "bound" && (!strings.Contains(msg, "当前是免费客服") || strings.Contains(msg, "/key") || strings.Contains(msg, "API Key") || len(b.actions("binding_status")) != 2) {
 				t.Fatal("binding is not an AI grant; recheck generation at send")
 			}
 		})

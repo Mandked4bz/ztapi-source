@@ -22,7 +22,7 @@ function bindingError(cause: unknown) {
 
 export function TelegramBinding() {
   const { t, locale } = useLocale();
-  const [enableAI, setEnableAI] = useState(false);
+
   const [view, setView] = useState<BindingView | null>(null);
   const [link, setLink] = useState<string>();
   const [reading, setReading] = useState(false);
@@ -38,17 +38,22 @@ export function TelegramBinding() {
   const lock = useRef(false);
   const identity = useRef('');
   const pending = view?.pending;
+  const en = locale === 'en';
+  const bot = view?.bot_username;
+  const returnURL = bot && /^[A-Za-z][A-Za-z0-9_]{4,31}$/.test(bot) ? 'https://t.me/' + bot : undefined;
+  const identified = Number.isSafeInteger(view?.account_id) && (view?.account_id ?? 0) > 0 &&
+    Number.isSafeInteger(pending?.telegram_id) && (pending?.telegram_id ?? 0) > 0;
   const expires = pending ? Date.parse(pending.expires_at) : 0;
   const expired = !!pending && (!Number.isFinite(expires) || expires <= now);
   const blocked = busy || reading || uncertain;
 
   const accept = useCallback((value: BindingView, freshCreate = false) => {
-    const nextIdentity = JSON.stringify([value.enabled, value.ai_enabled, value.bound, value.telegram_id, value.pending?.id, value.pending?.claimed, value.pending?.telegram_id]);
+    const nextIdentity = JSON.stringify([value.account_id, value.enabled, value.ai_enabled, value.bound, value.telegram_id, value.pending?.id, value.pending?.claimed, value.pending?.telegram_id]);
     const sameIdentity = identity.current === nextIdentity;
     if (!sameIdentity) {
       setIdentityConsent(false);
       setNotificationConsent(false);
-      setEnableAI(false);
+
       setConfirmation(null);
       identity.current = nextIdentity;
     }
@@ -69,6 +74,8 @@ export function TelegramBinding() {
       if (!alive.current) return;
       accept(value);
       if (manual) {
+        setIdentityConsent(false);
+        setNotificationConsent(false);
         setUncertain(false);
         setError('');
         setPollStopped(false);
@@ -78,7 +85,7 @@ export function TelegramBinding() {
         setLink(undefined);
         setIdentityConsent(false);
         setNotificationConsent(false);
-        setEnableAI(false);
+
         setUncertain(true);
         setPollStopped(true);
         setError(bindingError(cause));
@@ -116,9 +123,9 @@ export function TelegramBinding() {
     return () => window.clearInterval(timer);
   }, [pendingId, expires, expired, view?.enabled, view?.bound, pollStopped, refresh]);
 
-  async function change(action: BindingInput['action']) {
+  async function change(action: BindingInput['action'], enableAI = false) {
     if (lock.current || uncertain || !view?.enabled) return;
-    if (action === 'confirm' && (!pending?.claimed || !Number.isSafeInteger(pending.telegram_id) || pending.telegram_id! <= 0 || Date.now() >= expires || !identityConsent || !notificationConsent)) return;
+    if (action === 'confirm' && (!pending?.claimed || !identified || (enableAI && !view.ai_enabled) || Date.now() >= expires || !identityConsent || !notificationConsent)) return;
     if ((action === 'cancel' || action === 'unbind') && confirmation !== action) return;
     lock.current = true;
     setBusy(true);
@@ -128,7 +135,7 @@ export function TelegramBinding() {
       const value = await supportApi.updateTelegramBinding({
         action,
         idempotency_key: crypto.randomUUID(),
-        ...(action === 'confirm' && view.ai_enabled && enableAI ? { enable_ai: true } : {}),
+        ...(action === 'confirm' ? { enable_ai: enableAI } : {}),
         ...(action === 'confirm' || action === 'cancel' ? { challenge_id: pending?.id } : {}),
       });
       if (!alive.current) return;
@@ -136,14 +143,14 @@ export function TelegramBinding() {
       setConfirmation(null);
       setIdentityConsent(false);
       setNotificationConsent(false);
-      setEnableAI(false);
+
       setPollStopped(false);
     } catch (cause) {
       if (alive.current) {
         setUncertain(true);
         setIdentityConsent(false);
         setNotificationConsent(false);
-        setEnableAI(false);
+
         setConfirmation(null);
         setPollStopped(true);
         setError(bindingError(cause));
@@ -168,26 +175,33 @@ export function TelegramBinding() {
           <p role="status">{t(view.bound ? '已绑定' : pending && !expired ? '尚未绑定，等待网站确认' : '未绑定')}</p>
           {view.bound && <p className="support-binding-identity">Telegram ID: <strong>{view.telegram_id}</strong>{view.display_name && ` · ${view.display_name}`}{view.username && ` · @${view.username}`}</p>}
           {!view.bound && (!pending || expired) && <button className="console-button console-button--secondary" type="button" disabled={blocked} onClick={() => void change('create')}><Link size={16} />{t('绑定 Telegram')}</button>}
+          {view.bound && returnURL && <a className="console-button console-button--primary" href={returnURL} target="_blank" rel="noopener noreferrer" referrerPolicy="no-referrer"><ExternalLink size={16} />{en ? 'Return to Telegram bot' : '返回 Telegram 机器人'}</a>}
           {view.bound && !confirmation && <button className="console-button console-button--secondary" type="button" disabled={blocked} onClick={() => setConfirmation('unbind')}><Unlink size={16} />{t('解除绑定')}</button>}
         </div>
         {pending && !view.bound && <>
           {expired ? <p role="status">{t('绑定请求已过期，请重新创建。')}</p> : <>
-            <p>{t('有效期至')} <time dateTime={pending.expires_at}>{new Date(expires).toLocaleString('zh-CN', { hour12: false })}</time>{t('；不要转发绑定链接。')}</p>
+            <p>{t('有效期至')} <time dateTime={pending.expires_at}>{new Date(expires).toLocaleString(locale, { hour12: false })}</time>{t('；不要转发绑定链接。')}</p>
             {!pending.claimed && (link ? <a className="console-button console-button--secondary" href={link} target="_blank" rel="noopener noreferrer" referrerPolicy="no-referrer"><ExternalLink size={16} />{t('前往小 Z 认领')}</a> : <p>{t('链接仅在创建时显示；已打开机器人可继续认领，否则取消后重新创建。')}</p>)}
             {pending.claimed && <div className="support-binding-consent">
+              <p className="support-binding-identity">{en ? 'ZTAPI account' : '当前站内账号'}: <strong>UID {view.account_id ?? t('未知')}</strong></p>
               <p className="support-binding-identity">{t('待确认 Telegram ID')}: <strong>{pending.telegram_id ?? t('未知')}</strong>{pending.display_name && ` · ${pending.display_name}`}{pending.username && ` · @${pending.username}`}</p>
               <p>{t('若不是本人，请取消绑定；用户名不能证明账号归属。')}</p>
               <label><input type="checkbox" checked={identityConsent} disabled={blocked} onChange={(event) => setIdentityConsent(event.target.checked)} />{t('我确认这是我的 Telegram 账号')}</label>
               <label><input type="checkbox" checked={notificationConsent} disabled={blocked} onChange={(event) => setNotificationConsent(event.target.checked)} />{t('同意接收工单状态通知（仅工单编号、状态和网站链接）')}</label>
-              {view.ai_enabled && <label><input type="checkbox" checked={enableAI} disabled={blocked} onChange={event => setEnableAI(event.target.checked)} />
-                {locale === 'en'
-                  ? 'Optional: Enable paid AI in private chat. Messages use my ZTAPI balance at the selected model’s rates. Image requests require confirmation. I can revoke access anytime.'
-                  : '可选：开启私聊付费 AI。选模后发送消息按量扣除本人 ZTAPI 余额，生图和改图另行确认。可随时关闭。'}
-              </label>}
-              <button className="console-button console-button--primary" type="button" disabled={blocked || !identityConsent || !notificationConsent || !Number.isSafeInteger(pending.telegram_id) || pending.telegram_id! <= 0} onClick={() => void change('confirm')}><Check size={16} />{t('确认绑定')}</button>
+              {view.ai_enabled && <p>{en
+                ? 'Support is free by default. Choosing a model is free. Only tasks you send in private AI chat and image generation or edits you confirm are billed to your ZTAPI balance at the displayed rates. You can turn this off anytime.'
+                : '绑定后默认免费客服（不收费）。进入私聊 AI 对话或 AI 生图时，选模免费，仅主动发送任务或确认生图/改图后按展示单价从本人 ZTAPI 余额计费，可随时关闭。'}</p>}
+              {view.ai_enabled && <button className="console-button console-button--primary" type="button"
+                disabled={blocked || !!confirmation || !identityConsent || !notificationConsent || !identified}
+                onClick={() => void change('confirm', true)}><Check size={16} />{en ? 'Bind and enable AI using my balance' : '确认绑定并开启 AI（使用本人余额）'}</button>}
+              <button className="console-button console-button--secondary" type="button"
+                disabled={blocked || !!confirmation || !identityConsent || !notificationConsent || !identified}
+                onClick={() => void change('confirm', false)}><Check size={16} />{view.ai_enabled
+                  ? (en ? 'Bind for free support only' : '仅绑定免费客服')
+                  : (en ? 'Confirm free support binding' : '确认绑定免费客服')}</button>
             </div>}
           </>}
-          {!confirmation && <button className="console-button console-button--secondary" type="button" disabled={blocked} onClick={() => setConfirmation('cancel')}><X size={16} />{t('取消绑定')}</button>}
+          {!confirmation && <button className="console-button console-button--secondary" type="button" disabled={blocked} onClick={() => { setIdentityConsent(false); setNotificationConsent(false); setConfirmation('cancel'); }}><X size={16} />{t('取消绑定')}</button>}
         </>}
         {confirmation && <div className="support-binding-confirm" role="group" aria-label={t('确认绑定变更')}>
           <p>{t(confirmation === 'unbind' ? '解除后将停止 Telegram 私有查询和工单通知。确认解除？' : '取消后当前链接将失效。确认取消？')}</p>
@@ -227,15 +241,15 @@ function TelegramGrant({ blocked }: { blocked: boolean }) {
   }, []);
   useEffect(() => { void read(); }, [read]);
   return <fieldset disabled={busy || blocked} className="support-binding-confirm">
-    <legend>{en ? 'Telegram private AI' : 'Telegram 私聊 AI'}</legend>
+    <legend>{en ? 'Private AI billing' : '私聊 AI 消费'}</legend>
     {failed && <p role="alert">{en ? 'Status unknown. Refresh to check.' : '未能确认授权状态，请刷新核对。'}</p>}
     {view && <p>{view.invalid
       ? (en ? 'Access unavailable. You can revoke it here.' : '授权已不可用，可在此撤销。')
       : view.current
-        ? (en ? 'Enabled. Use /ai or /img in private chat. Usage is charged to your balance.' : '已开启。私聊发送 /ai 对话或 /img 生图，按量扣除本人余额。')
-        : (en ? 'Off. Send /ai to the bot in private to enable it. Support remains free.' : '未开启。可在机器人私聊中发送 /ai 开启，客服始终免费。')}</p>}
+        ? (en ? 'Enabled. Choose AI chat or images in private. Usage is charged to your balance.' : '已开启。在私聊选择 AI 对话或 AI 生图，按量扣除本人余额。')
+        : (en ? 'Off. Choose AI in private chat to check availability. Support remains free.' : '未开启。可在机器人私聊中查看是否开放，客服始终免费。')}</p>}
     {!!view?.current && <button className="console-button console-button--secondary" type="button"
-      onClick={() => void read(view.binding)}><Unlink size={16} />{en ? 'Disable paid AI' : '关闭付费 AI'}</button>}
+      onClick={() => void read(view.binding)}><Unlink size={16} />{en ? 'Disable paid AI' : '关闭 AI 消费'}</button>}
     <button className="console-button console-button--secondary" type="button" onClick={() => void read()}>
       <RefreshCw size={16} />{en ? 'Refresh AI status' : '刷新 AI 状态'}
     </button>

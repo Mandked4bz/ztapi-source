@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
-  "release_commit": "eae796a62578a40bf6721c1ec21d064f996ec81d",
+  "release_commit": "b0baa9bb21a54bd89097d2ca0f1a8c8c66e2709f",
   "source_repository": "https://github.com/Mandked4bz/ztapi-source",
-  "source_tag": "production-eae796a62578a40bf6721c1ec21d064f996ec81d",
+  "source_tag": "production-b0baa9bb21a54bd89097d2ca0f1a8c8c66e2709f",
   "files": [
     {
       "path": ".dockerignore",
@@ -51,7 +51,7 @@
     },
     {
       "path": "MODIFICATIONS.md",
-      "sha256": "cd9647c251554d7c59224d0e18e90a057c68ab228944c451ba795d3bce3ce05f",
+      "sha256": "6ee6be8be03b0ecdd2a2f4af30e889a1d9350cde9e7e070cc3c3ca30b157195d",
       "size": 695
     },
     {
@@ -66,7 +66,7 @@
     },
     {
       "path": "SOURCE-OFFER.md",
-      "sha256": "db9351148ca331cf590836565507eccd8207e4430e355c880cbd7220f7d490b7",
+      "sha256": "9b03952a50e6592786ae159e270623a6affffd8a0c18a046d6a21d6370a6524e",
       "size": 945
     },
     {
@@ -7730,6 +7730,11 @@
       "size": 16323
     },
     {
+      "path": "server/router/ztapi_s90_visibility_test.go",
+      "sha256": "61eefdae8f1e6127837fb55ba02071357c886337a22ffcd0176306ca1e0560fc",
+      "size": 2591
+    },
+    {
       "path": "server/router/ztapi_yunxin_image_compat_test.go",
       "sha256": "609521fcb6aed4032f954852598783e20fd30cad896db86a38b60d0f742bb799",
       "size": 13971
@@ -9480,9 +9485,14 @@
       "size": 5390
     },
     {
+      "path": "server/support/telegram/ai_home_r3_test.go",
+      "sha256": "59f1724ade2ee7ecbd7ef96a0401244d4f4cf887d00ee2583a7cdf13635d2062",
+      "size": 9730
+    },
+    {
       "path": "server/support/telegram/ai_menu.go",
-      "sha256": "b841bcb52a7db6b5a6d372e6f0e6475b49cea2e087398c4d610144eb422a5e80",
-      "size": 16832
+      "sha256": "3091a585874340e7acbd5182a5c4c9cb1481d4256d6f0eb2a72a5db06b51d14c",
+      "size": 18189
     },
     {
       "path": "server/support/telegram/ai_offline.go",
@@ -9496,8 +9506,8 @@
     },
     {
       "path": "server/support/telegram/ai_shutdown_test.go",
-      "sha256": "e5a380fd03b8a4bc85699f9640a22ff9768fd66bf384a5b66997d4c1b46a3aea",
-      "size": 9943
+      "sha256": "95999c0c380d6f1f639a1664680e1cd74f386896b71ed4b51287d9d88314e925",
+      "size": 10511
     },
     {
       "path": "server/support/telegram/ai_spool.go",
@@ -9506,8 +9516,8 @@
     },
     {
       "path": "server/support/telegram/ai_workflow.go",
-      "sha256": "f97dcd7bbd2852f64d2d0e0b8ac90501ed4899aa246b1fa6848bb3539913fe93",
-      "size": 14697
+      "sha256": "dd2bf15aa7c3b97d1a059eae9a863d902ada52904d9c157689f5fafd85b79b4c",
+      "size": 17080
     },
     {
       "path": "server/support/telegram/ai_workflow_test.go",
@@ -9531,13 +9541,13 @@
     },
     {
       "path": "server/support/telegram/bridge_test.go",
-      "sha256": "d3093f34bbe508429041c8b6ad9eaca340cb25267b70e396a568f18455dbe028",
-      "size": 16015
+      "sha256": "bb0120863d717c55531f22cc806364af1cac37b223d7c36b92e256be3b506fda",
+      "size": 15962
     },
     {
       "path": "server/support/telegram/client.go",
-      "sha256": "edc4fa599675cf321eae62002ab65d6bcbdf7993bb6109e2dc6bf85681c69005",
-      "size": 9556
+      "sha256": "02667a41f98d1416590db06b37b85480b6df88199d71b718c14f528793b4fdf2",
+      "size": 9652
     },
     {
       "path": "server/support/telegram/client_test.go",
@@ -9561,8 +9571,8 @@
     },
     {
       "path": "server/support/telegram/drain_gray.go",
-      "sha256": "55115cb4f591c3061915921373bbeae0a37483235044630a0282cd168804b644",
-      "size": 6375
+      "sha256": "5e6ffa2afafac3dace1dcb38b38e01a1bbf1fdb3ce8abb370612ed9c76a43bb3",
+      "size": 6409
     },
     {
       "path": "server/support/telegram/drain_gray_test.go",
@@ -9696,8 +9706,8 @@
     },
     {
       "path": "server/support/telegram/workflow.go",
-      "sha256": "73f497a1e1d438d954e4a3c78a9ceed234a7ec0e78b7dc71e9ea79b30ee398a1",
-      "size": 10593
+      "sha256": "d2d6b190067b595b5dc9905825c5796c2a88fca20069d7771241d58578dd0bce",
+      "size": 10248
     },
     {
       "path": "server/support/telegram/workflow_gray.go",
@@ -9731,13 +9741,18 @@
     },
     {
       "path": "server/support/telegram_binding.go",
-      "sha256": "7fe4ffc9916c6482637b1063d4f80c0d28e35d1283e98e01f5f09b3f7085be51",
-      "size": 13010
+      "sha256": "ff6a0d404a6e74f6cf57687997084ec561df38953a9c177e04871aa3b4b0a66c",
+      "size": 13177
     },
     {
       "path": "server/support/telegram_binding_http.go",
       "sha256": "af95ced0da18d98fd94e22b87ad75a7fc17a689b71f4384ca6c82d480ed4ff3c",
       "size": 826
+    },
+    {
+      "path": "server/support/telegram_binding_r3_test.go",
+      "sha256": "bdba449d5b0f234603073f9175828cc9607e4835ca181f10348f994b98c58ed7",
+      "size": 3010
     },
     {
       "path": "server/support/telegram_binding_test.go",
@@ -15366,8 +15381,8 @@
     },
     {
       "path": "web/console/src/api/support.ts",
-      "sha256": "5d1130332f454540d551babcc6c7f7bfd3eb463d6b70f11d3e88acf6cc880b73",
-      "size": 7516
+      "sha256": "92e6191c3f6f641c15fd6e69c46e53721a090031fd9e64fb8a5a4696b8005a2c",
+      "size": 7564
     },
     {
       "path": "web/console/src/api/usage-statistics-diagnostics.test.ts",
@@ -16286,13 +16301,13 @@
     },
     {
       "path": "web/console/src/features/support/TelegramBinding.test.tsx",
-      "sha256": "b96a82cd812b0ccba0b835c707e5a937674369086716f9637bf6abf7a88f0a21",
-      "size": 13800
+      "sha256": "ef80fba39087c2b432cc597f8ec76620459abcb0c7f169b9180e9cb8ff4e9e3f",
+      "size": 15647
     },
     {
       "path": "web/console/src/features/support/TelegramBinding.tsx",
-      "sha256": "3c0768e3db617caebbfd351f504ac24780991a865fd9d6f18baf85b3ee0b3a2c",
-      "size": 13594
+      "sha256": "a9ad93249ced013312fc465ad83f8fdd1bb5667be47a8e9e19b5bf2f4f0705e9",
+      "size": 14870
     },
     {
       "path": "web/console/src/features/support/image.test.ts",
@@ -16391,8 +16406,8 @@
     },
     {
       "path": "web/console/src/i18n/locale.tsx",
-      "sha256": "47dce1e0181532af56cacfe2c652647350ff72c2082532f5224469bf3cbe747c",
-      "size": 124296
+      "sha256": "91117900dfd2fdfdf764c84bbc65495e3a2b207300b95e577c1cf74cd9bfe89c",
+      "size": 126520
     },
     {
       "path": "web/console/src/main.tsx",

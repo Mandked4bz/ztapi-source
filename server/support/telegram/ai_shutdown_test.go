@@ -114,7 +114,8 @@ func TestS90R21ColdControls(t *testing.T) {
 				require.Equal(t, pausedGrant, runControlMessage(t, h, privateAI(1, "/ai")))
 			}
 			require.Contains(t, runControlMessage(t, h, privateAI(2, "/key")), "已有授权仍可关闭")
-			require.Contains(t, keyboard, "关闭付费 AI")
+			require.Contains(t, keyboard, "关闭 AI 消费")
+			require.NotContains(t, keyboard, "/key")
 			require.Contains(t, keyboard, "ai:off:"+digestAI(gen)[:24])
 			var session aiSession
 			require.NoError(t, h.db.Where("sender=?", 99).Take(&session).Error)
@@ -126,7 +127,19 @@ func TestS90R21ColdControls(t *testing.T) {
 			require.NotContains(t, ops, "revoke")
 			require.Contains(t, click(4, gen), "已关闭付费 AI")
 			require.Equal(t, "revoke", ops[len(ops)-1])
-			require.Contains(t, runControlMessage(t, h, privateAI(5, "/support")), "免费客服")
+			ctx := context.Background()
+			require.NoError(t, h.worker.ingest(ctx, []Update{privateAI(5, "/support")}))
+			var queued int64
+			require.NoError(t, h.db.Model(&aiJob{}).Where("sender=?", 99).Count(&queued).Error)
+			require.Zero(t, queued)
+			require.NoError(t, h.worker.flush(ctx))
+			var receipt outbox
+			require.NoError(t, h.db.Where("update_id=5").Take(&receipt).Error)
+			require.Contains(t, receipt.Text, "免费客服")
+			require.Equal(t, "sent", receipt.State)
+			require.Positive(t, receipt.SentMessageID)
+			require.NotContains(t, keyboard, "ai:ai")
+			require.NotContains(t, keyboard, "ai:img")
 			require.Zero(t, h.provider.calls)
 		})
 	}

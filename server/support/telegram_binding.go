@@ -94,6 +94,8 @@ type PendingBindingView struct {
 	ExpiresAt   time.Time `json:"expires_at"`
 }
 type BindingView struct {
+	AccountID   int                 `json:"account_id"`
+	BotUsername string              `json:"bot_username,omitempty"`
 	AIGranted   bool                `json:"ai_granted,omitempty"`
 	AIEnabled   bool                `json:"ai_enabled,omitempty"`
 	Enabled     bool                `json:"enabled"`
@@ -151,7 +153,7 @@ func (b *TelegramBridge) Binding(ctx context.Context, user int) (BindingView, er
 	return b.bindingView(ctx, user)
 }
 func (b *TelegramBridge) bindingView(ctx context.Context, user int) (BindingView, error) {
-	view := BindingView{Enabled: true, AIEnabled: bridgeapi.AIAllowed(user) && b.cfg.Actions != nil}
+	view := BindingView{AccountID: user, BotUsername: b.cfg.BotUsername, Enabled: true, AIEnabled: bridgeapi.AIAllowed(user) && b.cfg.Actions != nil}
 	var link telegramBinding
 	err := b.store.db.WithContext(ctx).Where("user_id = ?", user).Take(&link).Error
 	if err == nil {

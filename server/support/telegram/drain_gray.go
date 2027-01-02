@@ -123,7 +123,7 @@ func (w *Worker) dispatchOutbox(ctx context.Context, row outbox, text string) er
 		return nil
 	}
 	row.State = "dispatching"
-	id, err := w.client.send(ctx, row.ChatID, row.MessageID, row.ThreadID, w.clean(text))
+	id, err := w.client.send(ctx, row.ChatID, row.MessageID, row.ThreadID, w.clean(text), w.homeButtons(ctx, row, text)...)
 	final, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 	defer cancel()
 	if err == nil {

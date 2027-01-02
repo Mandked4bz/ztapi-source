@@ -9,8 +9,8 @@ vi.mock('../../api/support', async (original) => ({
 }));
 const pending = () => ({ id: 'challenge-1', claimed: false, expires_at: new Date(Date.now() + 300_000).toISOString() });
 const claimed = () => ({ ...pending(), claimed: true, telegram_id: 987654321, username: 'fixture_z', display_name: '合成用户' });
-const unbound: BindingView = { enabled: true, bound: false };
-const bound: BindingView = { enabled: true, bound: true, telegram_id: 987654321, username: 'fixture_z' };
+const unbound: BindingView = { enabled: true, account_id: 81, bot_username: 'fixture_bot', bound: false };
+const bound: BindingView = { enabled: true, account_id: 81, bot_username: 'fixture_bot', bound: true, telegram_id: 987654321, username: 'fixture_z' };
 const read = vi.mocked(supportApi.telegramBinding);
 const mutate = vi.mocked(supportApi.updateTelegramBinding);
 const flush = async () => { await act(async () => { await Promise.resolve(); }); };
@@ -61,7 +61,7 @@ describe('Telegram binding consent boundary', () => {
     await screen.findByText(/987654321/);
     expect(screen.queryByRole('link', { name: '前往小 Z 认领' })).not.toBeInTheDocument();
     expect(mutate).toHaveBeenCalledTimes(1);
-    const confirm = screen.getByRole('button', { name: '确认绑定' });
+    const confirm = screen.getByRole('button', { name: '确认绑定免费客服' });
     expect(confirm).toBeDisabled();
     fireEvent.click(screen.getByRole('checkbox', { name: /我确认这是我的 Telegram 账号/ }));
     expect(confirm).toBeDisabled();
@@ -69,7 +69,7 @@ describe('Telegram binding consent boundary', () => {
     mutate.mockResolvedValue(bound);
     fireEvent.click(confirm);
     await screen.findByText('已绑定');
-    expect(mutate.mock.calls[1][0]).toMatchObject({ action: 'confirm', challenge_id: 'challenge-1', idempotency_key: expect.any(String) });
+    expect(mutate.mock.calls[1][0]).toMatchObject({ action: 'confirm', enable_ai: false, challenge_id: 'challenge-1', idempotency_key: expect.any(String) });
   });
 
   it.each(['cancel', 'unbind'] as const)('requires a separate stateful confirmation for %s', async (action) => {
@@ -92,7 +92,7 @@ describe('Telegram binding consent boundary', () => {
     render(<TelegramBinding />); await flush();
     await act(async () => { await vi.advanceTimersByTimeAsync(1001); });
     expect(screen.getByText(/绑定请求已过期/)).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: '确认绑定' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: '确认绑定免费客服' })).not.toBeInTheDocument();
     expect(mutate).not.toHaveBeenCalled();
     const calls = read.mock.calls.length;
     await act(async () => { await vi.advanceTimersByTimeAsync(20_000); });
@@ -128,10 +128,10 @@ describe('Telegram binding consent boundary', () => {
     await screen.findByText(/987654321/);
     fireEvent.click(screen.getByRole('checkbox', { name: /我确认这是我的 Telegram 账号/ }));
     fireEvent.click(screen.getByRole('checkbox', { name: /同意接收工单状态通知/ }));
-    fireEvent.click(screen.getByRole('button', { name: '确认绑定' }));
+    fireEvent.click(screen.getByRole('button', { name: '确认绑定免费客服' }));
     await screen.findByRole('alert');
     expect(screen.queryByText('已绑定')).not.toBeInTheDocument();
-    expect(screen.getByRole('button', { name: '确认绑定' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: '确认绑定免费客服' })).toBeDisabled();
     expect(mutate).toHaveBeenCalledTimes(1);
   });
 
@@ -143,7 +143,7 @@ describe('Telegram binding consent boundary', () => {
     read.mockResolvedValue({ ...unbound, pending: { ...claimed(), ...change } });
     fireEvent.click(screen.getByRole('button', { name: '刷新绑定状态' }));
     await act(async () => { await Promise.resolve(); });
-    expect(screen.getByRole('button', { name: '确认绑定' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: '确认绑定免费客服' })).toBeDisabled();
     expect(screen.getByRole('checkbox', { name: /同意接收工单状态通知/ })).not.toBeChecked();
   });
 
@@ -177,16 +177,21 @@ it.each([false, true])('keeps paid AI optional at binding (opt in: %s)', async e
   mutate.mockResolvedValue({ ...bound, ai_enabled: true });
   vi.mocked(supportApi.telegramKey).mockResolvedValue({ binding: 'a'.repeat(64), current: enable ? 11 : 0, invalid: false });
   render(<TelegramBinding />);
-  const option = await screen.findByLabelText(/可选：开启/);
-  expect(option).not.toBeChecked();
-  if (enable) fireEvent.click(option);
-  expect(screen.getByText('确认绑定')).toBeDisabled();
+  const paid = await screen.findByText('确认绑定并开启 AI（使用本人余额）');
+  const free = screen.getByText('仅绑定免费客服');
+  expect(screen.getByText('UID 81')).toBeInTheDocument();
+  expect(screen.getByText(/选模免费/)).toBeInTheDocument();
+  expect(screen.getAllByRole('checkbox')).toHaveLength(2);
+  expect(paid).toBeDisabled();
+  expect(free).toBeDisabled();
   fireEvent.click(screen.getByLabelText(/我确认这是/));
   fireEvent.click(screen.getByLabelText(/同意接收/));
-  fireEvent.click(screen.getByText('确认绑定'));
+  fireEvent.click(enable ? paid : free);
   await flush();
   expect(mutate).toHaveBeenCalledTimes(1);
-  expect(mutate.mock.calls[0][0].enable_ai).toBe(enable || undefined);
+  expect(mutate.mock.calls[0][0].enable_ai).toBe(enable);
+  expect(screen.getByText('返回 Telegram 机器人').closest('a')).toHaveAttribute('href', 'https://t.me/fixture_bot');
+  expect(document.body.textContent).not.toMatch(/API Key|\/key/i);
   expect(screen.queryByRole('combobox')).toBeNull();
   expect(screen.getByText(enable ? /已开启。/ : /未开启。/)).toBeInTheDocument();
 });
@@ -197,7 +202,7 @@ it('does not expose any existing key, even in an old response; revokes only the 
   vi.mocked(supportApi.telegramKey).mockResolvedValue(view);
   const revoke = vi.mocked(supportApi.revokeTelegramAI).mockResolvedValue({ ...view, current: 0 });
   render(<TelegramBinding />);
-  const close = await screen.findByText('关闭付费 AI');
+  const close = await screen.findByText('关闭 AI 消费');
   expect(screen.queryByText(/private-key-name|API Key/)).toBeNull();
   expect(screen.queryByRole('combobox')).toBeNull();
   fireEvent.click(close);
@@ -213,12 +218,13 @@ it('keeps shutdown revocation visible without offering a new paid grant', async 
   const close = vi.mocked(supportApi.revokeTelegramAI).mockResolvedValue({ ...prior, current: 0, invalid: false });
   render(<TelegramBinding />);
   await screen.findByText('授权已不可用，可在此撤销。');
-  expect(screen.queryByLabelText(/可选：开启/)).toBeNull();
+  expect(screen.queryByText(/并开启 AI/)).toBeNull();
+  expect(screen.queryByText('确认绑定免费客服')).toBeNull();
   expect(screen.getByText('解除绑定')).toBeEnabled();
-  fireEvent.click(screen.getByText('关闭付费 AI'));
+  fireEvent.click(screen.getByText('关闭 AI 消费'));
   await flush();
   expect(close).toHaveBeenCalledWith(prior.binding);
-  expect(screen.queryByText('关闭付费 AI')).toBeNull();
+  expect(screen.queryByText('关闭 AI 消费')).toBeNull();
   expect(screen.getByText('解除绑定')).toBeEnabled();
 });
 
@@ -228,4 +234,34 @@ it('keeps the paid opt-in hidden on a new binding outside rollout', async () => 
   await screen.findByLabelText(/我确认这是/);
   expect(screen.queryByLabelText(/可选：开启/)).toBeNull();
   expect(supportApi.telegramKey).not.toHaveBeenCalled();
+});
+
+it('clears consent on account change, refresh and cancellation; never links to a foreign bot URL', async () => {
+  const v = { ...unbound, ai_enabled: true, pending: claimed() };
+  read.mockResolvedValue(v);
+  render(<TelegramBinding />);
+  const paid = await screen.findByText(/确认绑定并开启/);
+  const check = () => {
+    fireEvent.click(screen.getByLabelText(/我确认这是/));
+    fireEvent.click(screen.getByLabelText(/同意接收/));
+    expect(paid).toBeEnabled();
+  };
+  check();
+  fireEvent.click(screen.getByText('取消绑定'));
+  fireEvent.click(screen.getByText('保留当前状态'));
+  expect(paid).toBeDisabled();
+  check();
+  fireEvent.click(screen.getByLabelText('刷新绑定状态'));
+  await flush();
+  expect(paid).toBeDisabled();
+  check();
+  read.mockResolvedValue({ ...v, account_id: 82 });
+  fireEvent.click(screen.getByLabelText('刷新绑定状态'));
+  await screen.findByText('UID 82');
+  expect(paid).toBeDisabled();
+  read.mockResolvedValue({ ...bound, bot_username: 'bot_name?start=other' });
+  fireEvent.click(screen.getByLabelText('刷新绑定状态'));
+  await screen.findByText('已绑定');
+  expect(screen.queryByText('返回 Telegram 机器人')).toBeNull();
+  expect(mutate).not.toHaveBeenCalled();
 });

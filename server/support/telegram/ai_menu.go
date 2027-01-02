@@ -46,8 +46,38 @@ func (w *Worker) answerAI(ctx context.Context, j aiJob, text string) {
 }
 
 var homeButton = button("返回免费客服", "support")
-var chooseAI = button("多模态对话", "ai")
-var chooseImage = button("原生画室", "img")
+var chooseAI = button("AI 对话", "ai")
+var chooseImage = button("AI 生图", "img")
+
+const boundHomeReply = "你的 Telegram 已绑定 ZTAPI 账号。当前是免费客服，直接提问不收费。\n账号设置：\n" + bindingURL
+const freeHomeReply = "已返回免费客服，后续直接提问不收费。"
+
+func closeAIButton(gen string) aiButton { return button("关闭 AI 消费", "off:"+digestAI(gen)[:24]) }
+
+// Recheck eligibility at delivery time. Never attach controls to claim,
+// account details, user-generated text or a group reply.
+func (w *Worker) homeButtons(ctx context.Context, row outbox, text string) []aiButton {
+	if w.ai == nil || w.cfg.Bridge == nil || row.ChatID <= 0 || !(row.Kind == "notice" && text == freeHomeReply || row.Kind == "account" && text == boundHomeReply) {
+		return nil
+	}
+	var nav []aiButton
+	if b.AIEnabled() {
+		r, err := w.aiRead(ctx, row.ChatID, b.AIInput{Op: "catalog"})
+		if err == nil && r.Bound && b.AIEnabled() {
+			if r.AI.Key == nil || r.AI.Key.Disabled == "" {
+				nav = []aiButton{chooseAI, chooseImage}
+			}
+			if r.AI.Key != nil {
+				nav = append(nav, closeAIButton(r.BindingGeneration))
+			}
+			return nav
+		}
+	}
+	if r, err := w.aiRead(ctx, row.ChatID, b.AIInput{Op: "status"}); err == nil && r.Bound && r.AI.Key != nil {
+		return []aiButton{closeAIButton(r.BindingGeneration)}
+	}
+	return nil
+}
 
 func quoteID(m b.AIModel) string {
 	raw, _ := json.Marshal(m)
@@ -63,7 +93,7 @@ func modelCallback(m b.AIModel, gen string, index int) string {
 }
 
 const unavailableGrant = "暂时无法核实 AI 授权状态，本次未调用未扣费，请稍后重试或在官网客服中心核对。"
-const pausedGrant = "付费 AI 当前暂未开放，本次未调用未扣费。如需关闭已有授权请发送 /key 或前往官网客服中心。"
+const pausedGrant = "付费 AI 当前暂未开放，本次未调用未扣费。可在首页或官网客服中心关闭 AI 消费。"
 const staleGrant = "授权已撤销或已切换，本次未调用未扣费。请发送 /ai 刷新菜单。"
 const staleModel = "该模型当前已禁用或不在授权范围内，本次未调用未扣费，请刷新菜单重选。"
 const stalePrice = "模型报价或规格已更新，本次未调用未扣费，请按最新报价重新选择并确认。"
@@ -100,13 +130,16 @@ func (w *Worker) showModels(ctx context.Context, j aiJob, models []b.AIModel, ge
 	} else {
 		list = append(list, chooseAI)
 	}
-	w.sayAI(ctx, j.Sender, "选择模型免费，发送问题按本人余额计费。/key 管理授权。", append(list, homeButton)...)
+	w.sayAI(ctx, j.Sender, "选择模型免费，发送问题按本人余额计费。返回免费客服后可关闭 AI 消费。", append(list, homeButton)...)
 }
 func (w *Worker) cancelAI(sender int64) error {
 	return w.db.Model(&aiDraft{}).Where("sender=? AND state='ready'", sender).Updates(map[string]any{"state": "cancelled", "input": nil}).Error
 }
 func (w *Worker) handleAI(ctx context.Context, j aiJob) {
 	id := j.Sender
+	if j.Command != "key" && !strings.HasPrefix(j.Data, "off:") && activeSlot(w.db, id) != nil {
+		return
+	}
 	// End the Telegram spinner before any bridge I/O, including all rejection paths.
 	if j.Callback != "" {
 		w.answerAI(ctx, j, "已收到")
@@ -119,7 +152,7 @@ func (w *Worker) handleAI(ctx context.Context, j aiJob) {
 	stale := func(msg string) {
 		w.cancelAI(id)
 		w.db.Where("sender=?", id).Delete(&aiSession{})
-		say(msg, chooseAI, chooseImage)
+		say(msg, homeButton)
 	}
 	unknown := func() { w.cancelAI(id); say(unavailableGrant) }
 	var s aiSession
@@ -127,18 +160,17 @@ func (w *Worker) handleAI(ctx context.Context, j aiJob) {
 		unknown()
 		return
 	}
-	if j.Command == "support" || j.Command == "new" {
-		if w.cancelAI(id) != nil {
+	// Compatibility for a previously queued return; fresh exits commit at ingest.
+	if j.Command == "support" {
+		if err := w.db.Transaction(func(tx *gorm.DB) error { return exitAI(tx, id) }); err != nil {
+			say("切回免费客服失败，请重新点击返回，暂勿发送任务。", homeButton)
 			return
 		}
-		if j.Command == "support" {
-			if w.db.Where("sender=?", id).Delete(&aiSession{}).Error == nil {
-				var nav []aiButton
-				if r, err := w.aiCall(ctx, id, b.AIInput{Op: "status"}); err == nil && r.AI.Key != nil && r.AI.Key.Disabled == "" {
-					nav = []aiButton{chooseAI, chooseImage}
-				}
-				say("已返回免费客服。", nav...)
-			}
+		say(freeHomeReply, w.homeButtons(ctx, outbox{ChatID: id, Kind: "notice"}, freeHomeReply)...)
+		return
+	}
+	if j.Command == "new" {
+		if w.cancelAI(id) != nil {
 			return
 		}
 		if w.db.Model(&aiSession{}).Where("sender=?", id).Updates(map[string]any{"history": nil, "pending": nil, "intent": nil}).Error == nil {
@@ -148,7 +180,7 @@ func (w *Worker) handleAI(ctx context.Context, j aiJob) {
 	}
 	off := strings.HasPrefix(j.Data, "off:")
 	if j.Data == "revoke" {
-		say("旧按钮已失效，请用 /key 核对。")
+		say("旧按钮已失效，请返回首页核对。")
 		return
 	}
 	if off || j.Command == "key" || !b.AIEnabled() {
@@ -167,13 +199,13 @@ func (w *Worker) handleAI(ctx context.Context, j aiJob) {
 		}
 		gen := r.BindingGeneration
 		if off && j.Data != "off:"+digestAI(gen)[:24] || j.Generation != "" && j.Generation != gen && (off || j.Text == "revoke") {
-			say("授权已变更，本次未撤销。请重新发送 /key 核实。")
+			say("授权已变更，本次未撤销。请返回首页核实。")
 			return
 		}
 		if off || j.Command == "key" && j.Text == "revoke" {
 			if _, err := w.aiCall(ctx, id, b.AIInput{Op: "revoke", Generation: gen}); err != nil {
 				w.cancelAI(id)
-				say("未能确认撤销，请稍后用 /key 或在官网核对。")
+				say("未能确认撤销，请稍后在首页或官网核对。")
 				return
 			}
 			w.cancelAI(id)
@@ -192,7 +224,7 @@ func (w *Worker) handleAI(ctx context.Context, j aiJob) {
 				return
 			}
 			s = aiSession{Sender: id, Generation: gen}
-			if w.db.Save(&s).Error != nil {
+			if w.saveAIState(id, &s) != nil {
 				unknown()
 				return
 			}
@@ -205,7 +237,7 @@ func (w *Worker) handleAI(ctx context.Context, j aiJob) {
 			}
 			msg = "付费 AI 已开启 · 余额 " + b.Dual(b.Amount(r.AI.Balance)) + " · " + mode
 		}
-		say(msg, button("关闭付费 AI", "off:"+digestAI(gen)[:24]), homeButton)
+		say(msg, closeAIButton(gen), homeButton)
 		return
 	}
 	if p, ticket, ok := strings.Cut(j.Data, ":"); ok && (p == "agree" || p == "draw" || p == "skip") {
@@ -229,7 +261,7 @@ func (w *Worker) handleAI(ctx context.Context, j aiJob) {
 		if p == "draw" {
 			j.Command = "img"
 		}
-		say("已开启付费 AI。可随时发送 /key 撤销。")
+		say("已开启 AI 消费。可随时在首页关闭。")
 	}
 	r, e := w.aiRead(ctx, id, b.AIInput{Op: "catalog"})
 	if e != nil {
@@ -263,7 +295,7 @@ func (w *Worker) handleAI(ctx context.Context, j aiJob) {
 		if j.Command == "img" {
 			p = "draw:"
 		}
-		say("开启付费 AI？仅限本私聊。选模后发送消息将按展示单价从绑定的本人 ZTAPI 余额扣费；生图和改图另行确认。可用 /key 随时撤销。授权卡 5 分钟有效。", button("同意使用本人余额并开启 AI", p+offer.AI.Consent), button("暂不开启，继续免费客服", "skip:"+offer.AI.Consent))
+		say("开启付费 AI？仅限本私聊。选模后发送消息将按展示单价从绑定的本人 ZTAPI 余额扣费；生图和改图另行确认。可随时在首页关闭。授权卡 5 分钟有效。", button("同意使用本人余额并继续", p+offer.AI.Consent), button("返回免费客服", "skip:"+offer.AI.Consent))
 		return
 	}
 	if !r.Bound || r.AI.Key == nil {
@@ -280,7 +312,7 @@ func (w *Worker) handleAI(ctx context.Context, j aiJob) {
 			return
 		}
 		s = aiSession{Sender: id, Generation: gen}
-		if w.db.Save(&s).Error != nil {
+		if w.saveAIState(id, &s) != nil {
 			return
 		}
 		if j.Command == "" && !strings.HasPrefix(j.Data, "f:") {
@@ -333,7 +365,7 @@ func (w *Worker) handleAI(ctx context.Context, j aiJob) {
 			s.Intent, _ = json.Marshal(j)
 			s.Until = w.now().Add(10 * time.Minute)
 		}
-		if w.db.Save(&s).Error != nil {
+		if w.saveAIState(id, &s) != nil {
 			return
 		}
 		w.showModels(ctx, j, r.AI.Models, gen)
@@ -398,7 +430,7 @@ func (w *Worker) handleAI(ctx context.Context, j aiJob) {
 			s.Size = o.Size
 			s.Quality = o.Quality
 			s.Mode = "img"
-			if w.db.Save(&s).Error != nil {
+			if w.saveAIState(id, &s) != nil {
 				return
 			}
 			if resume {
@@ -412,7 +444,7 @@ func (w *Worker) handleAI(ctx context.Context, j aiJob) {
 			say(mid+" · "+o.Ratio+" · "+o.Size+" · "+o.Quality+"\n"+instructions+"，确认报价后才生成。", chooseImage, homeButton)
 			return
 		}
-		if w.db.Save(&s).Error != nil {
+		if w.saveAIState(id, &s) != nil {
 			return
 		}
 		vision := "纯文本"
@@ -499,7 +531,7 @@ func (w *Worker) aiPrompt(ctx context.Context, j aiJob, s aiSession, m b.AIModel
 	raw, _ := json.Marshal(q)
 	id := digestAI(fmt.Sprintf("%d:%d:%d", j.Sender, j.ID, j.Message))[:32]
 	d := aiDraft{ID: id, Quote: quoteID(m), Sender: j.Sender, Generation: q.Generation, Input: raw, Ratio: option.Ratio, State: "ready", ExpiresAt: w.now().Add(10 * time.Minute)}
-	if w.db.Create(&d).Error != nil {
+	if w.saveAIState(j.Sender, &d) != nil {
 		return
 	}
 	if !studio {
