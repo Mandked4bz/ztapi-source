@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -50,10 +52,12 @@ func (a *localWalletActions) ExecuteAction(ctx context.Context, r b.ActionReques
 	return res, nil
 }
 func TestS90R21Shutdown(t *testing.T) {
-	for _, mode := range []string{"removed", "off"} {
+	for _, mode := range []string{"removed", "off", "pause"} {
 		for _, path := range []string{"website", "bot", "unbind"} {
 			t.Run(mode+"/"+path, func(t *testing.T) {
 				t.Setenv("TELEGRAM_AI_ENABLED", "true")
+				pause := filepath.Join(t.TempDir(), "pause")
+				t.Setenv("TELEGRAM_AI_PAUSE_FILE", pause)
 				t.Setenv("TELEGRAM_AI_ALLOW_UIDS", "8")
 				h, st, src, _, auth := supportHTTP(t)
 				old := model.DB
@@ -76,6 +80,8 @@ func TestS90R21Shutdown(t *testing.T) {
 				require.NoError(t, st.db.Take(&grant).Error)
 				if mode == "removed" {
 					t.Setenv("TELEGRAM_AI_ALLOW_UIDS", "107")
+				} else if mode == "pause" {
+					require.NoError(t, os.WriteFile(pause, nil, 0600))
 				} else {
 					t.Setenv("TELEGRAM_AI_ENABLED", "false")
 				}

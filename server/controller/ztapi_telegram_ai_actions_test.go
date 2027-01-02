@@ -15,6 +15,7 @@ import (
 	"image"
 	"image/png"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -177,18 +178,19 @@ func TestS90R21CloseOnly(t *testing.T) {
 	model.DB = db
 	t.Cleanup(func() { model.DB = old; pool.Close() })
 	require.NoError(t, db.AutoMigrate(&model.Token{}))
-	for _, removed := range []bool{true, false} {
-		t.Run(fmt.Sprintf("removed=%t", removed), func(t *testing.T) {
+	for i, mode := range []string{"removed", "off", "pause"} {
+		t.Run(mode, func(t *testing.T) {
 			ctx := context.Background()
 			t.Setenv("TELEGRAM_AI_ENABLED", "true")
 			t.Setenv("TELEGRAM_AI_ALLOW_UIDS", "8")
-			gen := fmt.Sprintf("%064d", 1)
-			if removed {
-				gen = fmt.Sprintf("%064d", 2)
-			}
+			gen := fmt.Sprintf("%064d", i+1)
+			pause := filepath.Join(t.TempDir(), "pause")
+			t.Setenv("TELEGRAM_AI_PAUSE_FILE", pause)
 			token, e := model.OpenTelegramWallet(ctx, &model.User{Id: 8, Group: "default"}, gen, []string{"zt-example"})
 			require.NoError(t, e)
-			if removed {
+			if mode == "pause" {
+				require.NoError(t, os.WriteFile(pause, nil, 0600))
+			} else if mode == "removed" {
 				t.Setenv("TELEGRAM_AI_ALLOW_UIDS", "107")
 			} else {
 				t.Setenv("TELEGRAM_AI_ENABLED", "false")
@@ -197,6 +199,9 @@ func TestS90R21CloseOnly(t *testing.T) {
 			r := b.ActionRequest{Action: b.AI, ID: "tg-ai:v1:", AI: a}
 			for _, op := range []string{"wallet_open", "list", "bind", "catalog", "lookup", "invoke", "ack", "status"} {
 				a.Input.Op = op
+				if mode == "pause" {
+					require.False(t, r.Valid(), op)
+				}
 				require.Equal(t, "unavailable", runTelegramAI(ctx, r, nil).State, op)
 			}
 			a.Input.Op = "wallet_close"

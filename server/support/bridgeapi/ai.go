@@ -1,7 +1,9 @@
 package bridgeapi
 
 import (
+	"errors"
 	"os"
+	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
@@ -13,7 +15,46 @@ const AIHeader = "X-ZTAPI-AI"
 const MaxAIMediaActionBody = 7 << 20
 const MaxAIReply = 24 << 20
 
-func AIEnabled() bool { return os.Getenv("TELEGRAM_AI_ENABLED") == "true" }
+func AIEnabled() bool {
+	if os.Getenv("TELEGRAM_AI_ENABLED") != "true" {
+		return false
+	}
+	pause := strings.TrimSpace(os.Getenv("TELEGRAM_AI_PAUSE_FILE"))
+	if pause == "" {
+		return true // Legacy installations without the runtime switch.
+	}
+	if !filepath.IsAbs(pause) || filepath.Clean(pause) != pause {
+		return false
+	}
+	dir := filepath.Dir(pause)
+	if st, err := os.Lstat(dir); err != nil || !st.IsDir() {
+		return false
+	}
+	// A leftover mount point alone is not a control directory.
+	if dir == "/run/ztapi-s90" {
+		info, err := os.ReadFile("/proc/self/mountinfo")
+		if err != nil || pause != "/run/ztapi-s90/pause" || !controlMounted(info, dir) {
+			return false
+		}
+	}
+	_, err := os.Lstat(pause)
+	return errors.Is(err, os.ErrNotExist)
+}
+
+func controlMounted(info []byte, dir string) bool {
+	found := false
+	for _, line := range strings.Split(string(info), "\n") {
+		fields := strings.Fields(line)
+		if len(fields) > 5 && fields[4] == dir {
+			if found || strings.SplitN(fields[5], ",", 2)[0] != "ro" {
+				return false
+			}
+			found = true
+		}
+	}
+	return found
+}
+
 func AIAllowed(uid int) bool {
 	if uid <= 0 || !AIEnabled() {
 		return false

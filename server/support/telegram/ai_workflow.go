@@ -62,7 +62,7 @@ type aiJob struct {
 
 func (aiJob) TableName() string { return "telegram_ai_queue" }
 func (w *Worker) initAI() error {
-	if !b.AIEnabled() {
+	if os.Getenv("TELEGRAM_AI_ENABLED") != "true" {
 		// Keep the private control queue and callback subscription without opening
 		// the media directory or starting paid-result recovery.
 		if w.cfg.Bridge == nil || !w.cfg.SupportActions {
@@ -85,6 +85,7 @@ func (w *Worker) initAI() error {
 	if e := w.db.AutoMigrate(&aiJob{}, &aiTask{}, &aiDraft{}, &aiSession{}); e != nil {
 		return e
 	}
+	w.client.manageAI = true
 	w.ai = &aiRuntime{acks: make(chan aiAck, 32)}
 	return w.db.Exec("CREATE UNIQUE INDEX IF NOT EXISTS ai_one_flight ON telegram_ai_tasks(sender) WHERE state='dispatched'").Error
 }
@@ -208,6 +209,14 @@ func (w *Worker) routeUpdate(ctx context.Context, tx *gorm.DB, u Update, r inbox
 	}
 	j.Generation = s.Generation
 	clean := inbox{UpdateID: j.ID, ChatID: j.Sender, MessageID: j.Message, State: "done", CreatedAt: w.now()}
+	// Never queue a paid prompt or a confirmation received while paused.
+	if w.ai.acks != nil && !b.AIEnabled() && j.Command != "key" && j.Command != "new" && j.Command != "support" &&
+		j.Data != "key" && j.Data != "new" && j.Data != "support" && j.Data != "revoke" && !strings.HasPrefix(j.Data, "off:") {
+		if err := tx.Model(&aiDraft{}).Where("sender=? AND state='ready'", j.Sender).Updates(map[string]any{"state": "cancelled", "input": nil}).Error; err != nil {
+			return err
+		}
+		return w.persistCapture(ctx, tx, clean, pausedGrant)
+	}
 	ins := tx.Clauses(clause.OnConflict{DoNothing: true}).Create(&clean)
 	if ins.Error != nil || ins.RowsAffected != 1 {
 		return ins.Error
@@ -244,15 +253,10 @@ func (w *Worker) ackLoop(ctx context.Context) {
 func (w *Worker) aiLoop(ctx context.Context) {
 	// Unstarted updates cannot be safely distinguished from an interrupted claim.
 	w.db.Where("created_at < ?", w.startedAt).Delete(&aiJob{})
-	if b.AIEnabled() {
+	if w.ai != nil && w.ai.acks != nil {
 		stopped := make(chan struct{})
 		go func() { defer close(stopped); w.ackLoop(ctx) }()
 		defer func() { <-stopped }()
-		var interrupted []aiTask
-		w.db.Where("state=?", "dispatched").Find(&interrupted)
-		for _, t := range interrupted {
-			w.completeAI(ctx, t, b.AIInput{Op: "lookup", Task: t.ID, Generation: t.Generation})
-		}
 	}
 	tick := time.NewTicker(350 * time.Millisecond)
 	defer tick.Stop()
@@ -270,6 +274,15 @@ func (w *Worker) aiLoop(ctx context.Context) {
 		case <-tick.C:
 		}
 		if b.AIEnabled() && w.now().After(sweep) {
+			// Cold start under a pause: defer recovery until the first enabled
+			// sweep. Only look up old claims; never invoke them again.
+			if sweep.IsZero() {
+				var interrupted []aiTask
+				w.db.Where("state=? AND created_at<=?", "dispatched", w.startedAt).Find(&interrupted)
+				for _, t := range interrupted {
+					w.completeAI(ctx, t, b.AIInput{Op: "lookup", Task: t.ID, Generation: t.Generation})
+				}
+			}
 			w.expireAI()
 			sweep = w.now().Add(time.Minute)
 		}
