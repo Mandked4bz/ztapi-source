@@ -31,7 +31,14 @@ var requestInText = regexp.MustCompile(`(?i)(?:\brequest[_ -]?id|请求(?:单号
 
 func (r ActionRequest) Valid() bool {
 	if r.Action == AI {
-		return AIEnabled() && r.AI != nil && r.AI.UserID > 0 && r.ID == "tg-ai:v1:"+r.AI.Input.Task
+		if r.AI == nil || r.AI.UserID <= 0 || r.ID != "tg-ai:v1:"+r.AI.Input.Task {
+			return false
+		}
+		q := r.AI.Input
+		if q.Op == "wallet_close" {
+			return r.AI.TokenID > 0 && aiID.MatchString(q.Generation) && q.Task == "" && q.Model == "" && q.Version == "" && q.Text == "" && q.Size == "" && q.Quality == "" && len(q.Media) == 0 && len(q.History) == 0
+		}
+		return AIEnabled()
 	}
 	if r.AI != nil {
 		return false

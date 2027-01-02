@@ -61,11 +61,10 @@ export type AIGrantView = {
   binding: string;
   current: number;
   invalid: boolean;
-  keys: { ID: number; Name: string; Prefix: string; Quota: number; Unlimited: boolean;
-    Expires: number; Limits: string; Copyable: boolean; Disabled: string }[] | null;
 };
 export type BindingView = {
   ai_enabled?: boolean;
+  ai_granted?: boolean;
   enabled: boolean;
   bound: boolean;
   telegram_id?: number;
@@ -86,6 +85,7 @@ export type BindingInput = {
   action: 'create' | 'confirm' | 'cancel' | 'unbind';
   idempotency_key: string;
   challenge_id?: string;
+  enable_ai?: boolean;
 };
 export type ConversationDetail = {
   conversation: Conversation;
@@ -213,9 +213,9 @@ export function supportErrorMessage(error: unknown) {
 }
 export const supportApi = {
   telegramKey: () => request<AIGrantView>('/telegram-ai-key'),
-  changeTelegramKey: (binding: string, token: number) =>
+  revokeTelegramAI: (binding: string) =>
     request<AIGrantView>('/telegram-ai-key', {
-      binding, token_id: token, action: token ? 'bind' : 'revoke',
+      binding, action: 'revoke',
       idempotency_key: crypto.randomUUID(),
     }),
   telegramBinding: () => request<BindingView>('/telegram-binding'),

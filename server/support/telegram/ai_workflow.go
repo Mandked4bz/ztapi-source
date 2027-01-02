@@ -63,6 +63,16 @@ type aiJob struct {
 func (aiJob) TableName() string { return "telegram_ai_queue" }
 func (w *Worker) initAI() error {
 	if !b.AIEnabled() {
+		// Keep the private control queue and callback subscription without opening
+		// the media directory or starting paid-result recovery.
+		if w.cfg.Bridge == nil || !w.cfg.SupportActions {
+			return nil
+		}
+		if err := w.db.AutoMigrate(&aiJob{}, &aiSession{}, &aiDraft{}); err != nil {
+			return err
+		}
+		w.client.manageAI = true
+		w.ai = &aiRuntime{}
 		return nil
 	}
 	dir := w.cfg.AISpool
@@ -79,7 +89,7 @@ func (w *Worker) initAI() error {
 	return w.db.Exec("CREATE UNIQUE INDEX IF NOT EXISTS ai_one_flight ON telegram_ai_tasks(sender) WHERE state='dispatched'").Error
 }
 
-const privateAIHint = "自带 Key 对话和画室仅限私聊 @ztapi_bot。"
+const privateAIHint = "付费 AI 对话和画室仅限私聊 @ztapi_bot。"
 
 var aiCommand = regexp.MustCompile(`(?i)^/(ai|models|img|key|support|new|resend)(?:@([a-z0-9_]+))?(?:\s|$)`)
 
@@ -232,15 +242,17 @@ func (w *Worker) ackLoop(ctx context.Context) {
 	}
 }
 func (w *Worker) aiLoop(ctx context.Context) {
-	stopped := make(chan struct{})
-	go func() { defer close(stopped); w.ackLoop(ctx) }()
-	defer func() { <-stopped }()
 	// Unstarted updates cannot be safely distinguished from an interrupted claim.
 	w.db.Where("created_at < ?", w.startedAt).Delete(&aiJob{})
-	var interrupted []aiTask
-	w.db.Where("state=?", "dispatched").Find(&interrupted)
-	for _, t := range interrupted {
-		w.completeAI(ctx, t, b.AIInput{Op: "lookup", Task: t.ID, Generation: t.Generation})
+	if b.AIEnabled() {
+		stopped := make(chan struct{})
+		go func() { defer close(stopped); w.ackLoop(ctx) }()
+		defer func() { <-stopped }()
+		var interrupted []aiTask
+		w.db.Where("state=?", "dispatched").Find(&interrupted)
+		for _, t := range interrupted {
+			w.completeAI(ctx, t, b.AIInput{Op: "lookup", Task: t.ID, Generation: t.Generation})
+		}
 	}
 	tick := time.NewTicker(350 * time.Millisecond)
 	defer tick.Stop()
@@ -257,7 +269,7 @@ func (w *Worker) aiLoop(ctx context.Context) {
 			delete(active, id)
 		case <-tick.C:
 		}
-		if w.now().After(sweep) {
+		if b.AIEnabled() && w.now().After(sweep) {
 			w.expireAI()
 			sweep = w.now().Add(time.Minute)
 		}
@@ -282,6 +294,9 @@ func (w *Worker) aiLoop(ctx context.Context) {
 				w.db.Delete(&j)
 			})
 		}
+		if !b.AIEnabled() {
+			continue
+		}
 		var tasks []aiTask
 		w.db.Where("state=? AND next<=? AND expires_at>? AND retries<6", deliveryPending, w.now(), w.now()).Order("next").Limit(8).Find(&tasks)
 		for _, t := range tasks {
@@ -289,9 +304,22 @@ func (w *Worker) aiLoop(ctx context.Context) {
 		}
 	}
 }
-func (w *Worker) aiCall(ctx context.Context, id int64, q b.AIInput) (b.Result, error) {
+
+// A verified empty status is not a transport error. Only the menu may
+// interpret it; delivery and dispatch still require a current active grant.
+func (w *Worker) aiRead(ctx context.Context, id int64, q b.AIInput) (b.Result, error) {
+	if !q.AllowedOnBridge() {
+		return b.Result{}, errors.New("AI disabled")
+	}
 	r, e := w.cfg.Bridge.Execute(ctx, b.Request{Action: b.AI, TelegramID: id, AI: &q, IdempotencyKey: "tg-ai:v1:" + q.Task})
-	if e != nil || q.Op != "revoke" && (!r.Bound || r.AI == nil || len(r.BindingGeneration) != 64 || q.Generation != "" && q.Generation != r.BindingGeneration) {
+	if e != nil || r.Bound && (r.AI == nil || len(r.BindingGeneration) != 64 || q.Generation != "" && q.Generation != r.BindingGeneration) {
+		return b.Result{}, errors.New("authorization unavailable")
+	}
+	return r, nil
+}
+func (w *Worker) aiCall(ctx context.Context, id int64, q b.AIInput) (b.Result, error) {
+	r, e := w.aiRead(ctx, id, q)
+	if e != nil || !r.Bound || q.Op == "status" && q.Generation != "" && (r.AI.Key == nil || r.AI.Key.Disabled != "") {
 		return b.Result{}, errors.New("authorization unavailable")
 	}
 	return r, nil

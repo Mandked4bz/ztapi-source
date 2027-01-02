@@ -67,7 +67,7 @@ func confirmGenerationBinding(t *testing.T, b *support.TelegramBridge, user int,
 }
 
 func TestAccountReplyRetryRequiresOriginalBindingGeneration(t *testing.T) {
-	for _, command := range []string{"/diagnose owned-request", "/recent", "/binding", "/handoff connection failure"} {
+	for _, command := range []string{"/diagnose owned-request", "/recent", "/binding", "/start", "/handoff connection failure"} {
 		for _, rebind := range []bool{true, false} {
 			t.Run(fmt.Sprintf("%s/rebind=%t", command, rebind), func(t *testing.T) {
 				h := newHarness(t)

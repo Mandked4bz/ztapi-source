@@ -21,7 +21,8 @@ function bindingError(cause: unknown) {
 }
 
 export function TelegramBinding() {
-  const { t } = useLocale();
+  const { t, locale } = useLocale();
+  const [enableAI, setEnableAI] = useState(false);
   const [view, setView] = useState<BindingView | null>(null);
   const [link, setLink] = useState<string>();
   const [reading, setReading] = useState(false);
@@ -42,11 +43,12 @@ export function TelegramBinding() {
   const blocked = busy || reading || uncertain;
 
   const accept = useCallback((value: BindingView, freshCreate = false) => {
-    const nextIdentity = JSON.stringify([value.enabled, value.bound, value.telegram_id, value.pending?.id, value.pending?.claimed, value.pending?.telegram_id]);
+    const nextIdentity = JSON.stringify([value.enabled, value.ai_enabled, value.bound, value.telegram_id, value.pending?.id, value.pending?.claimed, value.pending?.telegram_id]);
     const sameIdentity = identity.current === nextIdentity;
     if (!sameIdentity) {
       setIdentityConsent(false);
       setNotificationConsent(false);
+      setEnableAI(false);
       setConfirmation(null);
       identity.current = nextIdentity;
     }
@@ -76,6 +78,7 @@ export function TelegramBinding() {
         setLink(undefined);
         setIdentityConsent(false);
         setNotificationConsent(false);
+        setEnableAI(false);
         setUncertain(true);
         setPollStopped(true);
         setError(bindingError(cause));
@@ -125,6 +128,7 @@ export function TelegramBinding() {
       const value = await supportApi.updateTelegramBinding({
         action,
         idempotency_key: crypto.randomUUID(),
+        ...(action === 'confirm' && view.ai_enabled && enableAI ? { enable_ai: true } : {}),
         ...(action === 'confirm' || action === 'cancel' ? { challenge_id: pending?.id } : {}),
       });
       if (!alive.current) return;
@@ -132,12 +136,14 @@ export function TelegramBinding() {
       setConfirmation(null);
       setIdentityConsent(false);
       setNotificationConsent(false);
+      setEnableAI(false);
       setPollStopped(false);
     } catch (cause) {
       if (alive.current) {
         setUncertain(true);
         setIdentityConsent(false);
         setNotificationConsent(false);
+        setEnableAI(false);
         setConfirmation(null);
         setPollStopped(true);
         setError(bindingError(cause));
@@ -173,6 +179,11 @@ export function TelegramBinding() {
               <p>{t('若不是本人，请取消绑定；用户名不能证明账号归属。')}</p>
               <label><input type="checkbox" checked={identityConsent} disabled={blocked} onChange={(event) => setIdentityConsent(event.target.checked)} />{t('我确认这是我的 Telegram 账号')}</label>
               <label><input type="checkbox" checked={notificationConsent} disabled={blocked} onChange={(event) => setNotificationConsent(event.target.checked)} />{t('同意接收工单状态通知（仅工单编号、状态和网站链接）')}</label>
+              {view.ai_enabled && <label><input type="checkbox" checked={enableAI} disabled={blocked} onChange={event => setEnableAI(event.target.checked)} />
+                {locale === 'en'
+                  ? 'Optional: Enable paid AI in private chat. Messages use my ZTAPI balance at the selected model’s rates. Image requests require confirmation. I can revoke access anytime.'
+                  : '可选：开启私聊付费 AI。选模后发送消息按量扣除本人 ZTAPI 余额，生图和改图另行确认。可随时关闭。'}
+              </label>}
               <button className="console-button console-button--primary" type="button" disabled={blocked || !identityConsent || !notificationConsent || !Number.isSafeInteger(pending.telegram_id) || pending.telegram_id! <= 0} onClick={() => void change('confirm')}><Check size={16} />{t('确认绑定')}</button>
             </div>}
           </>}
@@ -185,29 +196,27 @@ export function TelegramBinding() {
         </div>}
         {pollStopped && pending && !expired && <p role="status">{t('自动刷新已暂停，请手动刷新绑定状态。')}</p>}
       </>}
-      {view?.ai_enabled && <TelegramGrant key={view.telegram_id} bound={view.bound} blocked={blocked} />}
+      {view?.bound && (view.ai_enabled || view.ai_granted) && <TelegramGrant key={view.telegram_id} blocked={blocked} />}
     </section>
   );
 }
 
-function TelegramGrant({ bound, blocked }: { bound: boolean; blocked: boolean }) {
+function TelegramGrant({ blocked }: { blocked: boolean }) {
   const en = useLocale().locale === 'en';
   const [view, setView] = useState<AIGrantView>();
-  const [selected, select] = useState(0);
   const [failed, fail] = useState(false);
   const [busy, setBusy] = useState(false);
   const lock = useRef(false);
-  const read = useCallback(async (token?: number, binding?: string) => {
+  const read = useCallback(async (binding?: string) => {
     if (lock.current) return;
     lock.current = true;
     setBusy(true);
     fail(false);
     try {
-      const value = binding && token !== undefined
-        ? await supportApi.changeTelegramKey(binding, token)
+      const value = binding
+        ? await supportApi.revokeTelegramAI(binding)
         : await supportApi.telegramKey();
       setView(value);
-      select(value.current);
     } catch {
       setView(undefined);
       fail(true);
@@ -216,36 +225,19 @@ function TelegramGrant({ bound, blocked }: { bound: boolean; blocked: boolean })
       setBusy(false);
     }
   }, []);
-  useEffect(() => { if (bound) void read(); }, [read, bound]);
-  const active = view?.keys?.find((k) => k.ID === selected);
-  const reason = (code: string) => {
-    if (code === 'ip') return en ? 'IP restrictions' : '已限制 IP，机器人不可用';
-    if (code === 'legacy') return en ? 'Legacy key' : '旧版 Key，请新建';
-    return en ? 'Unavailable' : '已停用、过期或额度不足';
-  };
-  return <fieldset className="tg-ai-grant" disabled={blocked || busy || !bound}>
-    <legend>{en ? 'Telegram API key access' : 'Telegram 机器人 API Key 授权'}</legend>
-    {!bound ? <p>{en ? 'Link Telegram first.' : '请先绑定 Telegram 账号。'}</p> : <>
-      <p>{en ? 'Private /ai and /img requests use your balance. Never send your key in chat.' : '私聊 /ai 多模态对话和 /img 原生画室按量扣费。请勿在聊天中发送密钥。'}</p>
-      <a href="/console/tokens">{en ? 'Create a dedicated key with a quota' : '新建机器人专用限额 Key'}</a>
-      {failed && <p role="alert">{en ? 'Status unknown. Refresh to verify.' : '授权状态未确认，请刷新核对。'}</p>}
-      {view && <>
-        <p role="status">{view.invalid ? (en ? 'Authorization invalid' : '授权已失效') :
-          view.current ? (en ? 'Authorized: ' : '当前授权：') + (view.keys?.find(k => k.ID === view.current)?.Name || '#' + view.current)
-          : (en ? 'Not authorized' : '未授权')}</p>
-        <select aria-label="API Key" value={selected} onChange={e => select(Number(e.target.value))}>
-          <option value="0">{en ? 'Choose a key' : '选择 Key'}</option>
-          {view.keys?.map(k => <option key={k.ID} value={k.ID} disabled={!!k.Disabled}>
-            {k.Name} · {k.Prefix}… · {k.Disabled ? reason(k.Disabled) : k.Unlimited ? (en ? 'Unlimited' : '不限额') : k.Quota / 500000 + ' U'}
-          </option>)}
-        </select>
-        {active && <p>{active.Expires > 0 ? new Date(active.Expires * 1000).toLocaleString() : en ? 'No expiry' : '长期有效'} · {active.Limits || (en ? 'All permitted models' : '全部可用模型')} · {active.Copyable ? (en ? 'Recoverable' : '可托管') : (en ? 'Legacy' : '不可托管')}</p>}
-        <button type="button" className="console-button" disabled={!active || !!active.Disabled || view.current === selected}
-          onClick={() => void read(selected, view.binding)}>{view.current ? (en ? 'Switch key' : '切换为此 Key') : en ? 'Authorize Telegram' : '授权给当前 Telegram 使用'}</button>
-        {!!view.current && <button type="button" className="console-button console-button--secondary"
-          onClick={() => void read(0, view.binding)}>{en ? 'Revoke access' : '撤销机器人 Key 授权'}</button>}
-      </>}
-      <button type="button" className="console-button console-button--secondary" aria-label={en ? 'Refresh authorization' : '刷新授权'} onClick={() => void read()}><RefreshCw size={16} /></button>
-    </>}
+  useEffect(() => { void read(); }, [read]);
+  return <fieldset disabled={busy || blocked} className="support-binding-confirm">
+    <legend>{en ? 'Telegram private AI' : 'Telegram 私聊 AI'}</legend>
+    {failed && <p role="alert">{en ? 'Status unknown. Refresh to check.' : '未能确认授权状态，请刷新核对。'}</p>}
+    {view && <p>{view.invalid
+      ? (en ? 'Access unavailable. You can revoke it here.' : '授权已不可用，可在此撤销。')
+      : view.current
+        ? (en ? 'Enabled. Use /ai or /img in private chat. Usage is charged to your balance.' : '已开启。私聊发送 /ai 对话或 /img 生图，按量扣除本人余额。')
+        : (en ? 'Off. Send /ai to the bot in private to enable it. Support remains free.' : '未开启。可在机器人私聊中发送 /ai 开启，客服始终免费。')}</p>}
+    {!!view?.current && <button className="console-button console-button--secondary" type="button"
+      onClick={() => void read(view.binding)}><Unlink size={16} />{en ? 'Disable paid AI' : '关闭付费 AI'}</button>}
+    <button className="console-button console-button--secondary" type="button" onClick={() => void read()}>
+      <RefreshCw size={16} />{en ? 'Refresh AI status' : '刷新 AI 状态'}
+    </button>
   </fieldset>;
 }

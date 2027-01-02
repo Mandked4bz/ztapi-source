@@ -8,6 +8,7 @@ import (
 	"github.com/QuantumNous/new-api/support/bridgeapi"
 	"gorm.io/gorm"
 	"net/http"
+	"strings"
 	"time"
 )
 
@@ -51,7 +52,7 @@ func (b *TelegramBridge) aiAction(ctx context.Context, a bridgeapi.AIMain) (*bri
 func (h *handler) serveAIKey(w http.ResponseWriter, r *http.Request, uid int) {
 	w.Header().Set("Cache-Control", "no-store")
 	b := h.cfg.TelegramBridge
-	if !bridgeapi.AIAllowed(uid) || b == nil || b.cfg.Actions == nil {
+	if b == nil {
 		fail(w, 404, "disabled")
 		return
 	}
@@ -60,7 +61,7 @@ func (h *handler) serveAIKey(w http.ResponseWriter, r *http.Request, uid int) {
 		if !decode(w, r, &in) {
 			return
 		}
-		if !validKey(in.ID) || len(in.Binding) != 64 || !(in.Action == "bind" && in.TokenID > 0 || in.Action == "revoke" && in.TokenID == 0) {
+		if !validKey(in.ID) || len(in.Binding) != 64 || in.Action != "revoke" || in.TokenID != 0 {
 			fail(w, 400, "invalid_request")
 			return
 		}
@@ -78,21 +79,36 @@ func (h *handler) serveAIKey(w http.ResponseWriter, r *http.Request, uid int) {
 
 type aiWebView struct {
 	Binding string            `json:"binding"`
-	Keys    []bridgeapi.AIKey `json:"keys"`
+	Keys    []bridgeapi.AIKey `json:"keys,omitempty"`
 	Current int               `json:"current"`
 	Invalid bool              `json:"invalid"`
 }
 
 func (b *TelegramBridge) aiWeb(ctx context.Context, uid int, in aiWebInput) (v aiWebView, e error) {
-	if !bridgeapi.AIAllowed(uid) {
+	allowed := bridgeapi.AIAllowed(uid) && b.cfg.Actions != nil
+	if !allowed && in.Action != "" && in.Action != "revoke" {
 		return v, ErrNotFound
 	}
 	db := b.store.db.WithContext(ctx)
 	var link telegramBinding
-	if db.Where("user_id=?", uid).Take(&link).Error != nil {
-		return v, ErrNotFound
+	if err := db.Where("user_id=?", uid).Take(&link).Error; err != nil {
+		return v, notFound(err)
 	}
 	v.Binding = tokenDigest(link.Generation)
+	var current aiGrant
+	err := db.Where("user_id=? AND binding_generation=?", uid, link.Generation).Take(&current).Error
+	if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
+		return v, err
+	}
+	if !allowed && current.Generation == "" && in.Action != "revoke" {
+		return v, ErrNotFound
+	}
+	if strings.HasPrefix(current.KeyHash, "tg2:") {
+		v.Binding = tokenDigest(link.Generation + ":" + current.Generation)
+		if in.Action == "bind" {
+			return v, ErrConflict
+		}
+	}
 	if in.Action != "" {
 		if in.Binding != v.Binding {
 			return v, ErrConflict
@@ -129,7 +145,12 @@ func (b *TelegramBridge) aiWeb(ctx context.Context, uid int, in aiWebInput) (v a
 			if err = tx.Create(&change).Error; err != nil {
 				return err
 			}
-			if err = tx.Where("user_id=?", uid).Delete(&aiGrant{}).Error; err != nil {
+			var live aiGrant
+			check := tx.Where("user_id=?", uid).Take(&live).Error
+			if check != nil && !errors.Is(check, gorm.ErrRecordNotFound) || live.Generation != current.Generation {
+				return ErrConflict
+			}
+			if err = b.clearGrant(ctx, tx, uid, current.Generation); err != nil {
 				return err
 			}
 			if in.Action == "bind" {
@@ -144,44 +165,70 @@ func (b *TelegramBridge) aiWeb(ctx context.Context, uid int, in aiWebInput) (v a
 			return v, nil
 		}
 	}
-	meta, e := b.aiAction(ctx, bridgeapi.AIMain{UserID: uid, Input: bridgeapi.AIInput{Op: "list"}})
-	if e != nil {
-		return v, e
-	}
-	v.Keys = meta.Keys
-	var grant aiGrant
-	e = db.Where("user_id=? AND binding_generation=?", uid, link.Generation).Take(&grant).Error
-	if errors.Is(e, gorm.ErrRecordNotFound) {
+	grant := current
+	if grant.Generation == "" {
 		return v, nil
 	}
-	if e != nil {
-		return v, e
-	}
 	v.Current = grant.TokenID
-	_, err := b.aiAction(ctx, bridgeapi.AIMain{UserID: uid, TokenID: grant.TokenID, Hash: grant.KeyHash, Input: bridgeapi.AIInput{Op: "status"}})
+	if !allowed {
+		v.Invalid = true
+		return v, nil
+	}
+	_, err = b.aiAction(ctx, bridgeapi.AIMain{UserID: uid, TokenID: grant.TokenID, Hash: grant.KeyHash, Input: bridgeapi.AIInput{Op: "status", Generation: grant.Generation}})
 	v.Invalid = err != nil
 	return v, nil
 }
 func (b *TelegramBridge) telegramAI(ctx context.Context, in bridgeapi.Request) (out bridgeapi.Result, e error) {
 	link, e := b.bindingForTelegram(ctx, in.TelegramID)
-	if e != nil || !bridgeapi.AIAllowed(link.UserID) {
+	if errors.Is(e, ErrNotFound) {
 		return out, nil
 	}
+	if e != nil {
+		return out, e
+	}
+	allowed := bridgeapi.AIAllowed(link.UserID)
 	db := b.store.db.WithContext(ctx)
-	var grant aiGrant
-	if db.Where("user_id=? AND telegram_id=? AND binding_generation=?", link.UserID, in.TelegramID, link.Generation).Take(&grant).Error != nil {
-		return out, nil
+	if in.AI == nil {
+		return out, ErrConflict
 	}
 	q := *in.AI
+	if !allowed && q.Op != "status" && q.Op != "revoke" {
+		return out, nil
+	}
+	if q.Op == "offer" || q.Op == "accept" || q.Op == "decline" {
+		return b.walletConsent(ctx, link, q)
+	}
+	var grant aiGrant
+	if err := db.Where("user_id=? AND telegram_id=? AND binding_generation=?", link.UserID, in.TelegramID, link.Generation).Take(&grant).Error; err != nil {
+		if !errors.Is(err, gorm.ErrRecordNotFound) {
+			return out, err
+		}
+		if q.Op == "catalog" && q.Generation == "" {
+			return bridgeapi.Result{Bound: true, BindingGeneration: tokenDigest(link.Generation), AI: &bridgeapi.AIResult{}}, nil
+		}
+		return out, nil
+	}
 	if q.Generation != "" && q.Generation != grant.Generation {
 		return out, ErrConflict
+	}
+	if !allowed && q.Op == "status" {
+		return bridgeapi.Result{Bound: true, BindingGeneration: grant.Generation, AI: &bridgeapi.AIResult{Key: &bridgeapi.AIKey{Disabled: "disabled"}}}, nil
 	}
 	if q.Op == "revoke" {
 		if q.Generation != grant.Generation {
 			return out, ErrConflict
 		}
-		return out, db.Where("user_id=? AND generation=?", link.UserID, grant.Generation).Delete(&aiGrant{}).Error
+		if b.cfg.AdmitWrite != nil {
+			if err := b.cfg.AdmitWrite(); err != nil {
+				return out, err
+			}
+		}
+		return bridgeapi.Result{Bound: true, BindingGeneration: grant.Generation, AI: &bridgeapi.AIResult{}}, db.Transaction(func(tx *gorm.DB) error { return b.clearGrant(ctx, tx, link.UserID, grant.Generation) })
 	}
+	if !q.Valid() {
+		return out, ErrConflict
+	}
+	q.Generation = grant.Generation
 	meta, e := b.aiAction(ctx, bridgeapi.AIMain{UserID: link.UserID, TokenID: grant.TokenID, Hash: grant.KeyHash, Input: q})
 	if e != nil {
 		return out, e

@@ -13,6 +13,7 @@ import (
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/model"
 	b "github.com/QuantumNous/new-api/support/bridgeapi"
+	"github.com/stretchr/testify/require"
 	"gorm.io/driver/mysql"
 	"gorm.io/gorm"
 	"gorm.io/gorm/logger"
@@ -44,6 +45,10 @@ func TestS90IsolatedMySQL(t *testing.T) {
 	if err := db.AutoMigrate(&model.User{}, &model.Token{}, &model.ZTAPIClientTrial{}); err != nil {
 		t.Fatal(err)
 	}
+	// This fixture verifies direct database state across separate connections.
+	oldRedis := common.RedisEnabled
+	common.RedisEnabled = false
+	t.Cleanup(func() { common.RedisEnabled = oldRedis })
 	old := model.DB
 	model.DB = db
 	defer func() { model.DB = old }()
@@ -81,5 +86,37 @@ func TestS90IsolatedMySQL(t *testing.T) {
 		}
 		check(step.want)
 	}
+	ctx := context.Background()
+	gen := strings.Repeat("b", 64)
+	actor, e := model.OpenTelegramWallet(ctx, &u, gen, []string{"zt-example"})
+	require.NoError(t, e)
+	req.AI = &b.AIMain{UserID: u.Id, TokenID: actor.Id, Hash: actor.KeyHash, Input: b.AIInput{Op: "status", Generation: gen}}
+	check("ok")
+	require.Empty(t, actor.KeyCiphertext)
+	_, e = model.ValidateUserToken(actor.KeyHash)
+	require.Error(t, e)
+	_, e = model.GetTokenByIds(actor.Id, u.Id)
+	require.Error(t, e)
+	list, e := model.GetAllUserTokens(u.Id, 0, 20)
+	require.NoError(t, e)
+	require.Len(t, list, 1)
+	require.Equal(t, k.Id, list[0].Id)
+	require.NoError(t, other.Model(&model.User{}).Where("id=?", u.Id).Update("group", "changed").Error)
+	check("unavailable")
+	require.NoError(t, other.Model(&model.User{}).Where("id=?", u.Id).Update("group", "default").Error)
+	check("ok")
+	require.Error(t, model.CloseTelegramWallet(ctx, u.Id, actor.Id, strings.Repeat("a", 64)))
+	check("ok")
+	req.AI.Input.Op = "wallet_close"
+	for i := 0; i < 2; i++ {
+		require.Equal(t, "ok", runTelegramAI(ctx, req, nil).State)
+	}
+	req.AI.Input.Op = "status"
+	check("unavailable")
+	var persisted model.Token
+	require.NoError(t, other.First(&persisted, actor.Id).Error)
+	require.Equal(t, common.TokenStatusDisabled, persisted.Status)
+	require.Zero(t, persisted.UsedQuota)
+	t.Log("R2: private accounting identity, public bearer denied, scope change denied, wrong grant refused, disable acknowledged twice, second connection observes disabled")
 	t.Logf("strict MySQL %s: independent connection IP restriction and hash rotation rejected", version)
 }

@@ -32,6 +32,17 @@ func OfflineGrant(db *gorm.DB, rt http.RoundTripper, secret, bridge []byte, uid,
 	if e = db.Create(&telegramBinding{UserID: uid, TelegramID: 99, Generation: gen, BoundAt: time.Now()}).Error; e != nil {
 		return nil, e
 	}
+	if token == 0 {
+		call := func(q b.AIInput) (b.Result, error) {
+			return svc.Execute(context.Background(), b.Request{Action: b.AI, TelegramID: 99, AI: &q, IdempotencyKey: "tg-ai:v1:" + q.Task})
+		}
+		offer, err := call(b.AIInput{Op: "offer"})
+		if err != nil || offer.AI == nil || offer.AI.Consent == "" {
+			return nil, ErrConflict
+		}
+		_, err = call(b.AIInput{Op: "accept", Task: tokenDigest(offer.AI.Consent)})
+		return svc, err
+	}
 	_, e = svc.aiWeb(context.Background(), uid, aiWebInput{Action: "bind", Binding: tokenDigest(gen), TokenID: token, ID: "offline-only-request"})
 	return svc, e
 }

@@ -59,6 +59,7 @@ func ztapiPublicationSnapshotFromRuntime(publication model.ZTAPIRuntimePublicati
 		guardID = publication.SnapshotID
 	}
 	return (&relaycommon.ZTAPIPublicationSnapshot{
+		CatalogSnapshotID:           publication.SnapshotID,
 		GuardSnapshotID:             guardID,
 		PricePolicy:                 publication.PricePolicy,
 		PublicationID:               publication.ModelConfigID,
@@ -286,6 +287,10 @@ func Distribute() func(c *gin.Context) {
 				publicationSnapshot.AuthorizedGroup = usingGroup
 				relaycommon.SetZTAPIPublicationSnapshot(c, publicationSnapshot)
 			}
+		}
+		if s, private := relaycommon.TelegramWalletFrom(c.Request.Context()); private && (publicationSnapshot == nil || publicationSnapshot.PublicName != s.Model || fmt.Sprintf("ztapi-snapshot-%d", publicationSnapshot.CatalogSnapshotID) != s.Price) {
+			abortWithOpenAiMessage(c, http.StatusConflict, "Telegram quote expired")
+			return
 		}
 		if imageEditBodySize > ztapiLegacyImageEditBodyLimit && !hasZTAPIYunxinMultiRefPublication(publicationSnapshot) {
 			abortZTAPIYunxinImageEdit(c, http.StatusRequestEntityTooLarge, "This image edit model accepts request bodies up to 32 MiB.")

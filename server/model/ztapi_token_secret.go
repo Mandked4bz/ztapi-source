@@ -97,7 +97,7 @@ func RegenerateTokenKey(id int, userId int, keyHash string, keyPrefix string, ke
 	var previousHash string
 	err := DB.Transaction(func(tx *gorm.DB) error {
 		var token Token
-		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).
+		if err := publicTokens(tx).Clauses(clause.Locking{Strength: "UPDATE"}).
 			Select("id", "key_hash").
 			Where("id = ? AND user_id = ?", id, userId).
 			First(&token).Error; err != nil {

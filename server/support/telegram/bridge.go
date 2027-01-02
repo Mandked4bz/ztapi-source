@@ -64,7 +64,7 @@ func (c *BridgeClient) Execute(ctx context.Context, request bridgeapi.Request) (
 	limit, reply := 16384, 65536
 	switch request.Action {
 	case bridgeapi.AI:
-		if !bridgeapi.AIEnabled() || request.AI == nil || !request.AI.Valid() {
+		if !request.AI.AllowedOnBridge() {
 			return result, errors.New("AI disabled")
 		}
 		limit, reply = bridgeapi.MaxAIMediaActionBody, bridgeapi.MaxAIReply

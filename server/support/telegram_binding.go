@@ -80,6 +80,7 @@ type bridgeNonce struct {
 func (bridgeNonce) TableName() string { return "support_telegram_bridge_nonces" }
 
 type BindingInput struct {
+	EnableAI       bool   `json:"enable_ai,omitempty"`
 	Action         string `json:"action"`
 	IdempotencyKey string `json:"idempotency_key"`
 	ChallengeID    string `json:"challenge_id,omitempty"`
@@ -93,6 +94,7 @@ type PendingBindingView struct {
 	ExpiresAt   time.Time `json:"expires_at"`
 }
 type BindingView struct {
+	AIGranted   bool                `json:"ai_granted,omitempty"`
 	AIEnabled   bool                `json:"ai_enabled,omitempty"`
 	Enabled     bool                `json:"enabled"`
 	Bound       bool                `json:"bound"`
@@ -115,7 +117,7 @@ func NewTelegramBridge(store *Store, source Source, cfg TelegramBridgeConfig) (*
 		cfg.Now = time.Now
 	}
 	cfg.Secret = append([]byte(nil), cfg.Secret...)
-	if err := store.db.AutoMigrate(&bindingChallenge{}, &telegramBinding{}, &bindingAction{}, &bridgeNonce{}, &ticketNotification{}, &aiGrant{}, &aiChange{}); err != nil {
+	if err := store.db.AutoMigrate(&bindingChallenge{}, &telegramBinding{}, &bindingAction{}, &bridgeNonce{}, &ticketNotification{}, &aiGrant{}, &aiChange{}, &walletOffer{}); err != nil {
 		return nil, err
 	}
 	return &TelegramBridge{store: store, source: source, cfg: cfg}, nil
@@ -153,6 +155,11 @@ func (b *TelegramBridge) bindingView(ctx context.Context, user int) (BindingView
 	var link telegramBinding
 	err := b.store.db.WithContext(ctx).Where("user_id = ?", user).Take(&link).Error
 	if err == nil {
+		var count int64
+		if err := b.store.db.WithContext(ctx).Model(&aiGrant{}).Where("user_id=? AND telegram_id=? AND binding_generation=?", user, link.TelegramID, link.Generation).Count(&count).Error; err != nil {
+			return view, err
+		}
+		view.AIGranted = count == 1
 		view.Bound = true
 		view.TelegramID = link.TelegramID
 		view.Username = link.Username
@@ -204,6 +211,12 @@ func (b *TelegramBridge) UpdateBinding(ctx context.Context, user int, in Binding
 	now := b.now()
 	auditID := keyFor(user, "telegram_binding_action", in.IdempotencyKey)
 	hash := keyFor(user, in.Action, in.ChallengeID)
+	if in.EnableAI {
+		if in.Action != "confirm" || !bridgeapi.AIAllowed(user) || b.cfg.Actions == nil {
+			return BindingView{}, ErrConflict
+		}
+		hash = keyFor(user, "confirm-wallet-v2", in.ChallengeID)
+	}
 	var created bindingChallenge
 	freshCreate := false
 	err := b.store.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
@@ -268,6 +281,11 @@ func (b *TelegramBridge) UpdateBinding(ctx context.Context, user int, in Binding
 			if e := tx.Create(&link).Error; e != nil {
 				return e
 			}
+			if in.EnableAI {
+				if err := b.enableWallet(ctx, tx, link, "website"); err != nil {
+					return err
+				}
+			}
 			if e := tx.Model(&c).Update("state", "confirmed").Error; e != nil {
 				return e
 			}
@@ -281,7 +299,7 @@ func (b *TelegramBridge) UpdateBinding(ctx context.Context, user int, in Binding
 				return e
 			}
 		case "unbind":
-			if e := tx.Where("user_id = ?", user).Delete(&aiGrant{}).Error; e != nil {
+			if e := b.clearGrant(ctx, tx, user, ""); e != nil {
 				return e
 			}
 			if e := tx.Where("user_id = ?", user).Delete(&telegramBinding{}).Error; e != nil {

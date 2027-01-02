@@ -176,7 +176,8 @@ func TestS90R1Buttons(t *testing.T) {
 		w.handleAI(ctx, aiJob{Sender: 99, Command: "support"})
 		msg := click(nav)
 		if nav == "key" {
-			require.Contains(t, msg, "private-fixture")
+			require.NotContains(t, msg, "private-fixture")
+			require.Contains(t, msg, "付费 AI 已开启")
 		} else {
 			require.Contains(t, msg, "选择模型")
 		}

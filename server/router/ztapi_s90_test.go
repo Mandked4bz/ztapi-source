@@ -35,7 +35,9 @@ import (
 	"time"
 )
 
-func TestS90Original(t *testing.T) {
+func TestS90Original(t *testing.T) { s90Flow(t, false) }
+func TestS90Wallet(t *testing.T)   { s90Flow(t, true) }
+func s90Flow(t *testing.T, wallet bool) {
 	port, e := strconv.Atoi(os.Getenv("S90_ISOLATED_REDIS_PORT"))
 	require.NoError(t, e)
 	require.Greater(t, port, 1024)
@@ -68,7 +70,7 @@ func TestS90Original(t *testing.T) {
 				require.NoError(t, err)
 				require.NoError(t, db.Model(&token).Update("key_ciphertext", enc).Error)
 				prev := common.RDB
-				common.RDB = redis.NewClient(&redis.Options{Addr: fmt.Sprintf("127.0.0.1:%d", port), DB: 1 + 2*map[string]int{"nano-banana-3": 0, "nano-banana-2": 1, "nano-banana-pro": 2}[source] + map[bool]int{true: 1}[edit]})
+				common.RDB = redis.NewClient(&redis.Options{Addr: fmt.Sprintf("127.0.0.1:%d", port), DB: map[bool]int{true: 7, false: 1}[wallet] + 2*map[string]int{"nano-banana-3": 0, "nano-banana-2": 1, "nano-banana-pro": 2}[source] + map[bool]int{true: 1}[edit]})
 				common.RedisEnabled = true
 				t.Cleanup(func() { common.RDB.Close(); common.RDB = prev })
 				w, h := 768, 1376
@@ -178,7 +180,53 @@ func TestS90Original(t *testing.T) {
 					}
 					return rec.Result(), nil
 				})
-				svc, err = support.OfflineGrant(isolated(), rt, sec, other, user.Id, token.Id)
+				grantID := token.Id
+				if wallet {
+					grantID = 0
+					if source == "nano-banana-3" && !edit {
+						extra := ch
+						extra.Id = 15
+						extra.Models = "gemini-4-hydrogen"
+						require.NoError(t, db.Create(&extra).Error)
+						require.NoError(t, db.Create(&model.Ability{Group: "default", Model: extra.Models, ChannelId: 15, Enabled: true, Weight: 1}).Error)
+						require.NoError(t, model.SeedOfflineGemini(db, extra.Models))
+						model.InvalidateZTAPIAliasCache()
+					}
+				}
+				svc, err = support.OfflineGrant(isolated(), rt, sec, other, user.Id, grantID)
+				require.NoError(t, err)
+				if wallet {
+					token = model.Token{}
+					require.NoError(t, db.Where("key_hash LIKE ?", "tg2:%").Take(&token).Error)
+					require.Empty(t, token.KeyCiphertext)
+					require.True(t, token.ModelLimitsEnabled)
+					require.Equal(t, user.Id, token.UserId)
+					require.True(t, token.GetModelLimitsMap()["zt-"+source])
+					// A public header carrying an internal marker cannot create a process-local scope.
+					for _, credential := range []string{"", token.KeyHash} {
+						req := httptest.NewRequest("POST", "/v1/images/generations", strings.NewReader(`{"model":"zt-`+source+`"}`))
+						req.Header.Set("Content-Type", "application/json")
+						req.Header.Set("X-Request-ID", "synthetic")
+						req.Header.Set("X-ZTAPI-AI", "telegram_ai_v1")
+						if credential != "" {
+							req.Header.Set("Authorization", "Bearer "+credential)
+						}
+						rec := httptest.NewRecorder()
+						g.ServeHTTP(rec, req)
+						require.Equal(t, http.StatusUnauthorized, rec.Code)
+					}
+					require.Zero(t, calls)
+					n, err := model.CountUserTokens(user.Id)
+					require.NoError(t, err)
+					require.Equal(t, int64(1), n)
+					_, err = model.GetTokenByIds(token.Id, user.Id)
+					require.Error(t, err)
+					require.Error(t, model.RegenerateTokenKey(token.Id, user.Id, "fake", "fake", "fake"))
+					require.Error(t, model.DeleteTokenById(token.Id, user.Id))
+					num, err := model.BatchDeleteTokens([]int{token.Id}, user.Id)
+					require.NoError(t, err)
+					require.Zero(t, num)
+				}
 				require.NoError(t, err)
 				dir := t.TempDir()
 				require.NoError(t, os.Chmod(dir, 0700))
@@ -215,6 +263,8 @@ func TestS90Original(t *testing.T) {
 				var n int64
 				require.NoError(t, db.Model(&model.ZTAPIRequestSettlement{}).Where("status='settled'").Count(&n).Error)
 				require.Equal(t, int64(1), n)
+				require.NoError(t, db.Model(&model.ZTAPIRequestSettlement{}).Where("token_id=?", token.Id).Count(&n).Error)
+				require.Equal(t, int64(1), n)
 				var sumDelta int64
 				require.NoError(t, db.Model(&model.BalanceLedger{}).Select("SUM(delta)").Scan(&sumDelta).Error)
 				require.Equal(t, -charged, sumDelta)
@@ -228,10 +278,12 @@ func TestS90Original(t *testing.T) {
 				src := "gemini-4-hydrogen"
 				ch.Id = 15
 				ch.Models = src
-				require.NoError(t, db.Create(&ch).Error)
-				require.NoError(t, db.Create(&model.Ability{Group: "default", Model: src, ChannelId: 15, Enabled: true, Weight: 1}).Error)
-				require.NoError(t, model.SeedOfflineGemini(db, src))
-				model.InvalidateZTAPIAliasCache()
+				if !wallet {
+					require.NoError(t, db.Create(&ch).Error)
+					require.NoError(t, db.Create(&model.Ability{Group: "default", Model: src, ChannelId: 15, Enabled: true, Weight: 1}).Error)
+					require.NoError(t, model.SeedOfflineGemini(db, src))
+					model.InvalidateZTAPIAliasCache()
+				}
 				chat := 0
 				up.Transport = ztapiImageOfflineTransport(func(r *http.Request) (*http.Response, error) {
 					chat++

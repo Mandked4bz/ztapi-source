@@ -160,20 +160,45 @@ type aiHandoff struct {
 
 func runTelegramAI(ctx context.Context, in b.ActionRequest, gateway http.Handler) b.ActionResult {
 	deny := b.ActionResult{State: "unavailable"}
-	if !in.Valid() || in.AI == nil || !b.AIAllowed(in.AI.UserID) {
+	if !in.Valid() || in.AI == nil {
 		return deny
 	}
 	a := in.AI
 	q := a.Input
+	if q.Op == "wallet_close" {
+		if a.TokenID <= 0 || len(q.Generation) != 64 || a.Hash != model.TelegramWalletHash(a.UserID, q.Generation) {
+			return deny
+		}
+		if model.CloseTelegramWallet(ctx, a.UserID, a.TokenID, q.Generation) != nil {
+			return deny
+		}
+		return b.ActionResult{State: "ok", AI: &b.AIResult{}}
+	}
+	if !b.AIAllowed(a.UserID) {
+		return deny
+	}
 	u, e := model.GetUserById(a.UserID, false)
 	if e != nil || u.Status != common.UserStatusEnabled || model.CheckZTAPIClientTrial(a.UserID, false, "", false) != nil {
 		return deny
 	}
 	out := &b.AIResult{Balance: int64(u.Quota)}
 	ok := b.ActionResult{State: "ok", AI: out}
+	if q.Op == "wallet_open" && len(q.Generation) == 64 && a.TokenID == 0 && a.Hash == "" {
+		var ids []string
+		for _, m := range aiCatalog(ctx, u, &model.Token{Group: u.Group}) {
+			ids = append(ids, m.ID)
+		}
+		t, err := model.OpenTelegramWallet(ctx, u, q.Generation, ids)
+		if err != nil {
+			return deny
+		}
+		out.Key = &b.AIKey{ID: t.Id}
+		out.Hash = t.KeyHash
+		return ok
+	}
 	if q.Op == "list" {
 		var tokens []model.Token
-		if model.DB.WithContext(ctx).Where("user_id=? AND workbench_only=?", a.UserID, false).Order("id desc").Limit(200).Find(&tokens).Error != nil {
+		if model.DB.WithContext(ctx).Where("user_id=? AND workbench_only=? AND key_hash NOT LIKE ?", a.UserID, false, model.TelegramWalletPrefix+"%").Order("id desc").Limit(200).Find(&tokens).Error != nil {
 			return deny
 		}
 		out.Keys = []b.AIKey{}
@@ -185,11 +210,26 @@ func runTelegramAI(ctx context.Context, in b.ActionRequest, gateway http.Handler
 	if a.TokenID <= 0 {
 		return deny
 	}
-	t, e := model.GetTokenByIds(a.TokenID, a.UserID)
+	wallet := strings.HasPrefix(a.Hash, model.TelegramWalletPrefix)
+	var t *model.Token
+	if wallet {
+		if !q.Valid() || a.Hash != model.TelegramWalletHash(a.UserID, q.Generation) {
+			return deny
+		}
+		t, e = model.TelegramWallet(ctx, a.UserID, a.TokenID, q.Generation)
+		if e != nil || t.Group != u.Group {
+			return deny
+		}
+	} else {
+		t, e = model.GetTokenByIds(a.TokenID, a.UserID)
+	}
 	if e != nil || t.UserId != a.UserID {
 		return deny
 	}
 	k := keyInfo(t)
+	if wallet {
+		k = b.AIKey{ID: t.Id, Name: "Telegram AI"}
+	}
 	if k.Disabled != "" || len(aiGroups(u, t)) == 0 {
 		return deny
 	}
@@ -247,7 +287,7 @@ func runTelegramAI(ctx context.Context, in b.ActionRequest, gateway http.Handler
 		// A receipt without payload is not permission to regenerate.
 		return ok
 	}
-	if q.Op != "invoke" || strings.TrimSpace(q.Text) == "" || b.Credential(q.Text) {
+	if u.Quota <= 0 || q.Op != "invoke" || strings.TrimSpace(q.Text) == "" || b.Credential(q.Text) {
 		return deny
 	}
 	for _, turn := range q.History {
@@ -269,12 +309,20 @@ func runTelegramAI(ctx context.Context, in b.ActionRequest, gateway http.Handler
 	if err != nil {
 		return deny
 	}
-	raw, e := model.DecryptZTAPITokenKey(t.KeyCiphertext)
-	if e != nil || !common.IsValidZTAPIKey(raw) || common.HashZTAPIKey(raw) != t.KeyHash {
-		return deny
+	if !wallet {
+		raw, err := model.DecryptZTAPITokenKey(t.KeyCiphertext)
+		if err != nil || !common.IsValidZTAPIKey(raw) || common.HashZTAPIKey(raw) != t.KeyHash {
+			return deny
+		}
+		request.Header.Set("Authorization", "Bearer "+raw)
+		defer request.Header.Del("Authorization")
 	}
 	// Stable request identity also fences past jobs when a Redis entry expires.
 	taskCtx, rid := relaycommon.WithTelegramTask(request.Context(), sha256.Sum256([]byte(key)))
+	if wallet {
+		price, _, _ := strings.Cut(q.Version, ":")
+		taskCtx = relaycommon.WithTelegramWallet(taskCtx, relaycommon.TelegramWalletScope{UID: u.Id, TokenID: t.Id, Generation: q.Generation, Path: request.URL.Path, Model: q.Model, Price: price, RequestID: rid})
+	}
 	request = request.WithContext(taskCtx)
 	var n int64
 	if model.DB.WithContext(ctx).Model(&model.ZTAPIRequestSettlement{}).Where("request_id=?", rid).Count(&n).Error != nil || n != 0 {
@@ -285,8 +333,7 @@ func runTelegramAI(ctx context.Context, in b.ActionRequest, gateway http.Handler
 		return deny
 	}
 	request.Header.Set("X-Request-ID", rid)
-	request.Header.Set("Authorization", "Bearer "+raw)
-	defer request.Header.Del("Authorization")
+
 	rec := httptest.NewRecorder()
 	gateway.ServeHTTP(rec, request)
 	var receipt model.ZTAPIRequestSettlement

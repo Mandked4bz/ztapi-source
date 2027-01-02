@@ -72,6 +72,7 @@ type AIMain struct {
 	Input           AIInput
 }
 type AIResult struct {
+	Consent               string `json:",omitempty"`
 	Keys                  []AIKey
 	Key                   *AIKey
 	Hash                  string `json:",omitempty"`
@@ -84,9 +85,21 @@ type AIResult struct {
 
 var aiID = regexp.MustCompile("^[0-9a-f]{64}$")
 
+// Only these two private operations survive an inference shutdown.
+func (a *AIInput) AllowedOnBridge() bool {
+	return a != nil && a.Valid() && (AIEnabled() || a.Op == "status" || a.Op == "revoke")
+}
+
 func (a AIInput) Valid() bool {
 	switch a.Op {
-	case "status", "revoke", "catalog":
+	case "offer", "accept", "decline":
+		if a.Op == "offer" && a.Task != "" || a.Op != "offer" && !aiID.MatchString(a.Task) {
+			return false
+		}
+		return a.Generation == "" && a.Model == "" && a.Text == "" && a.Version == "" && a.Quality == "" && a.Size == "" && len(a.Media) == 0 && len(a.History) == 0
+	case "status", "revoke":
+		return (aiID.MatchString(a.Generation) || a.Op == "status" && a.Generation == "") && a.Task == "" && a.Model == "" && a.Version == "" && a.Text == "" && a.Size == "" && a.Quality == "" && len(a.Media) == 0 && len(a.History) == 0
+	case "catalog":
 		return true
 	case "ack":
 		return aiID.MatchString(a.Task) && aiID.MatchString(a.Generation) && a.Model == "" && a.Text == "" && a.Version == "" && a.Quality == "" && a.Size == "" && len(a.Media) == 0 && len(a.History) == 0

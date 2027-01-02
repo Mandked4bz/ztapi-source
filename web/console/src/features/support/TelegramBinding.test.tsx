@@ -5,7 +5,7 @@ import { TelegramBinding } from './TelegramBinding';
 
 vi.mock('../../api/support', async (original) => ({
   ...await original<typeof import('../../api/support')>(),
-  supportApi: { telegramKey: vi.fn(), changeTelegramKey: vi.fn(), telegramBinding: vi.fn(), updateTelegramBinding: vi.fn() },
+  supportApi: { telegramKey: vi.fn(), revokeTelegramAI: vi.fn(), telegramBinding: vi.fn(), updateTelegramBinding: vi.fn() },
 }));
 const pending = () => ({ id: 'challenge-1', claimed: false, expires_at: new Date(Date.now() + 300_000).toISOString() });
 const claimed = () => ({ ...pending(), claimed: true, telegram_id: 987654321, username: 'fixture_z', display_name: '合成用户' });
@@ -172,21 +172,60 @@ describe('Telegram binding consent boundary', () => {
     expect(screen.queryByText('已绑定')).not.toBeInTheDocument();
   });
 });
-it('authorizes only linked, eligible own key IDs and revokes without sending a secret', async () => {
-  read.mockResolvedValue({ ...bound, ai_enabled: true });
-  const key = { ID: 11, Prefix: 'ab', Name: 'Test key', Disabled: '', Quota: 10000,
-    Unlimited: false, Copyable: true, Expires: -1, Limits: 'example' };
-  const view = { binding: 'a'.repeat(64), current: 0, invalid: false, keys: [key, { ...key, ID: 12, Disabled: 'ip' }] };
-  vi.mocked(supportApi.telegramKey).mockResolvedValue(view);
-  const change = vi.mocked(supportApi.changeTelegramKey).mockResolvedValueOnce({ ...view, current: 11 }).mockResolvedValue(view);
+it.each([false, true])('keeps paid AI optional at binding (opt in: %s)', async enable => {
+  read.mockResolvedValue({ ...unbound, ai_enabled: true, pending: claimed() });
+  mutate.mockResolvedValue({ ...bound, ai_enabled: true });
+  vi.mocked(supportApi.telegramKey).mockResolvedValue({ binding: 'a'.repeat(64), current: enable ? 11 : 0, invalid: false });
   render(<TelegramBinding />);
-  const picker = await screen.findByLabelText('API Key');
-  expect(screen.getByText(/已限制 IP/).hasAttribute('disabled')).toBe(true);
-  fireEvent.change(picker, { target: { value: '11' } });
-  fireEvent.click(screen.getByText('授权给当前 Telegram 使用'));
+  const option = await screen.findByLabelText(/可选：开启/);
+  expect(option).not.toBeChecked();
+  if (enable) fireEvent.click(option);
+  expect(screen.getByText('确认绑定')).toBeDisabled();
+  fireEvent.click(screen.getByLabelText(/我确认这是/));
+  fireEvent.click(screen.getByLabelText(/同意接收/));
+  fireEvent.click(screen.getByText('确认绑定'));
   await flush();
-  expect(change).toHaveBeenCalledWith(view.binding, 11);
-  fireEvent.click(screen.getByText('撤销机器人 Key 授权'));
+  expect(mutate).toHaveBeenCalledTimes(1);
+  expect(mutate.mock.calls[0][0].enable_ai).toBe(enable || undefined);
+  expect(screen.queryByRole('combobox')).toBeNull();
+  expect(screen.getByText(enable ? /已开启。/ : /未开启。/)).toBeInTheDocument();
+});
+
+it('does not expose any existing key, even in an old response; revokes only the displayed grant', async () => {
+  read.mockResolvedValue({ ...bound, ai_enabled: true });
+  const view = { binding: 'a'.repeat(64), current: 11, invalid: false, keys: [{ ID: 11, Name: 'private-key-name' }] };
+  vi.mocked(supportApi.telegramKey).mockResolvedValue(view);
+  const revoke = vi.mocked(supportApi.revokeTelegramAI).mockResolvedValue({ ...view, current: 0 });
+  render(<TelegramBinding />);
+  const close = await screen.findByText('关闭付费 AI');
+  expect(screen.queryByText(/private-key-name|API Key/)).toBeNull();
+  expect(screen.queryByRole('combobox')).toBeNull();
+  fireEvent.click(close);
   await flush();
-  expect(change).toHaveBeenCalledWith(view.binding, 0);
+  expect(revoke).toHaveBeenCalledWith(view.binding);
+  expect(screen.getByText(/未开启。/)).toBeInTheDocument();
+});
+
+it('keeps shutdown revocation visible without offering a new paid grant', async () => {
+  read.mockResolvedValue({ ...bound, ai_enabled: false, ai_granted: true });
+  const prior = { binding: 'c'.repeat(64), current: 9, invalid: true };
+  vi.mocked(supportApi.telegramKey).mockResolvedValue(prior);
+  const close = vi.mocked(supportApi.revokeTelegramAI).mockResolvedValue({ ...prior, current: 0, invalid: false });
+  render(<TelegramBinding />);
+  await screen.findByText('授权已不可用，可在此撤销。');
+  expect(screen.queryByLabelText(/可选：开启/)).toBeNull();
+  expect(screen.getByText('解除绑定')).toBeEnabled();
+  fireEvent.click(screen.getByText('关闭付费 AI'));
+  await flush();
+  expect(close).toHaveBeenCalledWith(prior.binding);
+  expect(screen.queryByText('关闭付费 AI')).toBeNull();
+  expect(screen.getByText('解除绑定')).toBeEnabled();
+});
+
+it('keeps the paid opt-in hidden on a new binding outside rollout', async () => {
+  read.mockResolvedValue({ ...unbound, ai_enabled: false, pending: claimed() });
+  render(<TelegramBinding />);
+  await screen.findByLabelText(/我确认这是/);
+  expect(screen.queryByLabelText(/可选：开启/)).toBeNull();
+  expect(supportApi.telegramKey).not.toHaveBeenCalled();
 });

@@ -21,9 +21,10 @@ import (
 )
 
 type Client struct {
-	token string
-	botID int64
-	http  *http.Client
+	manageAI bool
+	token    string
+	botID    int64
+	http     *http.Client
 }
 
 var tokenPattern = regexp.MustCompile(`^([0-9]{5,20}):[A-Za-z0-9_-]{20,128}$`)
@@ -179,7 +180,7 @@ func (c *Client) GetUpdates(ctx context.Context, offset int64) ([]Update, error)
 		return nil, &APIError{}
 	}
 	updates := []string{"message", "my_chat_member"}
-	if bridgeapi.AIEnabled() {
+	if bridgeapi.AIEnabled() || c.manageAI {
 		updates = append(updates, "callback_query")
 	}
 	var result []Update

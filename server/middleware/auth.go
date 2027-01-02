@@ -3,6 +3,8 @@ package middleware
 import (
 	"errors"
 	"fmt"
+	relaycommon "github.com/QuantumNous/new-api/relay/common"
+	"github.com/QuantumNous/new-api/support/bridgeapi"
 	"net"
 	"net/http"
 	"strconv"
@@ -691,14 +693,29 @@ func scrubZTAPICredentialSources(request *http.Request) {
 
 func TokenAuth() func(c *gin.Context) {
 	return func(c *gin.Context) {
-		strictCredential, ok := extractZTAPICredential(c)
-		if !ok {
-			abortWithOpenAiMessage(c, http.StatusUnauthorized,
-				common.TranslateMessage(c, i18n.MsgTokenInvalid))
-			return
+		var token *model.Token
+		var err error
+		if scope, internal := relaycommon.TelegramWalletFrom(c.Request.Context()); internal {
+			req := c.Request
+			if !scope.MatchesTask(req.Context()) || !bridgeapi.AIAllowed(scope.UID) || req.Method != "POST" ||
+				(scope.Path != "/v1/chat/completions" && scope.Path != "/v1/images/generations" && scope.Path != "/v1/images/edits") ||
+				req.URL.Path != scope.Path || req.URL.EscapedPath() != scope.Path || c.FullPath() != scope.Path || req.URL.RawQuery != "" || req.Header.Get("Authorization") != "" {
+				abortWithOpenAiMessage(c, http.StatusUnauthorized, "invalid private scope")
+				return
+			}
+			token, err = model.TelegramWallet(req.Context(), scope.UID, scope.TokenID, scope.Generation)
+			if err != nil || !token.GetModelLimitsMap()[scope.Model] {
+				abortWithOpenAiMessage(c, http.StatusUnauthorized, "private grant unavailable")
+				return
+			}
+		} else {
+			strictCredential, ok := extractZTAPICredential(c)
+			if !ok {
+				abortWithOpenAiMessage(c, http.StatusUnauthorized, common.TranslateMessage(c, i18n.MsgTokenInvalid))
+				return
+			}
+			token, err = model.ValidateUserToken(strictCredential)
 		}
-
-		token, err := model.ValidateUserToken(strictCredential)
 		if token != nil {
 			id := c.GetInt("id")
 			if id == 0 {
@@ -756,6 +773,10 @@ func TokenAuth() func(c *gin.Context) {
 		userCache.WriteContext(c)
 
 		userGroup := userCache.Group
+		if _, internal := relaycommon.TelegramWalletFrom(c.Request.Context()); internal && userGroup != token.Group {
+			abortWithOpenAiMessage(c, http.StatusForbidden, "account group changed")
+			return
+		}
 		tokenGroup := token.Group
 		if tokenGroup != "" {
 			// check common.UserUsableGroups[userGroup]

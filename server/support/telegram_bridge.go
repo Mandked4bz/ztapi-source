@@ -110,7 +110,7 @@ func (b *TelegramBridge) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 func validBridgeRequest(in bridgeapi.Request) bool {
 	if in.Action == bridgeapi.AI {
-		return bridgeapi.AIEnabled() && in.TelegramID > 0 && in.AI != nil && in.AI.Valid() && in.IdempotencyKey == "tg-ai:v1:"+in.AI.Task && in == (bridgeapi.Request{Action: in.Action, TelegramID: in.TelegramID, AI: in.AI, IdempotencyKey: in.IdempotencyKey})
+		return in.TelegramID > 0 && in.AI.AllowedOnBridge() && in.IdempotencyKey == "tg-ai:v1:"+in.AI.Task && in == (bridgeapi.Request{Action: in.Action, TelegramID: in.TelegramID, AI: in.AI, IdempotencyKey: in.IdempotencyKey})
 	}
 	if in.AI != nil {
 		return false

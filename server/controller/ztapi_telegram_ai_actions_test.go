@@ -9,7 +9,9 @@ import (
 	"github.com/QuantumNous/new-api/model"
 	b "github.com/QuantumNous/new-api/support/bridgeapi"
 	"github.com/QuantumNous/new-api/types"
+	"github.com/glebarez/sqlite"
 	"github.com/stretchr/testify/require"
+	"gorm.io/gorm"
 	"image"
 	"image/png"
 	"os"
@@ -163,4 +165,59 @@ func TestS90Archived45(t *testing.T) {
 	require.Len(t, seen, 45)
 	require.Equal(t, 24, vision)
 	require.Equal(t, 15, text)
+}
+
+func TestS90R21CloseOnly(t *testing.T) {
+	db, e := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
+	require.NoError(t, e)
+	pool, e := db.DB()
+	require.NoError(t, e)
+	pool.SetMaxOpenConns(1)
+	old := model.DB
+	model.DB = db
+	t.Cleanup(func() { model.DB = old; pool.Close() })
+	require.NoError(t, db.AutoMigrate(&model.Token{}))
+	for _, removed := range []bool{true, false} {
+		t.Run(fmt.Sprintf("removed=%t", removed), func(t *testing.T) {
+			ctx := context.Background()
+			t.Setenv("TELEGRAM_AI_ENABLED", "true")
+			t.Setenv("TELEGRAM_AI_ALLOW_UIDS", "8")
+			gen := fmt.Sprintf("%064d", 1)
+			if removed {
+				gen = fmt.Sprintf("%064d", 2)
+			}
+			token, e := model.OpenTelegramWallet(ctx, &model.User{Id: 8, Group: "default"}, gen, []string{"zt-example"})
+			require.NoError(t, e)
+			if removed {
+				t.Setenv("TELEGRAM_AI_ALLOW_UIDS", "107")
+			} else {
+				t.Setenv("TELEGRAM_AI_ENABLED", "false")
+			}
+			a := &b.AIMain{UserID: 8, TokenID: token.Id, Hash: token.KeyHash, Input: b.AIInput{Generation: gen}}
+			r := b.ActionRequest{Action: b.AI, ID: "tg-ai:v1:", AI: a}
+			for _, op := range []string{"wallet_open", "list", "bind", "catalog", "lookup", "invoke", "ack", "status"} {
+				a.Input.Op = op
+				require.Equal(t, "unavailable", runTelegramAI(ctx, r, nil).State, op)
+			}
+			a.Input.Op = "wallet_close"
+			require.True(t, r.Valid())
+			a.Hash = strings.Repeat("a", 64)
+			require.Equal(t, "unavailable", runTelegramAI(ctx, r, nil).State)
+			a.Hash = token.KeyHash
+			a.UserID = 9
+			require.Equal(t, "unavailable", runTelegramAI(ctx, r, nil).State)
+			a.UserID = 8
+			a.Input.Text = "unexpected"
+			require.False(t, r.Valid())
+			a.Input.Text = ""
+			require.NoError(t, db.First(token, token.Id).Error)
+			require.Equal(t, common.TokenStatusEnabled, token.Status)
+			for i := 0; i < 2; i++ {
+				require.Equal(t, "ok", runTelegramAI(ctx, r, nil).State)
+			}
+			require.NoError(t, db.First(token, token.Id).Error)
+			require.Equal(t, common.TokenStatusDisabled, token.Status)
+			require.Zero(t, token.UsedQuota)
+		})
+	}
 }

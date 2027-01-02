@@ -100,6 +100,58 @@ func TestStartBindingURLIsStandalone(t *testing.T) {
 	}
 }
 
+func TestStartReflectsBindingWithoutGrantOrInference(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		result bridgeapi.Result
+		err    error
+		want   string
+	}{
+		{"bound", bridgeapi.Result{Bound: true, BindingGeneration: testBindingGeneration}, nil, "已绑定"},
+		{"unbound", bridgeapi.Result{}, nil, "绑定账户请登录"},
+		{"unavailable", bridgeapi.Result{}, errors.New("PRIVATE_ERROR"), "暂时无法核实"},
+		{"incomplete", bridgeapi.Result{Bound: true}, nil, "暂时无法核实"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h := newHarness(t)
+			b := h.bridge(func(r bridgeapi.Request) (bridgeapi.Result, error) {
+				if r == (bridgeapi.Request{Action: "poll_notifications"}) {
+					return bridgeapi.Result{}, nil
+				}
+				if r != (bridgeapi.Request{Action: "binding_status", TelegramID: 10}) {
+					t.Fatal("start must only check sender binding")
+				}
+				return tc.result, tc.err
+			})
+			h.step(h.private(1, 10, "/start"))
+			if len(h.sent) != 1 || h.provider.calls != 0 || len(b.actions("binding_status")) == 0 {
+				t.Fatal("expected one local reply and no inference")
+			}
+			msg := h.sent[0].Text
+			if !strings.Contains(msg, tc.want) || !strings.HasSuffix(msg, "\n"+bindingURL) ||
+				strings.Contains(msg, "PRIVATE_ERROR") || strings.Contains(msg, testBindingGeneration) ||
+				strings.Contains(msg, "已绑定") != (tc.name == "bound") {
+				t.Fatal("incorrect private start status or URL")
+			}
+			if tc.name == "bound" && (!strings.Contains(msg, "私聊发送 /ai 或 /img 查看是否开放并单独确认开启（可用 /key 或在官网随时关闭）") || strings.Contains(msg, "API Key") || len(b.actions("binding_status")) != 2) {
+				t.Fatal("binding is not an AI grant; recheck generation at send")
+			}
+		})
+	}
+}
+
+func TestStartGroupNeverLooksUpPrivateBinding(t *testing.T) {
+	h := newHarness(t)
+	h.enable()
+	b := h.bridge(nil)
+	u := h.message(2, 10, "/start")
+	u.Message.ReplyToMessage = &Message{From: &User{ID: h.cfg.BotID}}
+	h.step(u)
+	if len(b.requests) != len(b.actions("poll_notifications")) || h.provider.calls != 0 || len(h.sent) != 1 || h.sent[0].Text != privateReply {
+		t.Fatal("group start must remain private-only")
+	}
+}
+
 func TestBindingChallengeIsNeverPersistedOrPromptedInPlaintext(t *testing.T) {
 	h := newHarness(t)
 	b := h.bridge(func(r bridgeapi.Request) (bridgeapi.Result, error) { return bridgeapi.Result{Pending: true}, nil })

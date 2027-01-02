@@ -86,7 +86,7 @@ func (token *Token) GetIpLimits() []string {
 func GetAllUserTokens(userId int, startIdx int, num int) ([]*Token, error) {
 	var tokens []*Token
 	var err error
-	err = DB.Where("user_id = ?", userId).Order("id desc").Limit(num).Offset(startIdx).Find(&tokens).Error
+	err = publicTokens(DB).Where("user_id = ?", userId).Order("id desc").Limit(num).Offset(startIdx).Find(&tokens).Error
 	return tokens, err
 }
 
@@ -152,7 +152,7 @@ func SearchUserTokens(userId int, keyword string, token string, offset int, limi
 		}
 	}
 
-	baseQuery := DB.Model(&Token{}).Where("user_id = ?", userId)
+	baseQuery := publicTokens(DB).Model(&Token{}).Where("user_id = ?", userId)
 
 	// 非空才加 LIKE 条件，空则跳过（不过滤该字段）
 	if keyword != "" {
@@ -233,7 +233,7 @@ func GetTokenByIds(id int, userId int) (*Token, error) {
 	}
 	token := Token{Id: id, UserId: userId}
 	var err error = nil
-	err = DB.First(&token, "id = ? and user_id = ?", id, userId).Error
+	err = publicTokens(DB).First(&token, "id = ? and user_id = ?", id, userId).Error
 	return &token, err
 }
 
@@ -303,7 +303,7 @@ func (token *Token) Update() (err error) {
 
 func (token *Token) UpdatePublicModelLimits(enabled bool, limits string) (*Token, error) {
 	// Do not overwrite quota, status, or other settings from the old token read.
-	if err := DB.Model(&Token{}).Where("id = ? AND user_id = ? AND workbench_only = ?", token.Id, token.UserId, false).
+	if err := publicTokens(DB).Model(&Token{}).Where("id = ? AND user_id = ? AND workbench_only = ?", token.Id, token.UserId, false).
 		Updates(map[string]any{"model_limits_enabled": enabled, "model_limits": limits}).Error; err != nil {
 		return nil, err
 	}
@@ -393,7 +393,7 @@ func DeleteTokenById(id int, userId int) (err error) {
 		return errors.New("id 或 userId 为空！")
 	}
 	token := Token{Id: id, UserId: userId}
-	err = DB.Where(token).First(&token).Error
+	err = publicTokens(DB).Where(token).First(&token).Error
 	if err != nil {
 		return err
 	}
@@ -496,7 +496,7 @@ func ExhaustTokenQuota(id int, keyHash string) error {
 // CountUserTokens returns total number of tokens for the given user, used for pagination
 func CountUserTokens(userId int) (int64, error) {
 	var total int64
-	err := DB.Model(&Token{}).Where("user_id = ?", userId).Count(&total).Error
+	err := publicTokens(DB).Model(&Token{}).Where("user_id = ?", userId).Count(&total).Error
 	return total, err
 }
 
@@ -509,12 +509,12 @@ func BatchDeleteTokens(ids []int, userId int) (int, error) {
 	tx := DB.Begin()
 
 	var tokens []Token
-	if err := tx.Where("user_id = ? AND id IN (?)", userId, ids).Find(&tokens).Error; err != nil {
+	if err := publicTokens(tx).Where("user_id = ? AND id IN (?)", userId, ids).Find(&tokens).Error; err != nil {
 		tx.Rollback()
 		return 0, err
 	}
 
-	if err := tx.Where("user_id = ? AND id IN (?)", userId, ids).Delete(&Token{}).Error; err != nil {
+	if err := publicTokens(tx).Where("user_id = ? AND id IN (?)", userId, ids).Delete(&Token{}).Error; err != nil {
 		tx.Rollback()
 		return 0, err
 	}

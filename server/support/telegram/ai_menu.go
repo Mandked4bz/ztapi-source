@@ -3,8 +3,10 @@ package telegram
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	b "github.com/QuantumNous/new-api/support/bridgeapi"
+	"gorm.io/gorm"
 	"slices"
 	"strconv"
 	"strings"
@@ -60,8 +62,10 @@ func modelCallback(m b.AIModel, gen string, index int) string {
 	return action + ":" + digestAI(gen)[:12] + ":" + quoteID(m)[:12]
 }
 
-const staleGrant = "授权已撤销或已切换，本次未调用未扣费。请在官网核对授权后刷新菜单。"
-const staleModel = "该模型当前已禁用或不在 Key 权限内，本次未调用未扣费，请刷新菜单重选。"
+const unavailableGrant = "暂时无法核实 AI 授权状态，本次未调用未扣费，请稍后重试或在官网客服中心核对。"
+const pausedGrant = "付费 AI 当前暂未开放，本次未调用未扣费。如需关闭已有授权请发送 /key 或前往官网客服中心。"
+const staleGrant = "授权已撤销或已切换，本次未调用未扣费。请发送 /ai 刷新菜单。"
+const staleModel = "该模型当前已禁用或不在授权范围内，本次未调用未扣费，请刷新菜单重选。"
 const stalePrice = "模型报价或规格已更新，本次未调用未扣费，请按最新报价重新选择并确认。"
 
 func (w *Worker) showModels(ctx context.Context, j aiJob, models []b.AIModel, gen string) {
@@ -96,7 +100,7 @@ func (w *Worker) showModels(ctx context.Context, j aiJob, models []b.AIModel, ge
 	} else {
 		list = append(list, chooseAI)
 	}
-	w.sayAI(ctx, j.Sender, "选择模型后按当前 Key 计费。", append(list, homeButton)...)
+	w.sayAI(ctx, j.Sender, "选择模型免费，发送问题按本人余额计费。/key 管理授权。", append(list, homeButton)...)
 }
 func (w *Worker) cancelAI(sender int64) error {
 	return w.db.Model(&aiDraft{}).Where("sender=? AND state='ready'", sender).Updates(map[string]any{"state": "cancelled", "input": nil}).Error
@@ -117,8 +121,12 @@ func (w *Worker) handleAI(ctx context.Context, j aiJob) {
 		w.db.Where("sender=?", id).Delete(&aiSession{})
 		say(msg, chooseAI, chooseImage)
 	}
+	unknown := func() { w.cancelAI(id); say(unavailableGrant) }
 	var s aiSession
-	w.db.Where("sender=?", id).Take(&s)
+	if err := w.db.Where("sender=?", id).Take(&s).Error; err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
+		unknown()
+		return
+	}
 	if j.Command == "support" || j.Command == "new" {
 		if w.cancelAI(id) != nil {
 			return
@@ -126,7 +134,7 @@ func (w *Worker) handleAI(ctx context.Context, j aiJob) {
 		if j.Command == "support" {
 			if w.db.Where("sender=?", id).Delete(&aiSession{}).Error == nil {
 				var nav []aiButton
-				if r, err := w.aiCall(ctx, id, b.AIInput{Op: "status"}); err == nil && r.AI.Key != nil {
+				if r, err := w.aiCall(ctx, id, b.AIInput{Op: "status"}); err == nil && r.AI.Key != nil && r.AI.Key.Disabled == "" {
 					nav = []aiButton{chooseAI, chooseImage}
 				}
 				say("已返回免费客服。", nav...)
@@ -138,27 +146,132 @@ func (w *Worker) handleAI(ctx context.Context, j aiJob) {
 		}
 		return
 	}
-	if j.Command == "revoke" || j.Command == "key" && j.Text == "revoke" {
-		if s.Generation == "" {
-			say("请先用 /key 核实当前授权。")
-			return
-		}
-		if _, e := w.aiCall(ctx, id, b.AIInput{Op: "revoke", Generation: s.Generation}); e != nil {
-			say("未能确认撤销，请在官网核对。")
-			return
-		}
-		w.cancelAI(id)
-		w.db.Where("sender=?", id).Delete(&aiSession{})
-		say("已撤销机器人授权，原 Key 保留。")
+	off := strings.HasPrefix(j.Data, "off:")
+	if j.Data == "revoke" {
+		say("旧按钮已失效，请用 /key 核对。")
 		return
 	}
-	r, e := w.aiCall(ctx, id, b.AIInput{Op: "catalog"})
-	if e != nil || r.AI.Key == nil {
+	if off || j.Command == "key" || !b.AIEnabled() {
+		r, e := w.aiRead(ctx, id, b.AIInput{Op: "status"})
+		if e != nil {
+			unknown()
+			return
+		}
+		if !r.Bound || r.AI.Key == nil {
+			if s.Generation != "" || off {
+				stale(staleGrant)
+				return
+			}
+			say("当前未确认有效授权，请在官网核对绑定，或发送 /ai 查看是否开放。", homeButton)
+			return
+		}
+		gen := r.BindingGeneration
+		if off && j.Data != "off:"+digestAI(gen)[:24] || j.Generation != "" && j.Generation != gen && (off || j.Text == "revoke") {
+			say("授权已变更，本次未撤销。请重新发送 /key 核实。")
+			return
+		}
+		if off || j.Command == "key" && j.Text == "revoke" {
+			if _, err := w.aiCall(ctx, id, b.AIInput{Op: "revoke", Generation: gen}); err != nil {
+				w.cancelAI(id)
+				say("未能确认撤销，请稍后用 /key 或在官网核对。")
+				return
+			}
+			w.cancelAI(id)
+			w.db.Where("sender=?", id).Delete(&aiSession{})
+			say("已关闭付费 AI，免费客服仍可使用。")
+			return
+		}
+		if j.Command != "key" {
+			w.cancelAI(id)
+			say(pausedGrant)
+			return
+		}
+		if s.Generation != gen {
+			if w.cancelAI(id) != nil {
+				unknown()
+				return
+			}
+			s = aiSession{Sender: id, Generation: gen}
+			if w.db.Save(&s).Error != nil {
+				unknown()
+				return
+			}
+		}
+		msg := "付费 AI 当前暂未开放，已有授权仍可关闭。"
+		if b.AIEnabled() && r.AI.Key.Disabled == "" {
+			mode := s.Mode
+			if mode == "" {
+				mode = "免费客服"
+			}
+			msg = "付费 AI 已开启 · 余额 " + b.Dual(b.Amount(r.AI.Balance)) + " · " + mode
+		}
+		say(msg, button("关闭付费 AI", "off:"+digestAI(gen)[:24]), homeButton)
+		return
+	}
+	if p, ticket, ok := strings.Cut(j.Data, ":"); ok && (p == "agree" || p == "draw" || p == "skip") {
+		if len(ticket) != 32 {
+			say(staleGrant)
+			return
+		}
+		op := "accept"
+		if p == "skip" {
+			op = "decline"
+		}
+		if _, err := w.aiCall(ctx, id, b.AIInput{Op: op, Task: digestAI(ticket)}); err != nil {
+			say("授权卡已失效或不可用，请重新发送 /ai。")
+			return
+		}
+		if op == "decline" {
+			say("未开启付费 AI。免费客服仍可使用。")
+			return
+		}
+		j = aiJob{Sender: id, Command: "ai"}
+		if p == "draw" {
+			j.Command = "img"
+		}
+		say("已开启付费 AI。可随时发送 /key 撤销。")
+	}
+	r, e := w.aiRead(ctx, id, b.AIInput{Op: "catalog"})
+	if e != nil {
+		unknown()
+		return
+	}
+	if !r.Bound {
+		// A removed UID cannot read the catalog but may still revoke.
+		status, err := w.aiRead(ctx, id, b.AIInput{Op: "status"})
+		if err != nil {
+			unknown()
+			return
+		}
+		if status.Bound && status.AI.Key != nil {
+			w.cancelAI(id)
+			say(pausedGrant)
+			return
+		}
+	} else if r.AI.Key != nil && r.AI.Key.Disabled != "" {
+		w.cancelAI(id)
+		say(pausedGrant)
+		return
+	}
+	if r.Bound && r.AI.Key == nil && slices.Contains([]string{"ai", "img", "key", "models"}, j.Command) {
+		offer, err := w.aiCall(ctx, id, b.AIInput{Op: "offer"})
+		if err != nil || offer.BindingGeneration != r.BindingGeneration || len(offer.AI.Consent) != 32 {
+			unknown()
+			return
+		}
+		p := "agree:"
+		if j.Command == "img" {
+			p = "draw:"
+		}
+		say("开启付费 AI？仅限本私聊。选模后发送消息将按展示单价从绑定的本人 ZTAPI 余额扣费；生图和改图另行确认。可用 /key 随时撤销。授权卡 5 分钟有效。", button("同意使用本人余额并开启 AI", p+offer.AI.Consent), button("暂不开启，继续免费客服", "skip:"+offer.AI.Consent))
+		return
+	}
+	if !r.Bound || r.AI.Key == nil {
 		if s.Generation != "" || j.Data != "" {
 			stale(staleGrant)
 			return
 		}
-		say("授权不可用，请在 https://ztapi.vip/console/support 绑定或更换 Key。请勿发送密钥。", homeButton)
+		say("付费 AI 暂不可用。请核对账号绑定和开放范围：\nhttps://ztapi.vip/console/support", homeButton)
 		return
 	}
 	gen := r.BindingGeneration
@@ -177,15 +290,6 @@ func (w *Worker) handleAI(ctx context.Context, j aiJob) {
 	}
 	if j.Generation != "" && gen != j.Generation {
 		stale(staleGrant)
-		return
-	}
-	if j.Command == "key" {
-		k := r.AI.Key
-		mode := s.Mode
-		if mode == "" {
-			mode = "免费客服"
-		}
-		say(k.Name+" · "+k.Prefix+"… · 余额 "+b.Dual(b.Amount(r.AI.Balance))+" · "+mode, button("立即撤销 Key 授权", "revoke"), homeButton)
 		return
 	}
 	if j.Command == "resend" || strings.HasPrefix(j.Data, "r:") {
@@ -210,7 +314,8 @@ func (w *Worker) handleAI(ctx context.Context, j aiJob) {
 			return
 		}
 		m := r.AI.Models[pos]
-		if q.Version != m.Version || d.Quote != quoteID(m) || !slices.ContainsFunc(m.Options, func(o b.AIOption) bool {
+		validSpec := len(m.Options) == 0 && d.Ratio == "" && q.Size == "" && q.Quality == "" && (len(q.Media) == 0 || m.Vision) && needsUsageConfirmation(q)
+		if q.Version != m.Version || d.Quote != quoteID(m) || !validSpec && !slices.ContainsFunc(m.Options, func(o b.AIOption) bool {
 			return o.Ratio == d.Ratio && o.Size == q.Size && o.Quality == q.Quality && o.Price != "" && (len(q.Media) == 0 || o.EditPrice != "")
 		}) {
 			stale(stalePrice)
@@ -314,7 +419,7 @@ func (w *Worker) handleAI(ctx context.Context, j aiJob) {
 		if m.Vision {
 			vision = "可识图"
 		}
-		say(mid+" · "+vision+"\n"+m.Price+"\n使用自有 Key 按量计费。发送问题或文件，/new 清空上下文。", homeButton)
+		say(mid+" · "+vision+"\n"+m.Price+"\n发送即按量扣除本人余额。发送问题或文件，/new 清空上下文。", homeButton)
 		return
 	}
 	if s.Version != m.Version || s.Mode == "" {
@@ -384,7 +489,7 @@ func (w *Worker) aiPrompt(ctx context.Context, j aiJob, s aiSession, m b.AIModel
 		say("请发送不含凭据的文字。")
 		return
 	}
-	if !studio {
+	if !studio && !needsUsageConfirmation(q) {
 		w.dispatchAI(ctx, j, q, "", "")
 		return
 	}
@@ -397,6 +502,10 @@ func (w *Worker) aiPrompt(ctx context.Context, j aiJob, s aiSession, m b.AIModel
 	if w.db.Create(&d).Error != nil {
 		return
 	}
+	if !studio {
+		say(m.ID+" · 长对话或大附件\n"+m.Price+"\n按实际用量从本人余额扣费，含上下文，非封顶价。", button("确认按量发送", "c:"+id), button("取消", "x:"+id))
+		return
+	}
 	mode, price := "文生图", option.Price
 	if len(q.Media) > 0 {
 		mode = "参考图改图"
@@ -407,4 +516,13 @@ func (w *Worker) aiPrompt(ctx context.Context, j aiJob, s aiSession, m b.AIModel
 		label = "按量结算，预留 "
 	}
 	say(fmt.Sprintf("%s · %s\n%s · %s · %s\n%s%s", m.ID, mode, option.Ratio, s.Size, s.Quality, label, b.Dual(price)), button("确认生成", "c:"+id), button("切换比例或模型", "img"), button("取消", "x:"+id))
+}
+
+// A friction guard, not a token estimator or a spending cap.
+func needsUsageConfirmation(q b.AIInput) bool {
+	n := len(q.Text)
+	for _, turn := range q.History {
+		n += len(turn.Question) + len(turn.Answer)
+	}
+	return n > 8<<10 || len(q.Media) > 256<<10
 }
