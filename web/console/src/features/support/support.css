@@ -323,3 +323,23 @@
     max-height: 48vh;
   }
 }
+.tg-ai-grant {
+  margin: 1rem 0 0;
+  border: 0;
+  border-top: 1px solid currentColor;
+  padding: 1rem 0 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.tg-ai-grant legend { font-weight: 600; padding-right: .6rem; }
+.tg-ai-grant:disabled { opacity: .75; }
+.tg-ai-grant select {
+  display: block;
+  width: 100%;
+  padding: .55rem;
+  background: Canvas;
+  color: CanvasText;
+  border: 1px solid currentColor;
+  border-radius: 6px;
+}
+.tg-ai-grant button { margin: .5rem .5rem 0 0; }

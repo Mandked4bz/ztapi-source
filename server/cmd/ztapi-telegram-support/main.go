@@ -99,10 +99,14 @@ func run() error {
 		workerCfg.GrayModel, workerCfg.GraySupplier = cfg.Gray.Provider.Model, cfg.Gray.Provider.Supplier
 		workerCfg.LocalOCR = telegram.LocalTesseractOCR
 	}
+	if os.Getenv("TELEGRAM_AI_ENABLED") == "true" {
+		workerCfg.AISpool = path + ".ai"
+	}
 	worker, err := telegram.NewWorker(workerCfg, db, store, provider, public.PublicKnowledge, client)
 	if err != nil {
 		return errors.New("Telegram support worker initialization failed")
 	}
+
 	enabled := os.Getenv("TELEGRAM_SUPPORT_ENABLED") == "true"
 	var receiver workerRunner
 	if enabled {

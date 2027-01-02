@@ -14,6 +14,7 @@ type Bridge interface {
 }
 
 type Config struct {
+	AISpool                      string
 	SupportActions               bool
 	GrayChatID                   int64
 	GrayProvider                 support.Provider
@@ -55,11 +56,18 @@ type PhotoSize struct {
 	Width, Height int
 }
 type Document struct {
+	FileName string `json:"file_name"`
 	FileID   string `json:"file_id"`
 	MIMEType string `json:"mime_type"`
 	FileSize int64  `json:"file_size"`
 }
 type Message struct {
+	MediaGroupID    string      `json:"media_group_id,omitempty"`
+	Audio           *struct{}   `json:"audio,omitempty"`
+	Voice           *struct{}   `json:"voice,omitempty"`
+	Video           *struct{}   `json:"video,omitempty"`
+	Animation       *struct{}   `json:"animation,omitempty"`
+	Sticker         *struct{}   `json:"sticker,omitempty"`
 	MessageID       int         `json:"message_id"`
 	MessageThreadID int         `json:"message_thread_id"`
 	Date            int64       `json:"date"`
@@ -74,9 +82,16 @@ type Message struct {
 	Document        *Document   `json:"document,omitempty"`
 	NewChatMembers  []User      `json:"new_chat_members,omitempty"`
 }
+type CallbackQuery struct {
+	ID      string   `json:"id"`
+	Data    string   `json:"data"`
+	Message *Message `json:"message"`
+	From    User     `json:"from"`
+}
 type Update struct {
-	UpdateID int64    `json:"update_id"`
-	Message  *Message `json:"message,omitempty"`
+	Callback *CallbackQuery `json:"callback_query,omitempty"`
+	UpdateID int64          `json:"update_id"`
+	Message  *Message       `json:"message,omitempty"`
 }
 
 type APIError struct {

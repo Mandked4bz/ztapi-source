@@ -154,6 +154,39 @@ it('protects the standalone support route from unauthenticated access', async ()
   expect(screen.queryByLabelText('客服聊天')).toBeNull();
 });
 
+it.each(['/console/support', '/console/support%E3%80%82?redirect=https://example.invalid'])(
+  'returns first-time Telegram users to binding after login from %s',
+  async (path) => {
+    const router = await renderWithProviders(path, false);
+    expect(router.state.location.pathname).toBe('/login');
+    expect(new URLSearchParams(router.state.location.search).get('redirect')).toBe('/console/support');
+    const api = vi.fn(async (input: RequestInfo | URL) => {
+      if (input === '/api/auth/login') return jsonResponse({ success: true, data: {
+        access_token: 'memory-token', expires_in: 900,
+        user: { id: 1, username: 'alice', role: 1, group: 'default' },
+      } });
+      if (input === '/api/support/config') return jsonResponse({ success: true, data: { telegram_binding_enabled: true } });
+      if (input === '/api/support/telegram-binding') return jsonResponse({ success: true, data: { enabled: true, bound: false } });
+      return jsonResponse({ success: true, data: { items: [] } });
+    });
+    vi.stubGlobal('fetch', api);
+    fireEvent.change(screen.getByLabelText('账号'), { target: { value: 'alice' } });
+    fireEvent.change(screen.getByLabelText('密码'), { target: { value: 'fixture-password' } });
+    fireEvent.click(screen.getByRole('button', { name: '登录' }));
+    expect(await screen.findByRole('button', { name: '绑定 Telegram' })).toBeEnabled();
+    expect(router.state.location.pathname).toBe('/console/support');
+    expect(api).toHaveBeenCalledWith('/api/support/telegram-binding', expect.objectContaining({ method: 'GET' }));
+  },
+);
+
+it('normalizes only the old Telegram support link for signed-in users', async () => {
+  const router = await renderWithProviders('/console/support。', true);
+  expect(router.state.location.pathname).toBe('/console/support');
+  expect(await screen.findByRole('heading', { name: '平台客服' })).toBeVisible();
+  await act(async () => { await router.navigate('/console/support。extra'); });
+  expect(await screen.findByRole('heading', { name: '找不到此页面' })).toBeVisible();
+});
+
 it('keeps model support and integration guidance in the console navigation', async () => {
   await renderWithProviders('/console', true);
 

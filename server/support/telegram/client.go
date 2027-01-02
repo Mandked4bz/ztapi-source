@@ -17,6 +17,7 @@ import (
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/support"
+	"github.com/QuantumNous/new-api/support/bridgeapi"
 )
 
 type Client struct {
@@ -53,7 +54,7 @@ func (c Client) GoString() string { return c.String() }
 
 func (c *Client) call(ctx context.Context, method string, payload, result any) error {
 	switch method {
-	case "getUpdates", "sendMessage", "getFile", "getMe", "getChat", "getWebhookInfo":
+	case "getUpdates", "sendMessage", "getFile", "getMe", "getChat", "getWebhookInfo", "answerCallbackQuery", "editMessageText":
 	default:
 		return errors.New("Telegram method is not allowed")
 	}
@@ -72,6 +73,9 @@ func (c *Client) call(ctx context.Context, method string, payload, result any) e
 		return &APIError{}
 	}
 	req.Header.Set("Content-Type", "application/json")
+	return c.request(req, method, result)
+}
+func (c *Client) request(req *http.Request, method string, result any) error {
 	response, err := c.http.Do(req)
 	if err != nil {
 		return transportError(err)
@@ -174,8 +178,12 @@ func (c *Client) GetUpdates(ctx context.Context, offset int64) ([]Update, error)
 	if offset < 0 {
 		return nil, &APIError{}
 	}
+	updates := []string{"message", "my_chat_member"}
+	if bridgeapi.AIEnabled() {
+		updates = append(updates, "callback_query")
+	}
 	var result []Update
-	err := c.call(ctx, "getUpdates", map[string]any{"offset": offset, "timeout": 20, "limit": 20, "allowed_updates": []string{"message", "my_chat_member"}}, &result)
+	err := c.call(ctx, "getUpdates", map[string]any{"offset": offset, "timeout": 20, "limit": 20, "allowed_updates": updates}, &result)
 	if err == nil && len(result) > 20 {
 		return nil, &APIError{}
 	}

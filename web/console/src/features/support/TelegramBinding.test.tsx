@@ -5,7 +5,7 @@ import { TelegramBinding } from './TelegramBinding';
 
 vi.mock('../../api/support', async (original) => ({
   ...await original<typeof import('../../api/support')>(),
-  supportApi: { telegramBinding: vi.fn(), updateTelegramBinding: vi.fn() },
+  supportApi: { telegramKey: vi.fn(), changeTelegramKey: vi.fn(), telegramBinding: vi.fn(), updateTelegramBinding: vi.fn() },
 }));
 const pending = () => ({ id: 'challenge-1', claimed: false, expires_at: new Date(Date.now() + 300_000).toISOString() });
 const claimed = () => ({ ...pending(), claimed: true, telegram_id: 987654321, username: 'fixture_z', display_name: '合成用户' });
@@ -171,4 +171,22 @@ describe('Telegram binding consent boundary', () => {
     await act(async () => { finish(bound); });
     expect(screen.queryByText('已绑定')).not.toBeInTheDocument();
   });
+});
+it('authorizes only linked, eligible own key IDs and revokes without sending a secret', async () => {
+  read.mockResolvedValue({ ...bound, ai_enabled: true });
+  const key = { ID: 11, Prefix: 'ab', Name: 'Test key', Disabled: '', Quota: 10000,
+    Unlimited: false, Copyable: true, Expires: -1, Limits: 'example' };
+  const view = { binding: 'a'.repeat(64), current: 0, invalid: false, keys: [key, { ...key, ID: 12, Disabled: 'ip' }] };
+  vi.mocked(supportApi.telegramKey).mockResolvedValue(view);
+  const change = vi.mocked(supportApi.changeTelegramKey).mockResolvedValueOnce({ ...view, current: 11 }).mockResolvedValue(view);
+  render(<TelegramBinding />);
+  const picker = await screen.findByLabelText('API Key');
+  expect(screen.getByText(/已限制 IP/).hasAttribute('disabled')).toBe(true);
+  fireEvent.change(picker, { target: { value: '11' } });
+  fireEvent.click(screen.getByText('授权给当前 Telegram 使用'));
+  await flush();
+  expect(change).toHaveBeenCalledWith(view.binding, 11);
+  fireEvent.click(screen.getByText('撤销机器人 Key 授权'));
+  await flush();
+  expect(change).toHaveBeenCalledWith(view.binding, 0);
 });

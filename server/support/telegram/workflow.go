@@ -49,7 +49,7 @@ func (w *Worker) workflow(ctx context.Context, row inbox) (bool, error) {
 	}
 	if row.Command == "start" {
 		if !row.BindingAttempt {
-			return true, w.complete(ctx, row, "我是小 Z。一般配置问题可以直接提问；账户绑定请登录 "+bindingURL+"。", "notice")
+			return true, w.complete(ctx, row, "我是小 Z。一般配置问题可以直接提问。绑定账户请登录官网客服中心：\n"+bindingURL, "notice")
 		}
 		token, openErr := w.openBinding(row)
 		if openErr != nil {

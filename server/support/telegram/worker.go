@@ -21,6 +21,7 @@ import (
 )
 
 type Worker struct {
+	ai                   *aiRuntime
 	cfg                  Config
 	db                   *gorm.DB
 	store                *support.Store
@@ -68,6 +69,9 @@ func NewWorker(cfg Config, db *gorm.DB, store *support.Store, provider support.P
 		return nil, errors.New("Telegram private database identity mismatch")
 	}
 	w := &Worker{cfg: cfg, db: db, store: store, provider: provider, knowledge: knowledge, client: client, startedAt: cfg.Now().UTC()}
+	if err = w.initAI(); err != nil {
+		return nil, err
+	}
 	if err := w.initPoll(ctx); err != nil {
 		return nil, err
 	}
@@ -83,6 +87,12 @@ const (
 )
 
 func (w *Worker) Run(ctx context.Context) error {
+	if w.ai != nil {
+		run, cancel := context.WithCancel(ctx)
+		done := make(chan struct{})
+		go func() { defer close(done); w.aiLoop(run) }()
+		defer func() { cancel(); <-done }()
+	}
 	for ctx.Err() == nil {
 		err := w.Step(ctx)
 		if ctx.Err() != nil {
@@ -205,7 +215,7 @@ func (w *Worker) ingest(ctx context.Context, updates []Update) error {
 				return errors.New("invalid update")
 			}
 			row := w.capture(update)
-			if err := w.persistCapture(ctx, tx, row, ""); err != nil {
+			if err := w.routeUpdate(ctx, tx, update, row, ""); err != nil {
 				return err
 			}
 			state.Offset = update.UpdateID + 1
@@ -251,6 +261,9 @@ func (w *Worker) capture(update Update) inbox {
 	}
 	row.Command = w.command(text)
 	row.Directed = !row.IsGroup || w.mentioned(text, entities) || (m.ReplyToMessage != nil && m.ReplyToMessage.From != nil && m.ReplyToMessage.From.ID == w.cfg.BotID)
+	if w.ai != nil && row.IsGroup && !row.Directed {
+		_, _, row.Directed = w.parseAICommand(m)
+	}
 	if w.stopRequested(text) || row.IsGroup && !row.Directed && !groupControl(row.Command) {
 		return inbox{UpdateID: update.UpdateID, State: "done", CreatedAt: row.CreatedAt}
 	}
@@ -286,7 +299,7 @@ func (w *Worker) capture(update Update) inbox {
 			}
 		}
 	}
-	row.Credential = w.hasCredentials(text) || (row.IsGroup || row.Command != "start") && bindingSecretOutput.MatchString(text)
+	row.Credential = w.hasCredentials(text) || (row.Command != "start" && bridgeapi.Credential(text)) || (row.IsGroup || row.Command != "start") && bindingSecretOutput.MatchString(text)
 	row.Sensitive = sensitive(text)
 	row.Invalid = !utf8.ValidString(text) || utf8.RuneCountInString(text) > 4000
 	row.Text = w.clean(text)

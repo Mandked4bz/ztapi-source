@@ -36,7 +36,7 @@ func (b *TelegramBridge) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		fail(w, 401, "bridge_authentication_required")
 		return
 	}
-	raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 16384))
+	raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, bridgeapi.BodyLimit(r.Header.Get(bridgeapi.AIHeader))))
 	if err != nil {
 		fail(w, 413, "bridge_payload_too_large")
 		return
@@ -49,7 +49,7 @@ func (b *TelegramBridge) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var in bridgeapi.Request
-	if common.RejectDuplicateJsonObjectMembers(bytes.NewReader(raw)) != nil || common.DecodeJsonStrict(bytes.NewReader(raw), &in) != nil || !validBridgeRequest(in) || !grayWireFields(in.Action, raw) {
+	if common.RejectDuplicateJsonObjectMembers(bytes.NewReader(raw)) != nil || common.DecodeJsonStrict(bytes.NewReader(raw), &in) != nil || (in.Action != bridgeapi.AI && len(raw) > bridgeapi.MaxActionBody) || !validBridgeRequest(in) || !grayWireFields(in.Action, raw) {
 		fail(w, 400, "invalid_bridge_payload")
 		return
 	}
@@ -60,6 +60,9 @@ func (b *TelegramBridge) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	timeout := 10 * time.Second
+	if in.Action == bridgeapi.AI {
+		timeout = bridgeapi.AITimeout() + 3*time.Second
+	}
 	if in.Action == bridgeapi.ReconcileRequest || in.Action == bridgeapi.CheckUSDTTransaction {
 		timeout = 24 * time.Second
 	}
@@ -106,6 +109,12 @@ func (b *TelegramBridge) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 }
 
 func validBridgeRequest(in bridgeapi.Request) bool {
+	if in.Action == bridgeapi.AI {
+		return bridgeapi.AIEnabled() && in.TelegramID > 0 && in.AI != nil && in.AI.Valid() && in.IdempotencyKey == "tg-ai:v1:"+in.AI.Task && in == (bridgeapi.Request{Action: in.Action, TelegramID: in.TelegramID, AI: in.AI, IdempotencyKey: in.IdempotencyKey})
+	}
+	if in.AI != nil {
+		return false
+	}
 	if in.Action == bridgeapi.ReconcileRequest || in.Action == bridgeapi.CheckUSDTTransaction {
 		action := bridgeapi.ActionRequest{Action: in.Action, ID: in.ActionID}
 		return action.Valid() && in.TelegramID > 0 && in == (bridgeapi.Request{Action: in.Action, TelegramID: in.TelegramID, ActionID: in.ActionID})
@@ -146,6 +155,8 @@ func (b *TelegramBridge) Execute(ctx context.Context, in bridgeapi.Request) (bri
 		return out, ErrConflict
 	}
 	switch in.Action {
+	case bridgeapi.AI:
+		return b.telegramAI(ctx, in)
 	case bridgeapi.ReconcileRequest, bridgeapi.CheckUSDTTransaction:
 		if b.cfg.Actions == nil {
 			return out, ErrNotFound

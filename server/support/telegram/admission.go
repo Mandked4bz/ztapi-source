@@ -134,7 +134,7 @@ func (w *Worker) ingestWithAdmission(ctx context.Context, updates []Update) erro
 					return errors.New("missing gray admission reservation")
 				}
 			}
-			return w.persistCapture(ctx, tx, row, notice)
+			return w.routeUpdate(ctx, tx, u, row, notice)
 		}); err != nil {
 			return errors.New("Telegram updates were not durably admitted")
 		}
@@ -154,6 +154,9 @@ func (w *Worker) admitGroup(ctx context.Context, r inbox, u Update) (inbox, stri
 			empty.ChatID, empty.MessageID, empty.ThreadID = r.ChatID, r.MessageID, r.ThreadID
 		}
 		return empty, msg, none, false, nil
+	}
+	if clean, hint, ok := w.groupAI(r, u.Message); ok {
+		return clean, hint, none, false, nil
 	}
 	if !r.IsGroup {
 		return r, "", none, false, nil

@@ -19,7 +19,7 @@ import (
 	"github.com/QuantumNous/new-api/support/bridgeapi"
 )
 
-func NewZTAPISupportActionsHandler() http.Handler {
+func NewZTAPISupportActionsHandler(gateway ...http.Handler) http.Handler {
 	path := os.Getenv("ZTAPI_SUPPORT_ACTIONS_SECRET_FILE")
 	if path == "" {
 		return http.NotFoundHandler()
@@ -33,7 +33,12 @@ func NewZTAPISupportActionsHandler() http.Handler {
 	if err != nil || len(secret) != 32 || bytes.Equal(secret, make([]byte, 32)) {
 		return http.NotFoundHandler()
 	}
-	return supportActionsHandler(secret, time.Now, service.ClaimZTAPISupportActionNonce, service.RunZTAPISupportAction)
+	return supportActionsHandler(secret, time.Now, service.ClaimZTAPISupportActionNonce, func(ctx context.Context, in bridgeapi.ActionRequest) bridgeapi.ActionResult {
+		if in.Action == bridgeapi.AI && len(gateway) == 1 {
+			return runTelegramAI(ctx, in, gateway[0])
+		}
+		return service.RunZTAPISupportAction(ctx, in)
+	})
 }
 
 func supportActionsHandler(secret []byte, now func() time.Time, claim func(context.Context, string) (bool, error),
@@ -63,7 +68,7 @@ func supportActionsHandler(secret []byte, now func() time.Time, claim func(conte
 			w.WriteHeader(http.StatusUnauthorized)
 			return
 		}
-		raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, bridgeapi.MaxActionBody))
+		raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, bridgeapi.BodyLimit(r.Header.Get(bridgeapi.AIHeader))))
 		if err != nil {
 			w.WriteHeader(http.StatusRequestEntityTooLarge)
 			return
@@ -76,12 +81,18 @@ func supportActionsHandler(secret []byte, now func() time.Time, claim func(conte
 		var fields map[string]json.RawMessage
 		var input bridgeapi.ActionRequest
 		if common.RejectDuplicateJsonObjectMembers(bytes.NewReader(raw)) != nil || json.Unmarshal(raw, &fields) != nil ||
-			len(fields) != 2 || fields["action"] == nil || fields["id"] == nil ||
-			json.Unmarshal(raw, &input) != nil || !input.Valid() {
+			fields["action"] == nil || fields["id"] == nil ||
+			common.DecodeJsonStrict(bytes.NewReader(raw), &input) != nil || !input.Valid() ||
+			(input.Action == bridgeapi.AI && (len(fields) != 3 || fields["ai"] == nil)) ||
+			(input.Action != bridgeapi.AI && (len(fields) != 2 || len(raw) > bridgeapi.MaxActionBody)) {
 			w.WriteHeader(http.StatusBadRequest)
 			return
 		}
-		ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
+		timeout := 20 * time.Second
+		if input.Action == bridgeapi.AI {
+			timeout = 185 * time.Second
+		}
+		ctx, cancel := context.WithTimeout(r.Context(), timeout)
 		defer cancel()
 		fresh, err := claim(ctx, nonce)
 		if err != nil {

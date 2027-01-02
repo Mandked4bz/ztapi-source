@@ -1,6 +1,6 @@
 import { Check, ExternalLink, Link, RefreshCw, Unlink, X } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { supportApi, supportErrorMessage, SupportError, type BindingInput, type BindingView } from '../../api/support';
+import { supportApi, supportErrorMessage, SupportError, type AIGrantView, type BindingInput, type BindingView } from '../../api/support';
 import { useLocale } from '../../i18n/locale';
 
 function botLink(raw?: string) {
@@ -185,6 +185,67 @@ export function TelegramBinding() {
         </div>}
         {pollStopped && pending && !expired && <p role="status">{t('自动刷新已暂停，请手动刷新绑定状态。')}</p>}
       </>}
+      {view?.ai_enabled && <TelegramGrant key={view.telegram_id} bound={view.bound} blocked={blocked} />}
     </section>
   );
+}
+
+function TelegramGrant({ bound, blocked }: { bound: boolean; blocked: boolean }) {
+  const en = useLocale().locale === 'en';
+  const [view, setView] = useState<AIGrantView>();
+  const [selected, select] = useState(0);
+  const [failed, fail] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const lock = useRef(false);
+  const read = useCallback(async (token?: number, binding?: string) => {
+    if (lock.current) return;
+    lock.current = true;
+    setBusy(true);
+    fail(false);
+    try {
+      const value = binding && token !== undefined
+        ? await supportApi.changeTelegramKey(binding, token)
+        : await supportApi.telegramKey();
+      setView(value);
+      select(value.current);
+    } catch {
+      setView(undefined);
+      fail(true);
+    } finally {
+      lock.current = false;
+      setBusy(false);
+    }
+  }, []);
+  useEffect(() => { if (bound) void read(); }, [read, bound]);
+  const active = view?.keys?.find((k) => k.ID === selected);
+  const reason = (code: string) => {
+    if (code === 'ip') return en ? 'IP restrictions' : '已限制 IP，机器人不可用';
+    if (code === 'legacy') return en ? 'Legacy key' : '旧版 Key，请新建';
+    return en ? 'Unavailable' : '已停用、过期或额度不足';
+  };
+  return <fieldset className="tg-ai-grant" disabled={blocked || busy || !bound}>
+    <legend>{en ? 'Telegram API key access' : 'Telegram 机器人 API Key 授权'}</legend>
+    {!bound ? <p>{en ? 'Link Telegram first.' : '请先绑定 Telegram 账号。'}</p> : <>
+      <p>{en ? 'Private /ai and /img requests use your balance. Never send your key in chat.' : '私聊 /ai 多模态对话和 /img 原生画室按量扣费。请勿在聊天中发送密钥。'}</p>
+      <a href="/console/tokens">{en ? 'Create a dedicated key with a quota' : '新建机器人专用限额 Key'}</a>
+      {failed && <p role="alert">{en ? 'Status unknown. Refresh to verify.' : '授权状态未确认，请刷新核对。'}</p>}
+      {view && <>
+        <p role="status">{view.invalid ? (en ? 'Authorization invalid' : '授权已失效') :
+          view.current ? (en ? 'Authorized: ' : '当前授权：') + (view.keys?.find(k => k.ID === view.current)?.Name || '#' + view.current)
+          : (en ? 'Not authorized' : '未授权')}</p>
+        <select aria-label="API Key" value={selected} onChange={e => select(Number(e.target.value))}>
+          <option value="0">{en ? 'Choose a key' : '选择 Key'}</option>
+          {view.keys?.map(k => <option key={k.ID} value={k.ID} disabled={!!k.Disabled}>
+            {k.Name} · {k.Prefix}… · {k.Disabled ? reason(k.Disabled) : k.Unlimited ? (en ? 'Unlimited' : '不限额') : k.Quota / 500000 + ' U'}
+          </option>)}
+        </select>
+        {active && <p>{active.Expires > 0 ? new Date(active.Expires * 1000).toLocaleString() : en ? 'No expiry' : '长期有效'} · {active.Limits || (en ? 'All permitted models' : '全部可用模型')} · {active.Copyable ? (en ? 'Recoverable' : '可托管') : (en ? 'Legacy' : '不可托管')}</p>}
+        <button type="button" className="console-button" disabled={!active || !!active.Disabled || view.current === selected}
+          onClick={() => void read(selected, view.binding)}>{view.current ? (en ? 'Switch key' : '切换为此 Key') : en ? 'Authorize Telegram' : '授权给当前 Telegram 使用'}</button>
+        {!!view.current && <button type="button" className="console-button console-button--secondary"
+          onClick={() => void read(0, view.binding)}>{en ? 'Revoke access' : '撤销机器人 Key 授权'}</button>}
+      </>}
+      <button type="button" className="console-button console-button--secondary" aria-label={en ? 'Refresh authorization' : '刷新授权'} onClick={() => void read()}><RefreshCw size={16} /></button>
+    </>}
+  </fieldset>;
 }

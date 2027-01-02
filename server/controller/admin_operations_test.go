@@ -304,6 +304,8 @@ func TestAdminTopUpCacheFailureReportsCommittedStateAndRetryCannotDuplicate(t *t
 		t.Fatalf("load committed cache ledger: %v", err)
 	}
 
+	// Finish the audit user-cache refill before changing its Redis mode.
+	controller.WaitForControllerWorkers(t)
 	common.RedisEnabled = false
 	retry := performAdminOperationsRequest(t, engine, http.MethodPost, fmt.Sprintf("/api/admin/topups/%d/complete", topUp.Id), finance, token, `{"expected_status":"pending","reason":"cache failure verification"}`, "finance-cache-retry")
 	if retry.Code != http.StatusConflict || !strings.Contains(retry.Body.String(), `"status":"success"`) {

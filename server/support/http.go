@@ -202,6 +202,8 @@ func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case path == "config" && r.Method == "GET":
 		send(w, 200, map[string]any{"enabled": h.cfg.Enabled, "model_label": "DeepSeek Flash", "vision_enabled": h.cfg.VisionEnabled && h.cfg.Enabled, "max_message_chars": 4000, "max_image_bytes": MaxImageBytes, "knowledge_version": KnowledgeVersion, "telegram_binding_enabled": h.cfg.TelegramBridge != nil})
+	case path == "telegram-ai-key":
+		h.serveAIKey(w, r, user.ID)
 	case path == "telegram-binding":
 		h.serveTelegramBinding(w, r, user)
 	case path == "conversations" && r.Method == "GET":

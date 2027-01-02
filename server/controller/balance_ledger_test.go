@@ -158,6 +158,7 @@ func TestBalanceAdjustmentCacheFailureIsRetrySafeAndAudited(t *testing.T) {
 		}
 	}
 
+	controller.WaitForControllerWorkers(t)
 	common.RedisEnabled = false
 	retry := performBalanceLedgerRequest(t, engine, http.MethodPost, fmt.Sprintf("/api/admin/users/%d/balance-adjustments", target.Id), admin, token, body)
 	var retryResponse struct {

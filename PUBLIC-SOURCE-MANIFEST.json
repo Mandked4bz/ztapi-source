@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
-  "release_commit": "7724da3e446ebba2471ba01cd2e5eb445f0bb55c",
+  "release_commit": "437ffa0af749ec2d640c4a8f0d90b2bae52f5354",
   "source_repository": "https://github.com/Mandked4bz/ztapi-source",
-  "source_tag": "production-7724da3e446ebba2471ba01cd2e5eb445f0bb55c",
+  "source_tag": "production-437ffa0af749ec2d640c4a8f0d90b2bae52f5354",
   "files": [
     {
       "path": ".dockerignore",
@@ -51,7 +51,7 @@
     },
     {
       "path": "MODIFICATIONS.md",
-      "sha256": "2daf047ad7ae6f405cd14ab218fe5d7746d68210bd989add15643765b44b01d8",
+      "sha256": "5dea2d5c2db923cfcd2b1c9bf4ef20411577202a86df02918c5d2ae18cb9a106",
       "size": 695
     },
     {
@@ -66,7 +66,7 @@
     },
     {
       "path": "SOURCE-OFFER.md",
-      "sha256": "3dd209a133b214033474d3367299ccba54ab28df61d1b2c91e4dd4464d1b8286",
+      "sha256": "b98e712b2111de577d74cd84de7068fccb28edc109d081302b0005ba9159ecaa",
       "size": 945
     },
     {
@@ -761,8 +761,8 @@
     },
     {
       "path": "server/cmd/ztapi-support/main.go",
-      "sha256": "b7aec8a19fb3e6bc0793913761c93ee1ad2fbae338edf6401c318830a372ef00",
-      "size": 7541
+      "sha256": "1f93c61783b171ccc1729c5d844e1e27052b2c4b66a21bca9956523328a4d688",
+      "size": 7695
     },
     {
       "path": "server/cmd/ztapi-support/main_test.go",
@@ -851,8 +851,8 @@
     },
     {
       "path": "server/cmd/ztapi-telegram-support/main.go",
-      "sha256": "851090348bb9df0ae951d281e938f7858b6cabad1c1b0ea9829464f682368e6c",
-      "size": 4658
+      "sha256": "4848e8395358de67aa26b9a1e2b85603a8b75f087056ccf1b46a6a5c43410308",
+      "size": 4746
     },
     {
       "path": "server/cmd/ztapi-telegram-support/storage.go",
@@ -1551,8 +1551,8 @@
     },
     {
       "path": "server/controller/admin_operations_test.go",
-      "sha256": "1d9b547972ed14731a2265a0e801139ddbed30b2d1323332911476c8e05d9c6d",
-      "size": 33483
+      "sha256": "4eb2e0da9808b883d0f3a8322110609562c93fc6e105c61abc7d1946b6464421",
+      "size": 33594
     },
     {
       "path": "server/controller/admin_overview.go",
@@ -1616,8 +1616,8 @@
     },
     {
       "path": "server/controller/balance_ledger_test.go",
-      "sha256": "ae9fe543eedc604ee00bee294a71fbf3fc5e8fe4d243c20d9eccdebe46aaccb6",
-      "size": 13808
+      "sha256": "1bf2b581708d0f494a7d4934d60d5a2691a22d79f7a9dd6148618d11ece57aad",
+      "size": 13848
     },
     {
       "path": "server/controller/billing.go",
@@ -1941,8 +1941,8 @@
     },
     {
       "path": "server/controller/staff_role_test.go",
-      "sha256": "ea8d6dd197dcaf7b0decaeaddcf2746081e34bcdfff15d8beab06bde5d20ae2f",
-      "size": 21193
+      "sha256": "deb78e8f2702678aa99cc572dff3e4fc0b67aa8766e2ed6ed1b162a971ad9c2a",
+      "size": 21279
     },
     {
       "path": "server/controller/subscription.go",
@@ -2536,13 +2536,28 @@
     },
     {
       "path": "server/controller/ztapi_support_actions.go",
-      "sha256": "1d2fab0a760838f806f0eb676e7c9b8ad5fc2a51aa7cd0f295827c42fbecbe3a",
-      "size": 3707
+      "sha256": "9779d631b336811337b0fd4bd460227282685ee2c6ed8eee0f90db9a522a9e2b",
+      "size": 4242
     },
     {
       "path": "server/controller/ztapi_support_actions_test.go",
       "sha256": "ddf662746fcdf0e7ff072fe700a5d3e1aad90ae891d8894e0c0de4b0cda7089b",
       "size": 3107
+    },
+    {
+      "path": "server/controller/ztapi_telegram_ai_actions.go",
+      "sha256": "5230c496596b35e477ac2f7faae7cf88fa64d467c59ee108ea1a42dbcbf4b47f",
+      "size": 13438
+    },
+    {
+      "path": "server/controller/ztapi_telegram_ai_actions_test.go",
+      "sha256": "c63d353195be66d3af2186b29e0be30121cca1f03a2f12aa713c414d68fb38be",
+      "size": 5632
+    },
+    {
+      "path": "server/controller/ztapi_telegram_ai_mysql_test.go",
+      "sha256": "33e7c18faa5598d164e53012be2e5229e25d6855e8567cb1401e7b063286eee4",
+      "size": 3096
     },
     {
       "path": "server/controller/ztapi_upstream_admission_e2e_test.go",
@@ -6951,8 +6966,8 @@
     },
     {
       "path": "server/relay/common/ztapi_health_session.go",
-      "sha256": "2a01a50bb97e48bb9d494bb1764a7166b0f7411696336a6be0c6f7408a84d330",
-      "size": 17885
+      "sha256": "bd1d0e80c7521e56903fc61aee3876a34bf7b7f6caf46dc231abca11fc27956b",
+      "size": 18416
     },
     {
       "path": "server/relay/common/ztapi_health_session_test.go",
@@ -7591,8 +7606,8 @@
     },
     {
       "path": "server/router/main.go",
-      "sha256": "c352cd5a47552fba306de2d7f18974331f7385e23c5a3d4bd8eac595bf4a3d98",
-      "size": 1037
+      "sha256": "4839b2c62bbe7587648b0a6c814a872b372e1425aa5fab8305693e348cf57183",
+      "size": 1043
     },
     {
       "path": "server/router/model_route_auth_test.go",
@@ -7656,8 +7671,8 @@
     },
     {
       "path": "server/router/ztapi_image_sale_publication_test.go",
-      "sha256": "36288c7128046feaa35ee2cd6309a8d378f5368ed780df1fafd9c4cc37197d6f",
-      "size": 2081
+      "sha256": "35664ce3bb807d4f0132836faf4b8c5e7cf35667172ebc9d9b6d92325a6adced",
+      "size": 2767
     },
     {
       "path": "server/router/ztapi_portal_handoff_test.go",
@@ -7693,6 +7708,11 @@
       "path": "server/router/ztapi_s89_savings_test.go",
       "sha256": "a990e004761c252caab4d8203e138f9a039464b8450bf6ac5b3d15bf27d768ff",
       "size": 16872
+    },
+    {
+      "path": "server/router/ztapi_s90_test.go",
+      "sha256": "c1c3576d8f09a91a91eaa958d317bca762dba822159fb56dd102d9abf89e3899",
+      "size": 14003
     },
     {
       "path": "server/router/ztapi_yunxin_image_compat_test.go",
@@ -8416,8 +8436,8 @@
     },
     {
       "path": "server/service/ztapi_media_billing.go",
-      "sha256": "b52283b61437bf059263a014a34fd1cc6298b9262ebc35609a87973444836962",
-      "size": 29738
+      "sha256": "888305b474ff5cda5a4b09856dfd95837f957f06fd740af10e4abf6e09cf2e90",
+      "size": 30277
     },
     {
       "path": "server/service/ztapi_media_billing_test.go",
@@ -9031,8 +9051,8 @@
     },
     {
       "path": "server/support/actions.go",
-      "sha256": "72cefe51375965693a8a59928b077e76d5b4055d5c9ff3f07ff140b756867c6a",
-      "size": 6856
+      "sha256": "423f3bef65b43f411ee49d9c19723464e420caa99dc2dbca627cca7626382e43",
+      "size": 7125
     },
     {
       "path": "server/support/actions_site.go",
@@ -9056,13 +9076,28 @@
     },
     {
       "path": "server/support/bridgeapi/actions.go",
-      "sha256": "43f3229124fc629de48aaad81d2e4e57ef4497cb748fd7a0470557f03c4efba5",
-      "size": 1811
+      "sha256": "d344585a6fdd796cea561471dbc1e79bd9bba5dd6cc25d644b910d308f8d1d7f",
+      "size": 2055
     },
     {
       "path": "server/support/bridgeapi/actions_test.go",
       "sha256": "b923a6f5512a5a92c03dd3845f29c6de85cb8fafe04053f3f97acfd877844060",
       "size": 1065
+    },
+    {
+      "path": "server/support/bridgeapi/ai.go",
+      "sha256": "aaee38a1cd41a1634c38bcc6e44992fd891d772347957e9901e88db303aab9d5",
+      "size": 2639
+    },
+    {
+      "path": "server/support/bridgeapi/ai_media.go",
+      "sha256": "e8f31b8aa3c64c3288f72700ed87914c8aced9e430a2103c0348db024a3039a6",
+      "size": 1358
+    },
+    {
+      "path": "server/support/bridgeapi/ai_r1_test.go",
+      "sha256": "73c9eff4a617da5fdef812370bb8961cd728275f80d35923d169e87a8184146d",
+      "size": 682
     },
     {
       "path": "server/support/bridgeapi/public_id.go",
@@ -9086,8 +9121,8 @@
     },
     {
       "path": "server/support/bridgeapi/types.go",
-      "sha256": "ecc2fab2fcc87dea12a539a8791259fd19d3f99229db2f0f755ddcb656da081f",
-      "size": 3444
+      "sha256": "56d7a094c8508f90452f32e07bc8dd01b9ef4bf20c92f31b41f6761fd2357dda",
+      "size": 3557
     },
     {
       "path": "server/support/deploy/Dockerfile.telegram-gray",
@@ -9276,8 +9311,8 @@
     },
     {
       "path": "server/support/http.go",
-      "sha256": "5528f38f86e44433911090ec39a86dc5efe22337fe115f855197e42a7179c4e0",
-      "size": 19686
+      "sha256": "3bcff8e089cf56b2c9034f1f930fe4acdc73bdbc6ac4903f8c1f5d8b23de8b12",
+      "size": 19749
     },
     {
       "path": "server/support/http_test.go",
@@ -9406,13 +9441,48 @@
     },
     {
       "path": "server/support/telegram/admission.go",
-      "sha256": "50ff30704da96bcfa627875fd72501e7497c152ca9a1283e021e395edeab3c9a",
-      "size": 11693
+      "sha256": "04038ac90fba2b05df4b853aa4b870d3da4f1c7ae59cdfc952fa0953f98b30a2",
+      "size": 11788
     },
     {
       "path": "server/support/telegram/admission_gray_test.go",
       "sha256": "3c296e59e841531d20b07d9869638b853dc22e70346efd6e47d447096be79751",
       "size": 13012
+    },
+    {
+      "path": "server/support/telegram/ai_files.go",
+      "sha256": "bd1eb4bea6d261066219c1ad761fc036f7084a53604c7261f4510e80e4924cdf",
+      "size": 5390
+    },
+    {
+      "path": "server/support/telegram/ai_menu.go",
+      "sha256": "cbfa229017bf1edfa0eb25f6447bf7cfb074c2050e03320755aed53988604ed6",
+      "size": 12788
+    },
+    {
+      "path": "server/support/telegram/ai_offline.go",
+      "sha256": "d3815c1ef029fe78268b0a4ae639d943edea2c736749bdd7f8850fc05c2702e8",
+      "size": 6100
+    },
+    {
+      "path": "server/support/telegram/ai_r1_test.go",
+      "sha256": "5be8b3ef1cca3cc2b4900efc0457ea46cdf3ddb79ce5a1397801d247045c4c90",
+      "size": 8189
+    },
+    {
+      "path": "server/support/telegram/ai_spool.go",
+      "sha256": "d5e99871df88bd2e5296d9cfb5582f466f2480c7a67a7303017d26c2ea8daaea",
+      "size": 5587
+    },
+    {
+      "path": "server/support/telegram/ai_workflow.go",
+      "sha256": "f829f26dcbfdb8db0596e12104d732b7a916617c322b5b604645401a28f9a792",
+      "size": 12923
+    },
+    {
+      "path": "server/support/telegram/ai_workflow_test.go",
+      "sha256": "c4a81864189a78abec36f0f379724cd6e622921373255b539f7041c6c8c45e43",
+      "size": 6461
     },
     {
       "path": "server/support/telegram/binding_generation_test.go",
@@ -9426,18 +9496,18 @@
     },
     {
       "path": "server/support/telegram/bridge.go",
-      "sha256": "21347b31264970be29e84aac6c9bfc3e44bf14d72dce35a7317c10dc397b9770",
-      "size": 4030
+      "sha256": "f7687b83e12f66e50998c116dea37f95087fc890cb8cacb31d7eabb3a7f094b5",
+      "size": 4508
     },
     {
       "path": "server/support/telegram/bridge_test.go",
-      "sha256": "34615b592c757bd97bcf54e9e98f4ae5d7e84c454c86bdbb13e0b14ec4bd4cbb",
-      "size": 13377
+      "sha256": "3028662a97c7be63bbb2e8099fc7ed643c8affe64ce6162757633f9fda678675",
+      "size": 13822
     },
     {
       "path": "server/support/telegram/client.go",
-      "sha256": "ef9c1f3a382e36077317dff0001e96a7daa8a44d8dd475d5024411ab338fe0ad",
-      "size": 9207
+      "sha256": "37a13a266c939e1002f8c25914a8189d9096dd151a4a3968b4010551aedeb7bf",
+      "size": 9518
     },
     {
       "path": "server/support/telegram/client_test.go",
@@ -9546,8 +9616,8 @@
     },
     {
       "path": "server/support/telegram/policy.go",
-      "sha256": "18e1a2b189b2afc1844c4ee0f679396b21b6daebbe44b31a3a122ca57549e177",
-      "size": 10423
+      "sha256": "42ba3f9357feed7e6524c855d9d36728ad2ea301592f7e930e47b6c5e2ea120f",
+      "size": 10437
     },
     {
       "path": "server/support/telegram/poll.go",
@@ -9576,8 +9646,8 @@
     },
     {
       "path": "server/support/telegram/types.go",
-      "sha256": "892153a916b135eb04cd3d07fc22b49f4e7183f2ad42e777d974b89fe5a82d23",
-      "size": 2771
+      "sha256": "6afa70a46b4a5c5461b39225791be2c143ca81c2ea2830e3ad25804a636361e5",
+      "size": 3413
     },
     {
       "path": "server/support/telegram/welcome_test.go",
@@ -9586,8 +9656,8 @@
     },
     {
       "path": "server/support/telegram/worker.go",
-      "sha256": "6cbc17cfd79a79062029cdd0807df6f39b7d0c3e944e32e58cc5a4054f46e3ff",
-      "size": 32995
+      "sha256": "f418f3449e92c993b3b3c20b102f7c63529a02c3b4fcdce8fd0bb3b1a03dd068",
+      "size": 33424
     },
     {
       "path": "server/support/telegram/worker_test.go",
@@ -9596,8 +9666,8 @@
     },
     {
       "path": "server/support/telegram/workflow.go",
-      "sha256": "3f07ebebfb0a7241d1fd6580ad4ffe00a7644e8ad34abb031cfc3afcf0883e64",
-      "size": 9876
+      "sha256": "2273cee1b7a9e7eff06990d69c90d587f291aa149ae89a564dbdb543541d5cc6",
+      "size": 9892
     },
     {
       "path": "server/support/telegram/workflow_gray.go",
@@ -9615,9 +9685,24 @@
       "size": 22773
     },
     {
+      "path": "server/support/telegram_ai.go",
+      "sha256": "9ecf3c08d3f37d421bd613044f617c38e4d04247ddba6a405a9c8f4ec7a06286",
+      "size": 5955
+    },
+    {
+      "path": "server/support/telegram_ai_offline.go",
+      "sha256": "dca7ebbbbdf2efde0b8c8f64045444aaf36895f561dc8561754f3c896e994736",
+      "size": 1272
+    },
+    {
+      "path": "server/support/telegram_ai_test.go",
+      "sha256": "971a04a5f60a5d900af7c1684d22cf5830c1fa889dd736cd3973c2b31495fed9",
+      "size": 4288
+    },
+    {
       "path": "server/support/telegram_binding.go",
-      "sha256": "04e01b12d370001f2168ba03b7d0e26d4dd0724fcb121d5e1889e27590c80b0d",
-      "size": 12017
+      "sha256": "5d64545ccb3d972aad90e0cfff7ee5c709911f6730bf85c41b33f669f9d1f56f",
+      "size": 12315
     },
     {
       "path": "server/support/telegram_binding_http.go",
@@ -9631,8 +9716,8 @@
     },
     {
       "path": "server/support/telegram_bridge.go",
-      "sha256": "b0851b9e3935ce045012f628c3ebb9e63f7b8926b82b9e524a4bc52c42396d36",
-      "size": 8585
+      "sha256": "280d1058b1131d8c7704f2a3e94e347c227ae74302965c1a20f37dafa5472b79",
+      "size": 9163
     },
     {
       "path": "server/support/telegram_bridge_generation_test.go",
@@ -15236,8 +15321,8 @@
     },
     {
       "path": "web/console/src/api/support.ts",
-      "sha256": "1d2a79243c66d9d61d5a133c911ed1efaa085901d7d06c97e86750b33d85bb73",
-      "size": 7120
+      "sha256": "0500ac2d61fda71d7ef112c24f2e1fa2cbc4cea97b7f29588e35445cb0b1e82e",
+      "size": 7691
     },
     {
       "path": "web/console/src/api/usage-statistics-diagnostics.test.ts",
@@ -15286,13 +15371,13 @@
     },
     {
       "path": "web/console/src/app/router.test.tsx",
-      "sha256": "5fbe66b27b0905836bb2e063fc528b48f33a02b72f8b844a55f75c81af7181b5",
-      "size": 10026
+      "sha256": "705c0ab20d7398ef34cc9d6065d768a1414139df288ff48e49f08de4454a3d7e",
+      "size": 12105
     },
     {
       "path": "web/console/src/app/router.tsx",
-      "sha256": "630b6457b952d8cac01be5ddc1ac6d428b5fd6ac4dd39484fb204a6553c1d28a",
-      "size": 5464
+      "sha256": "de9164b4ad528c215c5ea578ea7dd377769ab9f242dd655ea222a56727eceebf",
+      "size": 5640
     },
     {
       "path": "web/console/src/auth/session.tsx",
@@ -16156,13 +16241,13 @@
     },
     {
       "path": "web/console/src/features/support/TelegramBinding.test.tsx",
-      "sha256": "5beda268be2898aa8f71a551eff80cbf67e37dc1af81a8edede1895810fa6ec5",
-      "size": 10625
+      "sha256": "fa9533b07bf68b7a7c1ed2fcf2c766872ee6e6d603b6c70c1d814ecb1f665e29",
+      "size": 11819
     },
     {
       "path": "web/console/src/features/support/TelegramBinding.tsx",
-      "sha256": "1b3e6d1f23dbe6d7db89091a7a13691178fd7d2a7f5f101c2434e80931241196",
-      "size": 10614
+      "sha256": "8e80c39c68ddea5ab0386082d2a3b4431312121866dd6c0368e50c7e89b009ae",
+      "size": 14549
     },
     {
       "path": "web/console/src/features/support/image.test.ts",
@@ -16176,8 +16261,8 @@
     },
     {
       "path": "web/console/src/features/support/support.css",
-      "sha256": "10cd23c9fdffb904049bf1e4c9d10a0040cd130df19652eeeebf42943737b6df",
-      "size": 6131
+      "sha256": "2633be07e11c9bd6fb84de0c089f2a3dee845daef77453108d82edd8d99533d4",
+      "size": 6611
     },
     {
       "path": "web/console/src/features/wallet/AccountBalance.tsx",

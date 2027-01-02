@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/QuantumNous/new-api/common"
+	"github.com/QuantumNous/new-api/support/bridgeapi"
 	"gorm.io/gorm"
 )
 
@@ -92,6 +93,7 @@ type PendingBindingView struct {
 	ExpiresAt   time.Time `json:"expires_at"`
 }
 type BindingView struct {
+	AIEnabled   bool                `json:"ai_enabled,omitempty"`
 	Enabled     bool                `json:"enabled"`
 	Bound       bool                `json:"bound"`
 	TelegramID  int64               `json:"telegram_id,omitempty"`
@@ -113,7 +115,7 @@ func NewTelegramBridge(store *Store, source Source, cfg TelegramBridgeConfig) (*
 		cfg.Now = time.Now
 	}
 	cfg.Secret = append([]byte(nil), cfg.Secret...)
-	if err := store.db.AutoMigrate(&bindingChallenge{}, &telegramBinding{}, &bindingAction{}, &bridgeNonce{}, &ticketNotification{}); err != nil {
+	if err := store.db.AutoMigrate(&bindingChallenge{}, &telegramBinding{}, &bindingAction{}, &bridgeNonce{}, &ticketNotification{}, &aiGrant{}, &aiChange{}); err != nil {
 		return nil, err
 	}
 	return &TelegramBridge{store: store, source: source, cfg: cfg}, nil
@@ -147,7 +149,7 @@ func (b *TelegramBridge) Binding(ctx context.Context, user int) (BindingView, er
 	return b.bindingView(ctx, user)
 }
 func (b *TelegramBridge) bindingView(ctx context.Context, user int) (BindingView, error) {
-	view := BindingView{Enabled: true}
+	view := BindingView{Enabled: true, AIEnabled: bridgeapi.AIAllowed(user) && b.cfg.Actions != nil}
 	var link telegramBinding
 	err := b.store.db.WithContext(ctx).Where("user_id = ?", user).Take(&link).Error
 	if err == nil {
@@ -279,6 +281,9 @@ func (b *TelegramBridge) UpdateBinding(ctx context.Context, user int, in Binding
 				return e
 			}
 		case "unbind":
+			if e := tx.Where("user_id = ?", user).Delete(&aiGrant{}).Error; e != nil {
+				return e
+			}
 			if e := tx.Where("user_id = ?", user).Delete(&telegramBinding{}).Error; e != nil {
 				return e
 			}

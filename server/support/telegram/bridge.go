@@ -61,14 +61,20 @@ func (c *BridgeClient) Execute(ctx context.Context, request bridgeapi.Request) (
 	if err := ctx.Err(); err != nil {
 		return result, err
 	}
+	limit, reply := 16384, 65536
 	switch request.Action {
+	case bridgeapi.AI:
+		if !bridgeapi.AIEnabled() || request.AI == nil || !request.AI.Valid() {
+			return result, errors.New("AI disabled")
+		}
+		limit, reply = bridgeapi.MaxAIMediaActionBody, bridgeapi.MaxAIReply
 	case "claim_binding", "binding_status", "recent_requests", "diagnose", "create_ticket", "poll_notifications", "ack_notification", "authorize_notification",
 		"public_model_health", "public_diagnose_request", "private_account_snapshot", bridgeapi.ReconcileRequest, bridgeapi.CheckUSDTTransaction:
 	default:
 		return result, errors.New("Telegram bridge action rejected")
 	}
 	raw, err := common.Marshal(request)
-	if err != nil || len(raw) > 16384 {
+	if err != nil || len(raw) > limit {
 		return result, errors.New("Telegram bridge request rejected")
 	}
 	var nonce [16]byte
@@ -80,6 +86,11 @@ func (c *BridgeClient) Execute(ctx context.Context, request bridgeapi.Request) (
 	if request.Action == bridgeapi.ReconcileRequest || request.Action == bridgeapi.CheckUSDTTransaction {
 		timeout = 25 * time.Second
 	}
+	client := *c.http
+	if request.Action == bridgeapi.AI {
+		timeout = bridgeapi.AITimeout() + 5*time.Second
+		client.Timeout = timeout
+	}
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.endpoint, bytes.NewReader(raw))
@@ -90,14 +101,17 @@ func (c *BridgeClient) Execute(ctx context.Context, request bridgeapi.Request) (
 	req.Header.Set(bridgeapi.HeaderTimestamp, timestamp)
 	req.Header.Set(bridgeapi.HeaderNonce, nonceText)
 	req.Header.Set(bridgeapi.HeaderSignature, bridgeapi.Signature(c.secret, timestamp, nonceText, http.MethodPost, bridgeapi.Path, raw))
-	res, err := c.http.Do(req)
+	if request.Action == bridgeapi.AI {
+		req.Header.Set(bridgeapi.AIHeader, bridgeapi.AI)
+	}
+	res, err := client.Do(req)
 	if err != nil {
 		return result, errors.New("Telegram bridge temporarily unavailable")
 	}
 	defer res.Body.Close()
-	body, err := io.ReadAll(io.LimitReader(res.Body, 65537))
+	body, err := io.ReadAll(io.LimitReader(res.Body, int64(reply+1)))
 	var envelope bridgeapi.Response
-	if err != nil || len(body) > 65536 || res.StatusCode != http.StatusOK || common.RejectDuplicateJsonObjectMembers(bytes.NewReader(body)) != nil || common.DecodeJsonStrict(bytes.NewReader(body), &envelope) != nil || !envelope.Success {
+	if err != nil || len(body) > reply || res.StatusCode != http.StatusOK || common.RejectDuplicateJsonObjectMembers(bytes.NewReader(body)) != nil || common.DecodeJsonStrict(bytes.NewReader(body), &envelope) != nil || !envelope.Success {
 		return result, errors.New("Telegram bridge response unavailable")
 	}
 	return envelope.Data, nil

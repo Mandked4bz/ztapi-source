@@ -13,11 +13,13 @@ const (
 )
 
 type ActionRequest struct {
-	Action string `json:"action"`
-	ID     string `json:"id"`
+	AI     *AIMain `json:"ai,omitempty"`
+	Action string  `json:"action"`
+	ID     string  `json:"id"`
 }
 
 type ActionResult struct {
+	AI        *AIResult        `json:"ai,omitempty"`
 	State     string           `json:"state"`
 	Diagnosis *PublicDiagnosis `json:"diagnosis,omitempty"`
 }
@@ -28,6 +30,12 @@ var txContext = regexp.MustCompile(`(?i)充值|到账|转账|交易哈希|\b(?:t
 var requestInText = regexp.MustCompile(`(?i)(?:\brequest[_ -]?id|请求(?:单号|编号|\s*ID))\s*[:：=]\s*([a-f0-9-]+)(?:$|[\s,;，；。\x60])`)
 
 func (r ActionRequest) Valid() bool {
+	if r.Action == AI {
+		return AIEnabled() && r.AI != nil && r.AI.UserID > 0 && r.ID == "tg-ai:v1:"+r.AI.Input.Task
+	}
+	if r.AI != nil {
+		return false
+	}
 	switch r.Action {
 	case ReconcileRequest:
 		return ValidPublicRequestID(r.ID)

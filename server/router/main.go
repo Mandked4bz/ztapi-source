@@ -15,7 +15,7 @@ import (
 )
 
 func SetRouter(router *gin.Engine, assets ThemeAssets) {
-	router.POST(bridgeapi.ActionsPath, gin.WrapH(controller.NewZTAPISupportActionsHandler()))
+	router.POST(bridgeapi.ActionsPath, gin.WrapH(controller.NewZTAPISupportActionsHandler(router)))
 	SetApiRouter(router)
 	SetDashboardRouter(router)
 	SetRelayRouter(router)

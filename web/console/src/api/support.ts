@@ -57,7 +57,15 @@ export type SupportConfig = {
   knowledge_version: string;
   telegram_binding_enabled?: boolean;
 };
+export type AIGrantView = {
+  binding: string;
+  current: number;
+  invalid: boolean;
+  keys: { ID: number; Name: string; Prefix: string; Quota: number; Unlimited: boolean;
+    Expires: number; Limits: string; Copyable: boolean; Disabled: string }[] | null;
+};
 export type BindingView = {
+  ai_enabled?: boolean;
   enabled: boolean;
   bound: boolean;
   telegram_id?: number;
@@ -204,6 +212,12 @@ export function supportErrorMessage(error: unknown) {
   return '客服请求失败，结果尚未确认。请刷新查看或显式重试原请求。';
 }
 export const supportApi = {
+  telegramKey: () => request<AIGrantView>('/telegram-ai-key'),
+  changeTelegramKey: (binding: string, token: number) =>
+    request<AIGrantView>('/telegram-ai-key', {
+      binding, token_id: token, action: token ? 'bind' : 'revoke',
+      idempotency_key: crypto.randomUUID(),
+    }),
   telegramBinding: () => request<BindingView>('/telegram-binding'),
   updateTelegramBinding: (input: BindingInput) =>
     request<BindingView>('/telegram-binding', input),

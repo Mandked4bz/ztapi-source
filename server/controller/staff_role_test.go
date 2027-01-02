@@ -30,6 +30,7 @@ import (
 	"time"
 
 	"github.com/QuantumNous/new-api/common"
+	"github.com/QuantumNous/new-api/controller"
 	"github.com/QuantumNous/new-api/model"
 	"github.com/go-redis/redis/v8"
 	"gorm.io/gorm"
@@ -198,6 +199,7 @@ func TestZTAPIUserEnableCacheFailureReturnsCommittedWarningAndWritesAudit(t *tes
 	common.RDB = failingRedis
 	common.RedisEnabled = true
 	t.Cleanup(func() {
+		controller.WaitForControllerWorkers(t)
 		_ = failingRedis.Close()
 		common.RDB = originalRedisClient
 	})

@@ -102,6 +102,11 @@ const routes: RouteObject[] = [
       </PublicOnlyRoute>
     ),
   },
+  // Some Telegram clients included the final full stop in old /start links.
+  {
+    path: '/console/support。',
+    element: <Navigate replace to="/console/support" />,
+  },
   {
     path: '/console',
     element: (

@@ -9,17 +9,18 @@ const HeaderNonce = "X-ZTAPI-Telegram-Nonce"
 const HeaderSignature = "X-ZTAPI-Telegram-Signature"
 
 type Request struct {
-	Action         string `json:"action"`
-	TelegramID     int64  `json:"telegram_id,omitempty"`
-	Token          string `json:"token,omitempty"`
-	Username       string `json:"username,omitempty"`
-	DisplayName    string `json:"display_name,omitempty"`
-	RequestID      string `json:"request_id,omitempty"`
-	Model          string `json:"model,omitempty"`
-	Content        string `json:"content,omitempty"`
-	IdempotencyKey string `json:"idempotency_key,omitempty"`
-	EventID        string `json:"event_id,omitempty"`
-	ActionID       string `json:"action_id,omitempty"`
+	AI             *AIInput `json:"ai,omitempty"`
+	Action         string   `json:"action"`
+	TelegramID     int64    `json:"telegram_id,omitempty"`
+	Token          string   `json:"token,omitempty"`
+	Username       string   `json:"username,omitempty"`
+	DisplayName    string   `json:"display_name,omitempty"`
+	RequestID      string   `json:"request_id,omitempty"`
+	Model          string   `json:"model,omitempty"`
+	Content        string   `json:"content,omitempty"`
+	IdempotencyKey string   `json:"idempotency_key,omitempty"`
+	EventID        string   `json:"event_id,omitempty"`
+	ActionID       string   `json:"action_id,omitempty"`
 }
 
 type Diagnosis struct {
@@ -74,7 +75,8 @@ type Notification struct {
 }
 
 type Result struct {
-	Bound bool `json:"bound"`
+	AI    *AIResult `json:"ai,omitempty"`
+	Bound bool      `json:"bound"`
 	// BindingGeneration is opaque authorization metadata, never prompt or reply content.
 	BindingGeneration string           `json:"binding_generation,omitempty"`
 	Pending           bool             `json:"pending,omitempty"`

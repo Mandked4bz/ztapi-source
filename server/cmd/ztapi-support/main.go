@@ -174,7 +174,7 @@ func run() error {
 	if address == "" {
 		address = "127.0.0.1:3012"
 	}
-	server := &http.Server{Addr: address, Handler: handler, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 30 * time.Second, WriteTimeout: 70 * time.Second, IdleTimeout: 30 * time.Second, MaxHeaderBytes: 16384}
+	server := &http.Server{Addr: address, Handler: handler, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 30 * time.Second, WriteTimeout: supportWriteTimeout(), IdleTimeout: 30 * time.Second, MaxHeaderBytes: 16384}
 	listener, err := net.Listen("tcp", address)
 	if err != nil {
 		return errors.New("support HTTP listener unavailable")
@@ -221,4 +221,10 @@ func serveSupport(ctx context.Context, server *http.Server, listener net.Listene
 		return nil
 	}
 	return errors.New("support HTTP service stopped unexpectedly")
+}
+func supportWriteTimeout() time.Duration {
+	if os.Getenv("TELEGRAM_AI_ENABLED") == "true" {
+		return 200 * time.Second
+	}
+	return 70 * time.Second
 }

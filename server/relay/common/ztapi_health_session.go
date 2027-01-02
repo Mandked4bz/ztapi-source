@@ -3,6 +3,7 @@ package common
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"net/http"
@@ -61,9 +62,21 @@ func (s *ZTAPIHealthSession) PrepareRelayAttempt() {
 	}
 }
 
+type telegramTaskContextKey struct{}
+
+// WithTelegramTask pins only an in-process, already authenticated task.
+// Never derive this context value from public correlation headers.
+func WithTelegramTask(ctx context.Context, task [32]byte) (context.Context, string) {
+	id := uuid.NewHash(sha256.New(), uuid.NameSpaceOID, task[:], 8).String()
+	return context.WithValue(ctx, telegramTaskContextKey{}, id), id
+}
+
 // StartZTAPIHealthRequest must run before any customer quota reservation.
 func StartZTAPIHealthRequest(c *gin.Context, info *RelayInfo, backend ZTAPIHealthBackend) (*ZTAPIHealthSession, error) {
 	executionID := uuid.NewString()
+	if task, ok := c.Request.Context().Value(telegramTaskContextKey{}).(string); ok {
+		executionID = task
+	}
 	probePin := GetZTAPIHealthProbePin(c)
 	entryProtocol := ztapiHealthProtocol(c.Request.URL.Path)
 	if info != nil && info.ZTAPIPublicationSnapshot != nil && info.ZTAPIPublicationSnapshot.Modality == "video" {

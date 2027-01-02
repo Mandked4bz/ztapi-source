@@ -105,13 +105,23 @@ func (c *supportActionClient) ExecuteAction(ctx context.Context, action bridgeap
 	req.Header.Set(bridgeapi.HeaderTimestamp, stamp)
 	req.Header.Set(bridgeapi.HeaderNonce, token)
 	req.Header.Set(bridgeapi.HeaderSignature, bridgeapi.Signature(c.secret, stamp, token, http.MethodPost, bridgeapi.ActionsPath, raw))
-	res, err := c.http.Do(req)
+	client := *c.http
+	limit := bridgeapi.MaxActionBody
+	if action.Action == bridgeapi.AI {
+		req.Header.Set(bridgeapi.AIHeader, bridgeapi.AI)
+		client.Timeout = bridgeapi.AITimeout()
+		limit = bridgeapi.MaxAIReply
+		if len(raw) > bridgeapi.MaxAIMediaActionBody {
+			return result, ErrConflict
+		}
+	}
+	res, err := client.Do(req)
 	if err != nil {
 		return result, errors.New("support action unavailable")
 	}
 	defer res.Body.Close()
-	body, err := io.ReadAll(io.LimitReader(res.Body, bridgeapi.MaxActionBody+1))
-	if err != nil || res.StatusCode != http.StatusOK || len(body) > bridgeapi.MaxActionBody ||
+	body, err := io.ReadAll(io.LimitReader(res.Body, int64(limit+1)))
+	if err != nil || res.StatusCode != http.StatusOK || len(body) > limit ||
 		common.RejectDuplicateJsonObjectMembers(bytes.NewReader(body)) != nil || common.DecodeJsonStrict(bytes.NewReader(body), &result) != nil {
 		return bridgeapi.ActionResult{}, errors.New("support action unavailable")
 	}

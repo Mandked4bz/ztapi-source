@@ -88,6 +88,18 @@ func (h *harness) bridge(fn func(bridgeapi.Request) (bridgeapi.Result, error)) *
 	return b
 }
 
+func TestStartBindingURLIsStandalone(t *testing.T) {
+	h := newHarness(t)
+	h.bridge(nil)
+	h.step(h.private(1, 10, "/start"))
+	if len(h.sent) != 1 || !strings.HasSuffix(h.sent[0].Text, "\n"+bindingURL) || h.provider.calls != 0 {
+		t.Fatal("private start must end with the exact binding URL on its own line")
+	}
+	if !strings.HasSuffix(credentialReply, "\n"+bindingURL) {
+		t.Fatal("credential warning must not append punctuation to the URL")
+	}
+}
+
 func TestBindingChallengeIsNeverPersistedOrPromptedInPlaintext(t *testing.T) {
 	h := newHarness(t)
 	b := h.bridge(func(r bridgeapi.Request) (bridgeapi.Result, error) { return bridgeapi.Result{Pending: true}, nil })

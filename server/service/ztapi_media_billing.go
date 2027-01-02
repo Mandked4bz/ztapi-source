@@ -745,3 +745,12 @@ func validateZTAPIImageEvidenceRuleIdentity(contract types.ZTAPIMediaPriceContra
 	}
 	return nil
 }
+
+// Use the same sealed maximum as the gateway; it is not a fixed per-image price.
+func TelegramImageReserve(pub *model.ZTAPIRuntimePublication, size, quality, op string) (int64, error) {
+	if pub == nil || pub.ImageProtocolContract == nil {
+		return 0, model.ErrZTAPISettlementInvalid
+	}
+	_, q, e := deriveZTAPIImageMaximumReservation(pub.MediaPriceContractJSON, *pub.ImageProtocolContract, types.ZTAPIImageSelector{Size: size, Quality: quality, Operation: op, N: 1, ResponseFormat: "b64_json"}, decimal.NewFromInt(500000))
+	return q, e
+}
